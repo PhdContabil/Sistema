@@ -114,9 +114,19 @@ export function Ficha({ m, voltar, mudou, emitirNota }: { m: Mei; voltar: () => 
   // reativado quando a pessoa escolhe isso explicitamente.
   async function confirmarReativar(financeiro: boolean) {
     setPerguntaReativar(false);
-    const r = await api("POST", `/empresas/${m.cod}/reativar`, { corpo: { reativar_financeiro: financeiro }, idempotencia: `mei-reativar-${m.cod}-${hojeISO()}-${financeiro ? "fin" : "ctrl"}` });
-    setMsg(resumoGravacao(r));
-    if (r.status < 300 && !r.dryRunForcado) mudou();
+    // Chave nova a cada clique (como no encerrar): com a chave do dia, reativar de novo depois de um
+    // encerramento no mesmo dia voltava "já usada" e não alterava nada.
+    setMsg({ ok: true, texto: "Reativando no Questor…" });
+    try {
+      const r = await api("POST", `/empresas/${m.cod}/reativar`, { corpo: { reativar_financeiro: financeiro }, idempotencia: `mei-reativar-${m.cod}-${financeiro ? "fin" : "ctrl"}-${Date.now()}` });
+      const avisos = ((r.dados as { avisos?: string[] } | null)?.avisos ?? []).filter((a) => !/dry_run/i.test(a));
+      const res = resumoGravacao(r);
+      setMsg(res.ok && !r.dryRunForcado ? { ok: true, texto: `Empresa reativada${financeiro ? " no MEI e no financeiro" : " no MEI"}.${avisos.length ? " " + avisos.join(" ") : ""}` } : res);
+      if (r.status < 300 && !r.dryRunForcado) mudou();
+    } catch (e) {
+      setMsg({ ok: false, texto: `Não consegui reativar: ${e instanceof Error ? e.message : "falha ao falar com o Questor"}. Tente de novo.` });
+    }
+
   }
 
   const abertas = (tarefas ?? []).filter((t) => t.status !== "Encerrado");
