@@ -155,7 +155,7 @@ export async function baixarDanfseOficial(chave: string, amb: 1 | 2, c: Cert): P
       const r = await pedirDanfse(url, c);
       if (r.pdf) return { pdf: r.pdf, motivo: "" };
       motivos.push(`${url.replace(base, "")}: ${r.motivo}`);
-      if (!/tempo esgotado|ECONNRESET|socket|HTTP 5dd/.test(r.motivo)) break;
+      if (!/tempo esgotado|ECONNRESET|socket|HTTP 5\d\d/.test(r.motivo)) break;
     }
   }
   console.error("[danfse oficial]", chave, motivos.join(" | "));
@@ -183,7 +183,7 @@ function pedirDanfse(url: string, c: Cert, saltos = 0): Promise<{ pdf: Buffer | 
           const b64 = /^"?JVBER/.test(txt) ? txt.replace(/"/g, "") : /"(JVBER[A-Za-z0-9+/=]+)"/.exec(txt)?.[1];
           if (b64) { const pdf = Buffer.from(b64, "base64"); if (pdf.subarray(0, 4).toString() === "%PDF") return resolve({ pdf, motivo: "" }); }
         }
-        resolve({ pdf: null, motivo: `HTTP ${res.statusCode}: ${b.subarray(0, 200).toString("utf8").replace(/s+/g, " ")}` });
+        resolve({ pdf: null, motivo: `HTTP ${res.statusCode}: ${b.subarray(0, 200).toString("utf8").replace(/\s+/g, " ")}` });
       });
     });
     req.on("timeout", () => req.destroy(new Error("tempo esgotado")));
