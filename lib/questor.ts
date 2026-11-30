@@ -124,6 +124,25 @@ export interface SocioContratoQuestor {
   [chave: string]: unknown;
 }
 
+// ---- Financeiro: títulos a receber em aberto (relatório Inadimplentes e Contas a Receber) ----
+export interface TituloAberto {
+  id: string; documento: string; descricao: string; competencia: string; vencimento: string;
+  valor_original: number; valor_atualizado: number; dias_atraso: number; situacao: "VENCIDO" | "A_VENCER";
+}
+export interface ClienteTitulos {
+  codigocliente: number; codigoempresa: number | null; cnpj: string; razao: string;
+  titulos: TituloAberto[]; totais: { qtd: number; valor_original: number; valor_atualizado: number };
+}
+
+/** Mesmo cálculo do relatório (juros e multa após 31 dias, data base = hoje). */
+export async function getTitulosAbertos(opts: { codigoempresa?: number; resumo?: boolean } = {}): Promise<ClienteTitulos[]> {
+  const p = new URLSearchParams({ calcular_juros: "true" });
+  if (opts.codigoempresa) p.set("codigoempresa", String(opts.codigoempresa));
+  if (opts.resumo) p.set("resumo", "true");
+  const r = await get<{ clientes: ClienteTitulos[] }>(`/financeiro/titulos-abertos?${p}`);
+  return r.clientes ?? [];
+}
+
 export async function getEmpresaCadastroDetalhado(codigoEmpresa: string | number): Promise<EmpresaCadastroDetalhado> {
   const resp = await get<EmpresaCadastroDetalhado | EmpresaCadastroDetalhado[] | { dados: EmpresaCadastroDetalhado[] }>(
     `/empresas/cadastro?codigoempresa=${encodeURIComponent(String(codigoEmpresa))}&detalhado=true`

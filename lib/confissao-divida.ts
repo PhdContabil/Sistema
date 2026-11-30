@@ -1,9 +1,8 @@
 // Termo de Confissão de Dívida (Financeiro): regras puras, sem dependências,
 // para a tela (prévia) e o PDF saírem do MESMO texto e poderem ser testadas.
 //
-// Os boletos em aberto são digitados na tela por enquanto (copiados do
-// relatório "Inadimplentes e Contas a Receber" do Questor Financeiro): a API
-// do Questor ainda não tem rota de títulos em aberto.
+// Os boletos em aberto vêm da API do Questor (/financeiro/titulos-abertos, mesmo
+// cálculo do relatório "Inadimplentes e Contas a Receber"); a tela deixa editar.
 
 export const CREDOR = {
   razao: "PHD CONTABIL LTDA ME",
@@ -20,6 +19,10 @@ export interface LinhaBoleto {
   competencia: string;
   /** Texto digitado, ex.: "3.417,31" */
   valor: string;
+  /** Vindos do Questor (/financeiro/titulos-abertos): valor original e com juros/multa, e "REC123 · venc. 10/06/2026". */
+  orig?: string;
+  atual?: string;
+  doc?: string;
 }
 
 export interface EmpresaDoTermo {

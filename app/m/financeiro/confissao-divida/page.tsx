@@ -5,7 +5,8 @@ import AcessoNegado from "@/components/AcessoNegado";
 import { getModule } from "@/lib/modules";
 import { getCurrentUser } from "@/lib/societario/supabase-server";
 import { obterNivelAcesso, podeAcessarApp } from "@/lib/acesso";
-import { getEmpresas, hasApiKey, type EmpresaCadastro } from "@/lib/questor";
+import { getEmpresas, getTitulosAbertos, hasApiKey, type EmpresaCadastro } from "@/lib/questor";
+import type { DebitoEmpresa } from "@/components/apps/ConfissaoDivida";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -28,6 +29,7 @@ export default async function Page() {
 
   let empresas: EmpresaCadastro[] = [];
   let erro: string | null = null;
+  const debitos: Record<number, DebitoEmpresa> = {};
   if (!hasApiKey()) {
     erro = "QUESTOR_API_KEY não configurada no servidor.";
   } else {
@@ -38,6 +40,13 @@ export default async function Page() {
     } catch (e) {
       erro = e instanceof Error ? e.message : "Falha ao consultar a API Questor.";
     }
+    try {
+      for (const c of await getTitulosAbertos({ resumo: true })) {
+        if (!c.codigoempresa) continue;
+        const d = (debitos[c.codigoempresa] ??= { qtd: 0, original: 0, atualizado: 0 });
+        d.qtd += c.totais.qtd; d.original += c.totais.valor_original; d.atualizado += c.totais.valor_atualizado;
+      }
+    } catch { /* sem a lista de débitos: mostra todas as empresas */ }
   }
 
   return (
@@ -49,7 +58,7 @@ export default async function Page() {
           <div className="desc">Gera o contrato com as empresas escolhidas e os boletos em aberto, em PDF.</div>
         </div>
       </div>
-      <ConfissaoDivida empresas={empresas} erroServidor={erro} />
+      <ConfissaoDivida empresas={empresas} debitos={debitos} erroServidor={erro} />
     </Workspace>
   );
 }

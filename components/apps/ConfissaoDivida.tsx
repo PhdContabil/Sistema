@@ -12,13 +12,25 @@ import { gerarPdfTermo, nomeArquivoTermo } from "./confissao-divida-pdf";
 
 const LIMITE_LISTA = 100;
 
+export interface DebitoEmpresa { qtd: number; original: number; atualizado: number }
+const brl = (v: number) => formatBRL(Math.round(v * 100));
+const centavosTxt = (v: number) => v.toFixed(2).replace(".", ",");
+// Títulos sem nota de serviço vêm como "Título a receber": no termo, honorário mensal.
+const descDoTitulo = (d: string) => (!d || /^t[ií]tulo a receber$/i.test(d.trim()) ? "Mensalidade" : d.trim());
+
 export default function ConfissaoDivida({
   empresas,
+  debitos,
   erroServidor,
 }: {
   empresas: EmpresaCadastro[];
+  debitos: Record<number, DebitoEmpresa>;
   erroServidor: string | null;
 }) {
+  const temDebitos = Object.keys(debitos).length > 0;
+  const [soDebito, setSoDebito] = useState(temDebitos);
+  const [comJuros, setComJuros] = useState(true);
+  const [carregando, setCarregando] = useState<Record<number, boolean>>({});
   const [busca, setBusca] = useState("");
   const [escolhidas, setEscolhidas] = useState<EmpresaDoTermo[]>([]);
   const [pct, setPct] = useState("30");
@@ -40,6 +52,7 @@ export default function ConfissaoDivida({
     const q = busca.trim().toLowerCase();
     const qd = q.replace(/\D/g, "");
     return empresas.filter((e) => {
+      if (soDebito && !debitos[e.codigoempresa]) return false;
       if (!q) return true;
       return (
         (e.nome ?? "").toLowerCase().includes(q) ||
@@ -47,7 +60,7 @@ export default function ConfissaoDivida({
         (qd.length > 0 && (e.cnpj ?? "").replace(/\D/g, "").includes(qd))
       );
     });
-  }, [empresas, busca]);
+  }, [empresas, busca, soDebito, debitos]);
 
   const entrada: EntradaTermo = {
     empresas: escolhidas,
@@ -78,6 +91,34 @@ export default function ConfissaoDivida({
     const primeira = escolhidas.length === 0;
     setEscolhidas((l) => [...l, { codigoempresa: e.codigoempresa, nome: e.nome ?? `Empresa ${e.codigoempresa}`, cnpj: e.cnpj, linhas: [novaLinha()] }]);
     if (primeira && !devTocado) void sugerirDevedor(e.codigoempresa);
+    void carregarTitulos(e.codigoempresa);
+  }
+
+  /** Boletos em aberto do Questor (mesmo cálculo do relatório Inadimplentes e Contas a Receber). */
+  async function carregarTitulos(cod: number) {
+    setCarregando((c) => ({ ...c, [cod]: true }));
+    try {
+      const r = await fetch(`/api/financeiro/confissao-divida/titulos?codigoempresa=${cod}`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Falha ao buscar os boletos.");
+      const ts = (j.titulos ?? []) as { descricao: string; competencia: string; documento: string; vencimento: string; valor_original: number; valor_atualizado: number }[];
+      if (ts.length === 0) return;
+      mexer(cod, () => ts.map((t) => novaLinha({
+        descricao: descDoTitulo(t.descricao), competencia: t.competencia,
+        valor: centavosTxt(comJuros ? t.valor_atualizado : t.valor_original),
+        orig: centavosTxt(t.valor_original), atual: centavosTxt(t.valor_atualizado),
+        doc: `${t.documento} · venc. ${t.vencimento.split("-").reverse().join("/")}`,
+      })));
+    } catch (x) {
+      setAviso(`${x instanceof Error ? x.message : "Falha ao buscar os boletos."} Digite os boletos manualmente.`);
+    } finally {
+      setCarregando((c) => ({ ...c, [cod]: false }));
+    }
+  }
+
+  function trocarJuros(v: boolean) {
+    setComJuros(v);
+    setEscolhidas((l) => l.map((x) => ({ ...x, linhas: x.linhas.map((ln) => (ln.orig && ln.atual ? { ...ln, valor: v ? ln.atual : ln.orig } : ln)) })));
   }
 
   const mexer = (cod: number, f: (ls: LinhaBoleto[]) => LinhaBoleto[]) =>
@@ -115,8 +156,8 @@ export default function ConfissaoDivida({
     <>
       {erroServidor && <div className="banner error">{erroServidor}</div>}
       <div className="banner">
-        Os boletos em aberto são digitados aqui, copiando do relatório <b>Inadimplentes e Contas a Receber</b> do Questor Financeiro.
-        Confira os valores com o relatório antes de assinar.
+        Ao marcar uma empresa, os boletos em aberto vêm do Questor Financeiro, com o mesmo cálculo do relatório
+        <b>Inadimplentes e Contas a Receber</b> (juros e multa até hoje). Dá para editar, remover ou incluir boletos.
       </div>
 
       <div className="cd-grid">
@@ -125,6 +166,12 @@ export default function ConfissaoDivida({
             <h2><span className="cd-n">1</span>Empresas</h2>
             <p className="cd-dica">Todas as empresas do cadastro do Questor. Marque quem entra no termo.</p>
             <input className="search" style={{ width: "100%" }} type="search" placeholder="Buscar por nome, CNPJ ou código" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            {temDebitos && (
+              <label className="cd-dica" style={{ display: "flex", gap: 6, alignItems: "center", margin: "6px 0 0" }}>
+                <input type="checkbox" checked={soDebito} onChange={(e) => setSoDebito(e.target.checked)} />
+                Só empresas com boletos em aberto ({Object.keys(debitos).length})
+              </label>
+            )}
             <div className="cd-contagem">
               {escolhidas.length > 0 && <>{escolhidas.length} {escolhidas.length === 1 ? "selecionada" : "selecionadas"} · </>}
               {lista.length} {lista.length === 1 ? "empresa" : "empresas"}
@@ -136,7 +183,8 @@ export default function ConfissaoDivida({
                   <input type="checkbox" checked={marcadas.has(e.codigoempresa)} onChange={() => alternar(e)} />
                   <span>
                     <span className="cd-nome">{e.nome ?? `Empresa ${e.codigoempresa}`}{!e.ativa && <span className="cd-tag">encerrada</span>}</span>
-                    <span className="cd-cnpj mono">{e.cnpj ? formatCNPJ(e.cnpj) : "sem CNPJ"} · cód. {e.codigoempresa}</span>
+                    <span className="cd-cnpj mono">{e.cnpj ? formatCNPJ(e.cnpj) : "sem CNPJ"} · cód. {e.codigoempresa}
+                      {debitos[e.codigoempresa] && <> · {debitos[e.codigoempresa].qtd} em aberto · {brl(comJuros ? debitos[e.codigoempresa].atualizado : debitos[e.codigoempresa].original)}</>}</span>
                   </span>
                 </label>
               ))}
@@ -147,11 +195,19 @@ export default function ConfissaoDivida({
 
           <section className="cd-passo">
             <h2><span className="cd-n">2</span>Boletos em aberto</h2>
-            <p className="cd-dica">Descrição, competência (mês) e valor de cada boleto. Linhas incompletas ficam fora do termo.</p>
+            <p className="cd-dica">Preenchidos pelo Questor ao marcar a empresa. Linhas incompletas ficam fora do termo.</p>
+            <div className="cd-duas" style={{ marginBottom: 8 }}>
+              <label className="cd-dica" style={{ display: "flex", gap: 6, alignItems: "center", margin: 0 }}>
+                <input type="radio" checked={comJuros} onChange={() => trocarJuros(true)} /> Com juros e multa (até hoje)
+              </label>
+              <label className="cd-dica" style={{ display: "flex", gap: 6, alignItems: "center", margin: 0 }}>
+                <input type="radio" checked={!comJuros} onChange={() => trocarJuros(false)} /> Só o valor original
+              </label>
+            </div>
             {aviso && <div className="banner error">{aviso}</div>}
             {escolhidas.length === 0 && <div className="cd-vazio">Marque uma empresa no passo 1 para digitar os boletos.</div>}
             {escolhidas.map((emp) => (
-              <BlocoEmpresa key={emp.codigoempresa} emp={emp}
+              <BlocoEmpresa key={emp.codigoempresa} emp={emp} carregando={!!carregando[emp.codigoempresa]}
                 onAdd={() => mexer(emp.codigoempresa, (ls) => [...ls, novaLinha()])}
                 onDel={(id) => mexer(emp.codigoempresa, (ls) => { const r = ls.filter((l) => l.id !== id); return r.length ? r : [novaLinha()]; })}
                 onEdit={(id, campo, v) => mexer(emp.codigoempresa, (ls) => ls.map((l) => (l.id === id ? { ...l, [campo]: v } : l)))}
@@ -230,9 +286,10 @@ export default function ConfissaoDivida({
 }
 
 function BlocoEmpresa({
-  emp, onAdd, onDel, onEdit, onGerar,
+  emp, carregando, onAdd, onDel, onEdit, onGerar,
 }: {
   emp: EmpresaDoTermo;
+  carregando: boolean;
   onAdd: () => void;
   onDel: (id: string) => void;
   onEdit: (id: string, campo: "descricao" | "competencia" | "valor", v: string) => void;
@@ -246,17 +303,19 @@ function BlocoEmpresa({
 
   return (
     <div className="cd-emp">
-      <div className="cd-emp-topo"><h3>{emp.nome}</h3><span className="cd-sub">{formatBRL(subtotal)}</span></div>
+      <div className="cd-emp-topo"><h3>{emp.nome}</h3><span className="cd-sub">{carregando ? "buscando boletos…" : formatBRL(subtotal)}</span></div>
       <div className="table-wrap" style={{ boxShadow: "none" }}>
         <table className="cd-tab">
           <thead><tr><th>Descrição</th><th>Competência</th><th style={{ textAlign: "right" }}>Valor (R$)</th><th /></tr></thead>
           <tbody>
             {emp.linhas.map((l) => (
               <tr key={l.id}>
-                <td><input className="search" value={l.descricao} onChange={(e) => onEdit(l.id, "descricao", e.target.value)} aria-label="Descrição" /></td>
+                <td><input className="search" value={l.descricao} onChange={(e) => onEdit(l.id, "descricao", e.target.value)} aria-label="Descrição" />
+                  {l.doc && <div className="cd-dica mono" style={{ margin: "2px 0 0", fontSize: 11 }}>{l.doc}</div>}</td>
                 <td><input className="search" type="month" value={l.competencia} onChange={(e) => onEdit(l.id, "competencia", e.target.value)} aria-label="Competência" /></td>
                 <td><input className="search" style={{ textAlign: "right" }} inputMode="decimal" placeholder="0,00" value={l.valor}
-                  aria-invalid={!!l.valor && !paraCentavos(l.valor)} onChange={(e) => onEdit(l.id, "valor", e.target.value)} aria-label="Valor" /></td>
+                  aria-invalid={!!l.valor && !paraCentavos(l.valor)} onChange={(e) => onEdit(l.id, "valor", e.target.value)} aria-label="Valor" />
+                  {l.orig && l.atual && l.orig !== l.atual && <div className="cd-dica mono" style={{ margin: "2px 0 0", fontSize: 11, textAlign: "right" }}>original {l.orig}</div>}</td>
                 <td><button type="button" className="btn-remover" onClick={() => onDel(l.id)} aria-label="Remover linha">✕</button></td>
               </tr>
             ))}
