@@ -67,22 +67,38 @@ export async function gerarDanfse(nfseXml: string, chave: string, ambiente: numb
   let y = 5;
 
   const hr = (yy = y) => { pdf.setDrawColor(0); pdf.setLineWidth(0.25); pdf.line(L, yy, R, yy); };
-  const rot = (t: string, xx: number, yy: number) => { pdf.setFont("helvetica", "bold"); pdf.setFontSize(6.2); pdf.setTextColor(0); pdf.text(t, xx, yy); };
+  const rot = (t: string | string[], xx: number, yy: number) => { pdf.setFont("helvetica", "bold"); pdf.setFontSize(6.2); pdf.setTextColor(0); pdf.text(t, xx, yy); };
   const val = (t: string | string[], xx: number, yy: number) => { pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.6); pdf.text(t, xx, yy); };
-  /** Linha da grade (4 colunas). Item: [rótulo, valor, colunas, coluna inicial?]. Título da seção vai na coluna 0. */
+  /**
+   * Linha da grade (4 colunas). Item: [rótulo, valor, colunas, coluna inicial?]. O título da seção
+   * ocupa a coluna 0. Rótulo, valor e título quebram linha dentro da própria coluna (nada se sobrepõe)
+   * e a altura da linha acompanha o maior conteúdo.
+   */
   const linha = (itens: [string, string, number?, number?][], opts: { secao?: string; destaque?: number } = {}) => {
     let col = opts.secao ? 1 : 0;
     const partes = itens.map(([r, v, n = 1, c]) => {
       const c0 = c ?? col; col = c0 + n;
-      return { r, c0, vl: pdf.setFontSize(7.6).splitTextToSize(v || "-", cw * n - 2.5) as string[] };
+      const larg = cw * n - 3;
+      pdf.setFont("helvetica", "bold"); pdf.setFontSize(6.2);
+      const rl = pdf.splitTextToSize(r, larg) as string[];
+      pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.6);
+      const vl = pdf.splitTextToSize(v || "-", larg) as string[];
+      return { c0, rl, vl };
     });
-    const alt = Math.max(7.2, ...partes.map((p) => 4 + p.vl.length * 3.1));
+    pdf.setFont("helvetica", "bold"); pdf.setFontSize(7.4);
+    const tl = opts.secao ? (pdf.splitTextToSize(opts.secao, cw - 3) as string[]) : [];
+    const altItem = (p: { rl: string[]; vl: string[] }) => 1.2 + p.rl.length * 2.5 + p.vl.length * 3.1 + 0.8;
+    const alt = Math.max(7.2, 2 + tl.length * 3.2, ...partes.map(altItem));
     if (opts.secao) {
-      pdf.setFillColor(...CINZA); pdf.rect(L, y, cw, 5.6, "F");
-      pdf.setFont("helvetica", "bold"); pdf.setFontSize(7.4); pdf.text(opts.secao, L + 1.5, y + 3.9);
+      pdf.setFillColor(...CINZA); pdf.rect(L, y, cw, 2 + tl.length * 3.2 + 0.6, "F");
+      pdf.setFont("helvetica", "bold"); pdf.setFontSize(7.4); pdf.setTextColor(0); pdf.text(tl, L + 1.5, y + 3.4);
     }
     if (opts.destaque != null) { pdf.setFillColor(...CINZA); pdf.rect(L + cw * opts.destaque, y, cw, alt, "F"); }
-    for (const p of partes) { const xx = L + 1.5 + p.c0 * cw; rot(p.r, xx, y + 2.6); val(p.vl, xx, y + 5.6); }
+    for (const p of partes) {
+      const xx = L + 1.5 + p.c0 * cw;
+      rot(p.rl, xx, y + 2.6);
+      val(p.vl, xx, y + 2.6 + p.rl.length * 2.5 + 0.5);
+    }
     y += alt;
   };
   const centro = (t: string) => { pdf.setFont("helvetica", "normal"); pdf.setFontSize(7.6); pdf.text(t, L + W / 2, y + 3, { align: "center" }); y += 3.8; hr(); };
@@ -94,7 +110,7 @@ export async function gerarDanfse(nfseXml: string, chave: string, ambiente: numb
   pdf.text("Documento Auxiliar da NFS-e", L + W / 2 - 8, y + 9.5, { align: "center" });
   pdf.setFillColor(...CINZA); pdf.rect(R - 52, y, 52, 13, "F");
   pdf.setFont("helvetica", "normal"); pdf.setFontSize(8.5);
-  pdf.text(`Município: ${munEmi || "-"}${ufEmi ? " - " + ufEmi : ""}`, R - 50.5, y + 4);
+  pdf.text((pdf.splitTextToSize(`Município: ${munEmi || "-"}${ufEmi ? " - " + ufEmi : ""}`, 49) as string[])[0], R - 50.5, y + 4);
   pdf.setFontSize(6.5);
   pdf.text(`Ambiente Gerador: ${tag(fora, "ambGer") || "-"}`, R - 50.5, y + 7.5);
   pdf.text(`Tipo de Ambiente: ${tag(dps, "tpAmb") || ambiente}`, R - 50.5, y + 10.5);
@@ -108,7 +124,7 @@ export async function gerarDanfse(nfseXml: string, chave: string, ambiente: numb
   pdf.setFont("helvetica", "normal"); pdf.setFontSize(6.3);
   pdf.text(pdf.splitTextToSize("A autenticidade desta NFS-e pode ser verificada pela leitura deste código QR ou pela consulta da chave de acesso no portal nacional da NFS-e", cw - 2), R - cw + 0.5, topo + 19);
   rot("CHAVE DE ACESSO DA NFS-e", L + 1.5, y + 2.6); val(chave, L + 1.5, y + 5.6); y += 6.6;
-  const idl = (a: [string, string][]) => { a.forEach(([r, v], i) => { rot(r, L + 1.5 + i * cw, y + 2.6); val(v || "-", L + 1.5 + i * cw, y + 5.6); }); y += 6.6; };
+  const idl = (a: [string, string][]) => { a.forEach(([r, v], i) => { rot(r, L + 1.5 + i * cw, y + 2.6); val(pdf.splitTextToSize(v || "-", cw - 3) as string[], L + 1.5 + i * cw, y + 5.6); }); y += 6.6; };
   pdf.setFontSize(7);
   idl([["NÚMERO DA NFS-e", tag(fora, "nNFSe")], ["COMPETÊNCIA DA NFS-e", dt(tag(dps, "dCompet"))], ["DATA E HORA DA EMISSÃO DA NFS-e", dth(tag(fora, "dhProc"))]]);
   idl([["NÚMERO DA DPS", tag(dps, "nDPS")], ["SÉRIE DA DPS", tag(dps, "serie")], ["DATA E HORA DA EMISSÃO DA DPS", dth(tag(dps, "dhEmi"))]]);
@@ -144,7 +160,7 @@ export async function gerarDanfse(nfseXml: string, chave: string, ambiente: numb
     ["Local da Prestação / Sigla UF / País", `${locPrest || "-"} / ${locPrest && locPrest === munEmi ? ufEmi : "-"} / -`],
   ], { secao: "SERVIÇO PRESTADO" });
   const xTrib = tag(fora, "xTribNac");
-  if (xTrib) { val(pdf.splitTextToSize(xTrib, W - 3) as string[], L + 1.5, y + 3); y += 1.5 + (pdf.splitTextToSize(xTrib, W - 3) as string[]).length * 3.1; }
+  if (xTrib) { pdf.setFontSize(7.6); val(pdf.splitTextToSize(xTrib, W - 3) as string[], L + 1.5, y + 3); y += 1.5 + (pdf.splitTextToSize(xTrib, W - 3) as string[]).length * 3.1; }
   linha([["Descrição do Serviço", tag(serv, "xDescServ"), 4]]);
   hr();
 
@@ -175,7 +191,7 @@ export async function gerarDanfse(nfseXml: string, chave: string, ambiente: numb
   hr();
 
   // ---- Informações complementares ----
-  pdf.setFont("helvetica", "bold"); pdf.setFontSize(7.4); pdf.text("INFORMAÇÕES COMPLEMENTARES", L + 1.5, y + 3.9); y += 7;
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(8.2); pdf.text("INFORMAÇÕES COMPLEMENTARES", L + 1.5, y + 3.9); y += 7;
   const pSN = tag(vDps, "pTotTribSN");
   const vAprox = pSN && vServ ? Math.round(Number(vServ) * Number(pSN)) / 100 : 0;
   const pF = tag(vDps, "pTotTribFed"), pE = tag(vDps, "pTotTribEst"), pM = tag(vDps, "pTotTribMun");
