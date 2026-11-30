@@ -69,6 +69,16 @@ const ICONS: Record<string, React.ReactNode> = {
       <line x1="12" y1="17" x2="12" y2="21" />
     </Svg>
   ),
+  // Aperto de mãos simplificado: duas pessoas ligadas — integração de cliente.
+  integracao: (
+    <Svg>
+      <circle cx="8" cy="7" r="3" />
+      <circle cx="16" cy="7" r="3" />
+      <path d="M2 20v-1a5 5 0 0 1 5-5h2" />
+      <path d="M22 20v-1a5 5 0 0 0-5-5h-2" />
+      <path d="M9 17l3-3 3 3" />
+    </Svg>
+  ),
   societario: (
     <Svg>
       <path d="M3 21h18" />
