@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import type { EmpresaCadastro } from "@/lib/questor";
 import { formatCNPJ } from "@/lib/conciliacao";
 import {
-  competenciaValida, dataDeHoje, formatBRL, montarBlocosTermo, paraCentavos, pendenciasDoTermo,
+  competenciaValida, dataDeHoje, CUSTA_BOLETO_PADRAO, qtdBoletos, totalCustas, formatBRL, montarBlocosTermo, paraCentavos, pendenciasDoTermo,
   linhasValidas, podeGerarTermo,
   type Devedor, type EmpresaDoTermo, type EntradaTermo, type LinhaBoleto,
 } from "@/lib/confissao-divida";
@@ -13,6 +13,7 @@ import { gerarPdfTermo, nomeArquivoTermo } from "./confissao-divida-pdf";
 const LIMITE_LISTA = 100;
 
 export interface DebitoEmpresa { qtd: number; original: number; atualizado: number }
+export interface TermoSalvo { id: number; criado_em: string; criado_por: string; devedor_nome: string; total: number; pct: number; parcelas: number; empresas_qtd: number }
 const brl = (v: number) => formatBRL(Math.round(v * 100));
 const centavosTxt = (v: number) => v.toFixed(2).replace(".", ",");
 // Títulos sem nota de serviço vêm como "Título a receber": no termo, honorário mensal.
@@ -40,6 +41,9 @@ export default function ConfissaoDivida({
   const [testemunhas, setTestemunhas] = useState<[string, string]>(["", ""]);
   const [dataIso, setDataIso] = useState(dataDeHoje());
   const [aviso, setAviso] = useState<string | null>(null);
+  const [custaBoleto, setCustaBoleto] = useState(CUSTA_BOLETO_PADRAO);
+  const [historico, setHistorico] = useState<Record<number, TermoSalvo[] | "carregando">>({});
+  const [salvando, setSalvando] = useState(false);
   const seq = useRef(1);
 
   const novaLinha = (o: Partial<LinhaBoleto> = {}): LinhaBoleto => ({
@@ -69,8 +73,9 @@ export default function ConfissaoDivida({
     devedor,
     testemunhas,
     dataIso,
+    custaBoleto,
   };
-  const { blocos, acordo } = useMemo(() => montarBlocosTermo(entrada), [escolhidas, pct, parcelas, devedor, testemunhas, dataIso]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { blocos, acordo } = useMemo(() => montarBlocosTermo(entrada), [escolhidas, pct, parcelas, devedor, testemunhas, dataIso, custaBoleto]); // eslint-disable-line react-hooks/exhaustive-deps
   const pendencias = pendenciasDoTermo(entrada);
   const podeGerar = podeGerarTermo(entrada);
 
@@ -92,6 +97,23 @@ export default function ConfissaoDivida({
     setEscolhidas((l) => [...l, { codigoempresa: e.codigoempresa, nome: e.nome ?? `Empresa ${e.codigoempresa}`, cnpj: e.cnpj, linhas: [novaLinha()] }]);
     if (primeira && !devTocado) void sugerirDevedor(e.codigoempresa);
     void carregarTitulos(e.codigoempresa);
+    void carregarHistorico(e.codigoempresa);
+  }
+
+  async function carregarHistorico(cod: number) {
+    setHistorico((h) => ({ ...h, [cod]: "carregando" }));
+    try {
+      const r = await fetch(`/api/financeiro/confissao-divida/historico?codigoempresa=${cod}`);
+      const j = await r.json();
+      setHistorico((h) => ({ ...h, [cod]: r.ok ? (j.termos ?? []) : [] }));
+    } catch { setHistorico((h) => ({ ...h, [cod]: [] })); }
+  }
+
+  async function baixarDeNovo(id: number) {
+    const r = await fetch(`/api/financeiro/confissao-divida/historico?id=${id}`);
+    const j = await r.json();
+    if (!r.ok || !j.termo) { setAviso(j.error || "Não achei esse termo."); return; }
+    gerarPdfTermo(j.termo.blocos).save(nomeArquivoTermo(j.termo.devedor_nome, j.termo.data_termo));
   }
 
   /** Boletos em aberto do Questor (mesmo cálculo do relatório Inadimplentes e Contas a Receber). */
@@ -144,10 +166,25 @@ export default function ConfissaoDivida({
     return true;
   }
 
-  function baixarPdf() {
-    if (!podeGerar) return;
-    const doc = gerarPdfTermo(blocos);
-    doc.save(nomeArquivoTermo(devedor.nome, dataIso));
+  async function baixarPdf() {
+    if (!podeGerar || salvando) return;
+    setSalvando(true);
+    try {
+      // Histórico: grava o termo (empresas, boletos, acordo e o texto exato) antes de baixar.
+      const r = await fetch("/api/financeiro/confissao-divida/historico", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          empresas: escolhidas.map((e) => ({ codigoempresa: e.codigoempresa, nome: e.nome, cnpj: e.cnpj, linhas: linhasValidas(e.linhas) })),
+          devedor, testemunhas, data_termo: dataIso, pct: acordo.pct, parcelas: acordo.parcelas,
+          total: acordo.total / 100, custas: totalCustas(entrada) / 100, custa_boleto: paraCentavos(custaBoleto) / 100,
+          com_juros: comJuros, blocos,
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setAviso(`${j.error || "Falha ao gravar o histórico."} O PDF não foi gerado.`); return; }
+      gerarPdfTermo(blocos).save(nomeArquivoTermo(devedor.nome, dataIso));
+      for (const e of escolhidas) void carregarHistorico(e.codigoempresa);
+    } finally { setSalvando(false); }
   }
 
   const campoDev = (k: keyof Devedor) => (v: string) => { setDevTocado(true); setDevedor((d) => ({ ...d, [k]: v })); };
@@ -204,10 +241,19 @@ export default function ConfissaoDivida({
                 <input type="radio" checked={!comJuros} onChange={() => trocarJuros(false)} /> Só o valor original
               </label>
             </div>
+            <label className="cd-campo" style={{ marginBottom: 8 }}>
+              Custas bancárias por boleto – geração/baixa (R$) *
+              <input className="search" inputMode="decimal" required placeholder="11,00" value={custaBoleto}
+                aria-invalid={!paraCentavos(custaBoleto)} onChange={(e) => setCustaBoleto(e.target.value)} />
+              <span className="cd-dica" style={{ margin: "2px 0 0" }}>
+                Obrigatório. Somado ao termo: {qtdBoletos(escolhidas)} {qtdBoletos(escolhidas) === 1 ? "boleto" : "boletos"} × {formatBRL(paraCentavos(custaBoleto))} = <b>{formatBRL(totalCustas(entrada))}</b>
+              </span>
+            </label>
             {aviso && <div className="banner error">{aviso}</div>}
             {escolhidas.length === 0 && <div className="cd-vazio">Marque uma empresa no passo 1 para digitar os boletos.</div>}
             {escolhidas.map((emp) => (
               <BlocoEmpresa key={emp.codigoempresa} emp={emp} carregando={!!carregando[emp.codigoempresa]}
+                historico={historico[emp.codigoempresa]} onBaixarDeNovo={baixarDeNovo}
                 onAdd={() => mexer(emp.codigoempresa, (ls) => [...ls, novaLinha()])}
                 onDel={(id) => mexer(emp.codigoempresa, (ls) => { const r = ls.filter((l) => l.id !== id); return r.length ? r : [novaLinha()]; })}
                 onEdit={(id, campo, v) => mexer(emp.codigoempresa, (ls) => ls.map((l) => (l.id === id ? { ...l, [campo]: v } : l)))}
@@ -254,7 +300,7 @@ export default function ConfissaoDivida({
         <aside className="cd-previa">
           <div className="cd-previa-topo">
             <span className="cd-dica" style={{ margin: 0 }}>Prévia do documento{escolhidas.length > 0 ? ` · ${escolhidas.length} ${escolhidas.length === 1 ? "empresa" : "empresas"}` : ""}</span>
-            <button type="button" className="btn primary" disabled={!podeGerar} onClick={baixarPdf}>Baixar PDF</button>
+            <button type="button" className="btn primary" disabled={!podeGerar || salvando} onClick={() => void baixarPdf()}>{salvando ? "Gravando…" : "Baixar PDF"}</button>
           </div>
           {pendencias.length > 0 && (
             <div className="banner">
@@ -286,10 +332,12 @@ export default function ConfissaoDivida({
 }
 
 function BlocoEmpresa({
-  emp, carregando, onAdd, onDel, onEdit, onGerar,
+  emp, carregando, historico, onBaixarDeNovo, onAdd, onDel, onEdit, onGerar,
 }: {
   emp: EmpresaDoTermo;
   carregando: boolean;
+  historico?: TermoSalvo[] | "carregando";
+  onBaixarDeNovo: (id: number) => void;
   onAdd: () => void;
   onDel: (id: string) => void;
   onEdit: (id: string, campo: "descricao" | "competencia" | "valor", v: string) => void;
@@ -323,6 +371,19 @@ function BlocoEmpresa({
         </table>
       </div>
       <button type="button" className="cd-link" onClick={onAdd}>+ Adicionar boleto</button>
+      <details className="cd-gerar">
+        <summary>Termos já gerados {historico === "carregando" ? "(carregando…)" : `(${historico?.length ?? 0})`}</summary>
+        {Array.isArray(historico) && historico.length === 0 && <div className="cd-dica" style={{ margin: "4px 0" }}>Nenhum termo gerado para esta empresa.</div>}
+        {Array.isArray(historico) && historico.map((t) => (
+          <div key={t.id} className="cd-dica" style={{ display: "flex", justifyContent: "space-between", gap: 8, margin: "4px 0" }}>
+            <span>
+              {new Date(t.criado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · {formatBRL(Math.round(Number(t.total) * 100))}
+              {" "}· {t.pct}% + {t.parcelas}x · devedor {t.devedor_nome}{t.empresas_qtd > 1 ? ` · ${t.empresas_qtd} empresas` : ""} · por {t.criado_por?.split("@")[0]}
+            </span>
+            <button type="button" className="cd-link" onClick={() => onBaixarDeNovo(t.id)}>Baixar de novo</button>
+          </div>
+        ))}
+      </details>
       <details className="cd-gerar">
         <summary>Gerar vários meses de uma vez</summary>
         <div className="cd-gerar-campos">

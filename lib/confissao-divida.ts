@@ -48,6 +48,20 @@ export interface EntradaTermo {
   testemunhas: [string, string];
   /** AAAA-MM-DD */
   dataIso: string;
+  /** Custas bancárias de geração/baixa POR BOLETO, texto digitado (ex.: "11,00"). Obrigatório na tela. */
+  custaBoleto?: string;
+}
+
+/** Valor padrão das custas bancárias por boleto (geração/baixa). */
+export const CUSTA_BOLETO_PADRAO = "11,00";
+
+export function qtdBoletos(empresas: EmpresaDoTermo[]): number {
+  return empresas.reduce((s, e) => s + linhasValidas(e.linhas).length, 0);
+}
+
+/** Custas bancárias do termo: valor por boleto × nº de boletos. */
+export function totalCustas(e: Pick<EntradaTermo, "empresas" | "custaBoleto">): number {
+  return paraCentavos(e.custaBoleto) * qtdBoletos(e.empresas);
 }
 
 export type BlocoTermo =
@@ -136,7 +150,8 @@ export function dataDeHoje(agora = new Date()): string {
 /** Texto do termo, em blocos (a tela desenha em HTML e o PDF em jsPDF). */
 export function montarBlocosTermo(e: EntradaTermo): { blocos: BlocoTermo[]; acordo: Acordo } {
   const comBoletos = e.empresas.filter((x) => linhasValidas(x.linhas).length > 0);
-  const total = totalDasEmpresas(e.empresas);
+  const custas = totalCustas(e);
+  const total = totalDasEmpresas(e.empresas) + custas;
   const ac = calcularAcordo(total, e.pct, e.parcelas);
   const d = e.devedor;
   const nome = d.nome.trim() || "[nome do devedor]";
@@ -171,6 +186,11 @@ export function montarBlocosTermo(e: EntradaTermo): { blocos: BlocoTermo[]; acor
       B.push({ t: "li", text: `${desc} ${descreverCompetencias(ls)} – Total ${formatBRL(sub)}` });
     }
   }
+  if (custas > 0) {
+    const n = qtdBoletos(e.empresas);
+    B.push({ t: "co", text: "Custas bancárias" });
+    B.push({ t: "li", text: `Geração/baixa de ${n} ${n === 1 ? "boleto" : "boletos"} (${formatBRL(paraCentavos(e.custaBoleto))} cada) – Total ${formatBRL(custas)}` });
+  }
   B.push({ t: "tot", text: `TOTALIZANDO ${formatBRL(total)}` });
 
   const quando = ac.ultima !== ac.parcela && ac.parcelas > 1 ? `, sendo a última no valor de ${formatBRL(ac.ultima)}` : "";
@@ -198,6 +218,7 @@ export function pendenciasDoTermo(e: EntradaTermo): string[] {
   const p: string[] = [];
   if (e.empresas.length === 0) p.push("Marque pelo menos uma empresa.");
   else if (totalDasEmpresas(e.empresas) <= 0) p.push("Digite pelo menos um boleto com competência e valor.");
+  if (e.custaBoleto !== undefined && !(paraCentavos(e.custaBoleto) > 0)) p.push("Preencha as custas bancárias por boleto (geração/baixa).");
   if (!e.devedor.nome.trim()) p.push("Preencha o nome do devedor.");
   if (!e.devedor.endereco.trim()) p.push("Preencha o endereço do devedor.");
   for (const emp of e.empresas) {
@@ -211,5 +232,6 @@ export function pendenciasDoTermo(e: EntradaTermo): string[] {
 
 /** Só o que BLOQUEIA o PDF (linhas incompletas são só aviso: ficam fora do termo). */
 export function podeGerarTermo(e: EntradaTermo): boolean {
-  return e.empresas.length > 0 && totalDasEmpresas(e.empresas) > 0 && !!e.devedor.nome.trim() && !!e.devedor.endereco.trim();
+  return e.empresas.length > 0 && totalDasEmpresas(e.empresas) > 0 && !!e.devedor.nome.trim() && !!e.devedor.endereco.trim()
+    && (e.custaBoleto === undefined || paraCentavos(e.custaBoleto) > 0);
 }
