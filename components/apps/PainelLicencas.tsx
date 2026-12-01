@@ -113,15 +113,11 @@ export default function PainelLicencas() {
   const [tipoLic, setTipoLic] = useState<TipoLicenca>("visa");
   const [ordemLic, setOrdemLic] = useState<OrdemLic>("prox");
   const [faixaLic, setFaixaLic] = useState<"" | Faixa>("");
-<<<<<<< HEAD
-  const [detalhe, setDetalhe] = useState<Linha | null>(null);
-=======
   const [detalheId, setDetalheId] = useState<number | null>(null);
   const [editando, setEditando] = useState(false);
   const [historico, setHistorico] = useState<LinhaHistorico[] | null>(null);
   const [soPreencher, setSoPreencher] = useState(false);
   const [avisoSync, setAvisoSync] = useState<string | null>(null);
->>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -231,11 +227,7 @@ export default function PainelLicencas() {
   const totalPagLic = Math.max(1, Math.ceil(listaLic.length / POR_PAGINA));
   const visiveisLic = listaLic.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
 
-<<<<<<< HEAD
-  const filtrar = useCallback((base: Linha[], opts: { geral?: "" | Geral; municipio?: string; soAcao?: boolean }) => {
-=======
   const filtrar = useCallback((base: Linha[], opts: { geral?: "" | Geral; municipio?: string; soAcao?: boolean; soPreencher?: boolean }) => {
->>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
     const q = semAcento(busca.trim());
     const qDig = busca.replace(/\D/g, "");
     return base.filter((e) => {
@@ -256,11 +248,7 @@ export default function PainelLicencas() {
     [filtrar, todas, filtroGeral, filtroMunicipio, soAcao, soPreencher]);
   const medicosFiltrados = useMemo(() => filtrar(medicos, {}), [filtrar, medicos]);
 
-<<<<<<< HEAD
-  useEffect(() => { setPagina(0); }, [busca, filtroGeral, filtroMunicipio, soAcao, aba, tipoLic, ordemLic, faixaLic]);
-=======
   useEffect(() => { setPagina(0); }, [busca, filtroGeral, filtroMunicipio, soAcao, soPreencher, aba, tipoLic, ordemLic, faixaLic]);
->>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
 
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
   const visiveis = filtradas.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
@@ -336,11 +324,7 @@ export default function PainelLicencas() {
   function baixarCsv() {
     if (aba === "licencas") {
       const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-<<<<<<< HEAD
-      const cab = ["Código", "Filial", "Empresa", "CNPJ", "Município", "Licença", "Situação", "Vencimento", "Dias", "Texto da planilha"];
-=======
       const cab = ["Código", "Filial", "Empresa", "CNPJ", "Município", "Licença", "Situação", "Vencimento", "Dias", "Texto gravado"];
->>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
       const corpo = listaLic.map(({ e, sit }) => [
         e.cod_empresa, e.filial, e.empresa, cnpjTexto(e.cnpj), e.municipio, NOME_TIPO[tipoLic],
         ESTADO_ROTULO[sit.estado], sit.data ? dataBR(sit.data) : "", sit.dias ?? "", sit.raw,
@@ -671,30 +655,19 @@ export default function PainelLicencas() {
               </select>
             </label>
             <button className={s.botao} onClick={baixarCsv} disabled={!listaLic.length}>{Ico.csv} Exportar CSV</button>
-<<<<<<< HEAD
-=======
             <button className={s.botao} onClick={enviarTeste} title="Manda para o seu e-mail o relatório das licenças que vencem em 30 dias (o oficial sai todo dia 15 para Rafael e Flávia)">
               Enviar relatório para mim
             </button>
->>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
           </div>
           <div className={l.nota} style={{ paddingTop: 12 }}>
             <strong>{NOME_TIPO[tipoLic]}</strong> – {qtdPorTipo[tipoLic].toLocaleString("pt-BR")} empresas com esta licença
             {listaLic.length !== qtdPorTipo[tipoLic] && ` · mostrando ${listaLic.length.toLocaleString("pt-BR")}`}.
-<<<<<<< HEAD
-            {" "}Quem não precisa dela (“Não se aplica”) e as pessoas físicas ficam fora desta lista.
-=======
             {" "}Quem não precisa dela (“Não se aplica”) fica fora desta lista.{tipoLic === "conselho" && " Aqui entram só as empresas com CREMESP (CRM-SP)."}
->>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
           </div>
           <div className={s.tabelaWrap}>
             <table className={s.tabela}>
               <thead>
-<<<<<<< HEAD
-                <tr><th>Empresa</th><th>Município</th><th>Situação</th><th>Vencimento</th><th>Texto da planilha</th><th className={s.colAcoes}>Ver</th></tr>
-=======
                 <tr><th>Empresa</th><th>Município</th><th>Situação</th><th>Vencimento</th><th>Texto gravado</th><th className={s.colAcoes}>Ver</th></tr>
->>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
               </thead>
               <tbody>
                 {carregando && <tr><td className={s.vazio} colSpan={6}>Carregando licenças…</td></tr>}
@@ -705,11 +678,7 @@ export default function PainelLicencas() {
                       <div className={s.empresa}>
                         <span className={s.avatar}>{iniciais(e.empresa)}</span>
                         <div>
-<<<<<<< HEAD
-                          <div className={s.empresaNome}>{e.empresa}</div>
-=======
                           <div className={s.empresaNome}>{e.empresa}{e.a_preencher && <span className={l.seloPreencher}>A preencher</span>}</div>
->>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
                           <div className={s.empresaSub}>{cnpjTexto(e.cnpj)} · cód. {e.cod_empresa}{e.filial > 1 && <> · filial {e.filial}</>}</div>
                         </div>
                       </div>
@@ -723,11 +692,7 @@ export default function PainelLicencas() {
                     </td>
                     <td><span className={s.dataSub}>{sit.raw || "—"}{tipoLic === "municipal" && "viaCli" in sit && sit.viaCli ? " (vale a C.L.I.)" : ""}</span></td>
                     <td className={s.colAcoes}>
-<<<<<<< HEAD
-                      <button className={s.icone} title="Ver detalhes" onClick={() => setDetalhe(e)}>{Ico.olho}</button>
-=======
                       <button className={s.icone} title="Ver detalhes" onClick={() => setDetalheId(e.id)}>{Ico.olho}</button>
->>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
                     </td>
                   </tr>
                 ))}
