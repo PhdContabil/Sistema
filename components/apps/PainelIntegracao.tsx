@@ -80,11 +80,16 @@ function Barra({ rotulo, nota }: { rotulo: string; nota: number | null }) {
   );
 }
 
+const corChip = (n: number | null) => (n == null ? "#94a3b8" : n >= 80 ? "#16a34a" : n >= 50 ? "#f59e0b" : "#dc2626");
+function Chip({ nota }: { nota: number | null }) {
+  return <span className={`integ-nota${nota == null ? " vazio" : ""}`} style={tom(corChip(nota))}>{nota == null ? "—" : nota}</span>;
+}
+
 export default function PainelIntegracao() {
   const [integs, setIntegs] = useState<Integracao[]>([]);
   const [itens, setItens] = useState<Item[]>([]);
   const [crm, setCrm] = useState<Crm[]>([]);
-  const [modelo, setModelo] = useState<Modelo[]>([]);
+  const [, setModelo] = useState<Modelo[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -97,14 +102,13 @@ export default function PainelIntegracao() {
   const [ordRank, setOrdRank] = useState<{ chave: string; desc: boolean }>({ chave: "geral", desc: true });
   const [visao, setVisaoSt] = useState<Visao>("operacional");
   const [pgOp, setPgOp] = useState(0);
-  const [pgMat, setPgMat] = useState(0);
   const [pgRank, setPgRank] = useState(0);
 
   useEffect(() => {
     try { const v = localStorage.getItem(CHAVE_VISAO); if (v === "geral" || v === "operacional") setVisaoSt(v); } catch { /* ignora */ }
   }, []);
   const setVisao = (v: Visao) => { setVisaoSt(v); try { localStorage.setItem(CHAVE_VISAO, v); } catch { /* ignora */ } };
-  useEffect(() => { setPgOp(0); setPgMat(0); setPgRank(0); }, [busca, ano, tipo]);
+  useEffect(() => { setPgOp(0); setPgRank(0); }, [busca, ano, tipo]);
   useEffect(() => { setPgRank(0); }, [ordRank]);
 
   const carregar = useCallback(async () => {
@@ -148,17 +152,6 @@ export default function PainelIntegracao() {
 
   const sel = integs.find((i) => i.id === selId) ?? null;
 
-  // Colunas da matriz: itens do modelo agrupados por departamento.
-  const colunas = useMemo(() => {
-    const ordem = [...DEPARTAMENTOS] as string[];
-    return [...modelo].sort((a, b) => ordem.indexOf(a.departamento) - ordem.indexOf(b.departamento) || a.ordem - b.ordem);
-  }, [modelo]);
-  const grupos = useMemo(() => {
-    const g: { dep: string; n: number }[] = [];
-    for (const c of colunas) { const u = g[g.length - 1]; if (u && u.dep === c.departamento) u.n++; else g.push({ dep: c.departamento, n: 1 }); }
-    return g;
-  }, [colunas]);
-
   const abrir = (id: number, p: Painel) => { setSelId(id); setPainel(p); setMsg(null); };
   const fecharModal = useCallback(() => { setSelId(null); setMsg(null); carregar(); }, [carregar]);
   const modalAberto = selId != null;
@@ -170,7 +163,11 @@ export default function PainelIntegracao() {
     document.body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = ov; };
   }, [modalAberto, fecharModal]);
-  const rankOrd = useMemo(() => ranking(linhasNota, ordRank.chave, ordRank.desc), [linhasNota, ordRank]);
+  const rankOrd = useMemo(() => {
+    if (ordRank.chave !== "empresa") return ranking(linhasNota, ordRank.chave, ordRank.desc);
+    const l = [...linhasNota].sort((a, b) => a.empresa.replace("[EXEMPLO] ", "").localeCompare(b.empresa.replace("[EXEMPLO] ", ""), "pt-BR"));
+    return ordRank.desc ? l.reverse() : l;
+  }, [linhasNota, ordRank]);
 
   async function nova() {
     const empresa = window.prompt("Nome da empresa da nova integração:");
@@ -278,70 +275,44 @@ export default function PainelIntegracao() {
         </div>
 
         <div className="integ-card">
-          <h2>Matriz de integração interna</h2>
+          <h2>Pontuação dos clientes</h2>
+          <div className="integ-ajuda">Clique no nome do cliente para ver e alterar o checklist (aba I.I.). Clique no cabeçalho para ordenar.</div>
           <div className="integ-tabela-wrap">
-            <table className="integ-tabela integ-matriz">
-              <thead>
-                <tr><th></th>{grupos.map((g) => <th key={g.dep} className="dep" colSpan={g.n}>{SIGLA_DEPARTAMENTO[g.dep] ?? g.dep}</th>)}</tr>
-                <tr><th>Cliente</th>{colunas.map((c, k) => (
-                  <th key={c.chave} className={`c${k === 0 || colunas[k - 1].departamento !== c.departamento ? " ini" : ""}`}>{c.rotulo}</th>
-                ))}</tr>
-              </thead>
-              <tbody>
-                {fatia(filtradas, pgMat).map((i) => {
-                  const mapa = new Map((itensPor.get(i.id) ?? []).map((x) => [x.item_chave, x]));
-                  return (
-                    <tr key={i.id}>
-                      <td className="integ-emp" title={i.empresa}>
-                        <button className="integ-link" onClick={() => abrir(i.id, "ii")}>{i.empresa.replace("[EXEMPLO] ", "")}</button>
-                      </td>
-                      {colunas.map((c, k) => {
-                        const it = mapa.get(c.chave);
-                        const ini = k === 0 || colunas[k - 1].departamento !== c.departamento;
-                        return (
-                          <td key={c.chave} className={`c${ini ? " ini" : ""}`}>
-                            {it ? <button className={`integ-cel ${corItem(it)}`} title={`${c.rotulo}: ${ROT_VALOR[it.valor] ?? it.valor} (clique para alterar)`}
-                              onClick={() => acao({ acao: "checklist", id: i.id, item_id: it.id })}>&nbsp;</button> : "—"}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <Paginacao pag={pgMat} total={filtradas.length} setPag={setPgMat} />
-          <div className="integ-legenda">
-            <span className="integ-status" style={tom("#16a34a")}>ok</span>
-            <span className="integ-status" style={tom("#f59e0b")}>pendente</span>
-            <span className="integ-status" style={tom("#dc2626")}>urgente</span>
-          </div>
-        </div>
-
-        <div className="integ-card">
-          <h2>Ranking de clientes</h2>
-          <div className="integ-tabela-wrap">
-            <table className="integ-tabela">
-              <thead><tr><th>#</th><th>Cliente</th>
-                {["geral", ...DEPARTAMENTOS].map((k) => (
-                  <th key={k} style={{ cursor: "pointer" }} onClick={() => setOrdRank((o) => ({ chave: k, desc: o.chave === k ? !o.desc : true }))}>
-                    {k === "geral" ? "Geral" : SIGLA_DEPARTAMENTO[k]}{ordRank.chave === k ? (ordRank.desc ? " ▼" : " ▲") : ""}
+            <table className="integ-tabela integ-pontos">
+              <thead><tr><th>#</th>
+                {["empresa", ...DEPARTAMENTOS, "geral"].map((k) => (
+                  <th key={k} className={k === "empresa" ? "" : "n"} style={{ cursor: "pointer" }}
+                    onClick={() => setOrdRank((o) => ({ chave: k, desc: o.chave === k ? !o.desc : k !== "empresa" }))}>
+                    {k === "geral" ? "Geral" : k === "empresa" ? "Cliente" : SIGLA_DEPARTAMENTO[k]}{ordRank.chave === k ? (ordRank.desc ? " ▼" : " ▲") : ""}
                   </th>
                 ))}
               </tr></thead>
               <tbody>
                 {fatia(rankOrd, pgRank).map((l, k) => (
-                  <tr key={l.id} className="click" onClick={() => abrir(l.id, "ii")}>
-                    <td>{pgRank * POR_PAG + k + 1}</td><td className="integ-emp">{l.empresa}</td>
-                    <td><b style={{ color: corNota(l.geral) }}>{l.geral ?? "—"}</b></td>
-                    {DEPARTAMENTOS.map((d) => <td key={d} style={{ color: corNota(l.notas[d]) }}>{l.notas[d] ?? "—"}</td>)}
+                  <tr key={l.id}>
+                    <td>{pgRank * POR_PAG + k + 1}</td>
+                    <td className="integ-emp" title={l.empresa}>
+                      <button className="integ-link" onClick={() => abrir(l.id, "ii")}>{l.empresa.replace("[EXEMPLO] ", "")}</button>
+                    </td>
+                    {DEPARTAMENTOS.map((d) => <td key={d} className="n"><Chip nota={l.notas[d]} /></td>)}
+                    <td className="n">
+                      <div className="integ-geral"><Chip nota={l.geral} />
+                        <div className="integ-barra" style={tom(corChip(l.geral))}><span style={{ width: `${l.geral ?? 0}%` }} /></div>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {!rankOrd.length && <div className="integ-vazio">Nenhuma integração neste filtro.</div>}
           <Paginacao pag={pgRank} total={rankOrd.length} setPag={setPgRank} />
+          <div className="integ-legenda">
+            <span className="integ-status" style={tom("#16a34a")}>≥ 80</span>
+            <span className="integ-status" style={tom("#f59e0b")}>50–79</span>
+            <span className="integ-status" style={tom("#dc2626")}>&lt; 50</span>
+            <span className="integ-status" style={tom("#94a3b8")}>— sem itens</span>
+          </div>
         </div>
       </>)}
 
@@ -540,17 +511,20 @@ function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, erro, fe
         <>
           <div className="integ-ajuda">Clique no status para alternar: pend → ok → urgente. Contrato: Em andamento → Enviado → Assinado (só Assinado conta ponto).</div>
           <Barra rotulo="GERAL" nota={notaGeral(notas)} />
-          {DEPARTAMENTOS.filter((d) => itens.some((i) => i.departamento === d)).map((d) => (
-            <div key={d} className="integ-check-dep">
-              <h3>{NOME_DEPARTAMENTO[d]} — {notas[d]}</h3>
-              {itens.filter((i) => i.departamento === d).map((i) => (
-                <div key={i.id} className="integ-check-item">
-                  <span>{i.rotulo}{i.origem !== "manual" && <small style={{ color: "var(--muted)" }}> · {i.origem}</small>}</span>
-                  <button className={`integ-cel ${corItem(i)}`} onClick={() => acao({ acao: "checklist", id: sel.id, item_id: i.id })}>{ROT_VALOR[i.valor] ?? i.valor}</button>
-                </div>
-              ))}
-            </div>
-          ))}
+          <div className="integ-dep-grid">
+            {DEPARTAMENTOS.filter((d) => itens.some((i) => i.departamento === d)).map((d) => (
+              <div key={d} className="integ-check-dep integ-dep-card">
+                <div className="integ-dep-tit"><b>{NOME_DEPARTAMENTO[d]}</b><Chip nota={notas[d]} /></div>
+                {[...itens].filter((i) => i.departamento === d).sort((a, b) => a.ordem - b.ordem).map((i) => (
+                  <div key={i.id} className="integ-check-item">
+                    <span>{i.rotulo}{i.origem !== "manual" && <small style={{ color: "var(--muted)" }}> · {i.origem}</small>}</span>
+                    <button className={`integ-cel ${corItem(i)}`} title="Clique para alterar"
+                      onClick={() => acao({ acao: "checklist", id: sel.id, item_id: i.id })}>{ROT_VALOR[i.valor] ?? i.valor}</button>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
           {!itens.length && <div className="integ-vazio">Sem itens de checklist.</div>}
         </>
       )}

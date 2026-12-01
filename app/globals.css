@@ -2684,10 +2684,16 @@ tr.fpg-alerta td { background: color-mix(in srgb, #dc2626 7%, transparent); }
 .integ-check-dep { margin-bottom: 10px; }
 .integ-check-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .integ-check-item .integ-cel { min-width: 96px; height: 24px; font-size: 11px; }
-.integ-matriz th.dep { text-align: center; border-left: 2px solid var(--border); }
-.integ-matriz td.c, .integ-matriz th.c { text-align: center; padding: 3px 2px; }
-.integ-matriz th.c { font-size: 9px; writing-mode: vertical-rl; transform: rotate(180deg); height: 90px; }
-.integ-matriz td.c.ini, .integ-matriz th.c.ini { border-left: 2px solid var(--border); }
+.integ-pontos th.n, .integ-pontos td.n { text-align: center; white-space: nowrap; }
+.integ-nota { display: inline-block; min-width: 34px; padding: 2px 6px; border-radius: 999px; font-size: 11px; font-weight: 700; text-align: center; color: #fff; background: var(--tom, #94a3b8); }
+.integ-nota.vazio { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+.integ-geral { display: flex; align-items: center; gap: 6px; min-width: 110px; }
+.integ-geral .integ-barra { flex: 1; min-width: 50px; }
+.integ-dep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 10px; }
+.integ-dep-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--surface); margin-bottom: 0; min-width: 0; }
+.integ-dep-tit { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 14px; }
+.integ-dep-card .integ-check-item > span { min-width: 0; overflow-wrap: anywhere; }
+.integ-dep-card .integ-check-item:last-child { border-bottom: 0; }
 .integ-crm-item { display: grid; grid-template-columns: 80px 110px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .integ-crm-item p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .integ-crm-item { grid-template-columns: minmax(0, 1fr) auto; } }
