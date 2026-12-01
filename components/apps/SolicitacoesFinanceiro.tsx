@@ -87,9 +87,12 @@ type ItemForm = { item: string; quantidade: string; valor: string; link: string;
 const ITEM_VAZIO: ItemForm = { item: "", quantidade: "1", valor: "", link: "", descricao: "" };
 const num = (t: string) => { const v = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); return Number.isFinite(v) ? v : 0; };
 
-function Nova({ fechar, criada }: { fechar: () => void; criada: (id: number) => void }) {
-  const [categoria, setCategoria] = useState("compra");
-  const [itens, setItens] = useState<ItemForm[]>([{ ...ITEM_VAZIO }]);
+function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: number) => void; editar?: Solic }) {
+  const [categoria, setCategoria] = useState(editar?.categoria ?? "compra");
+  const [itens, setItens] = useState<ItemForm[]>(editar
+    ? (editar.itens?.length ? editar.itens : [{ item: editar.item, quantidade: 1, valor: editar.valor, link: editar.link, descricao: editar.descricao }])
+        .map((x) => ({ item: x.item, quantidade: String(x.quantidade ?? 1).replace(".", ","), valor: x.valor == null ? "" : x.valor.toFixed(2).replace(".", ","), link: x.link ?? "", descricao: x.descricao ?? "" }))
+    : [{ ...ITEM_VAZIO }]);
   const [arquivos, setArquivos] = useState<File[]>([]);
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -99,16 +102,17 @@ function Nova({ fechar, criada }: { fechar: () => void; criada: (id: number) => 
     if (!itens.some((x) => x.item.trim())) { setErro("Informe o nome de pelo menos um item."); return; }
     setEnviando(true); setErro("");
     try {
-      const r = await fetch("/api/financeiro/solicitacoes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoria, itens }) });
+      const r = await fetch(editar ? `/api/financeiro/solicitacoes/${editar.id}` : "/api/financeiro/solicitacoes", { method: editar ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoria, itens }) });
       const j = await r.json();
       if (!r.ok) { setErro(j.error ?? `Erro ${r.status}`); return; }
+      if (editar) j.id = editar.id;
       const erros = await enviarArquivos(j.id, arquivos);
       if (erros.length) alert(`Solicitação criada, mas alguns anexos falharam:\n${erros.join("\n")}`);
       criada(j.id);
     } catch (e) { setErro(e instanceof Error ? e.message : "Falha."); } finally { setEnviando(false); }
   }
   return (
-    <Modal titulo="Nova solicitação" fechar={fechar}>
+    <Modal titulo={editar ? `Editar solicitação #${editar.id}` : "Nova solicitação"} fechar={fechar}>
       <div style={{ display: "grid", gap: 10 }}>
         <label style={campo}>Tipo
           <select className="search" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
@@ -138,7 +142,7 @@ function Nova({ fechar, criada }: { fechar: () => void; criada: (id: number) => 
         {erro && <div className="banner error">{erro}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <button className="btn" onClick={fechar}>Cancelar</button>
-          <button className="btn primary" disabled={enviando} onClick={() => void salvar()}>{enviando ? "Enviando…" : "Enviar solicitação"}</button>
+          <button className="btn primary" disabled={enviando} onClick={() => void salvar()}>{enviando ? "Salvando…" : editar ? "Salvar alterações" : "Enviar solicitação"}</button>
         </div>
       </div>
     </Modal>
@@ -146,7 +150,8 @@ function Nova({ fechar, criada }: { fechar: () => void; criada: (id: number) => 
 }
 
 function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; fechar: () => void; mudou: () => void }) {
-  const [d, setD] = useState<{ solicitacao: Solic; anexos: Anexo[]; comentarios: Coment[] } | null>(null);
+  const [d, setD] = useState<{ solicitacao: Solic; anexos: Anexo[]; comentarios: Coment[]; podeEditar?: boolean } | null>(null);
+  const [editando, setEditando] = useState(false);
   const [erro, setErro] = useState("");
   const [texto, setTexto] = useState("");
   const [arquivos, setArquivos] = useState<File[]>([]);
@@ -181,7 +186,9 @@ function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; f
         <div style={{ display: "grid", gap: 12 }}>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 13, color: "var(--muted)" }}>
             <Selo s={s.status} /> {CATEGORIAS[s.categoria] ?? s.categoria} · aberto por <b style={{ color: "var(--text)" }}>{s.criado_por_nome ?? s.criado_por}</b> em {dth(s.criado_em)}
+            {d!.podeEditar && <button type="button" className="btn" style={{ marginLeft: "auto" }} onClick={() => setEditando(true)}>✎ Editar</button>}
           </div>
+          {editando && <Nova editar={s} fechar={() => setEditando(false)} criada={() => { setEditando(false); void carregar(); mudou(); }} />}
           {gestor && (
             <label style={campo}>Status
               <select className="search" value={s.status} disabled={ocupado} onChange={(e) => void mudarStatus(e.target.value)}>

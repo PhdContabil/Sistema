@@ -64,3 +64,42 @@ export async function quemSou(): Promise<Quem | null> {
 export function podeVer(q: Quem, s: Pick<Solicitacao, "criado_por">): boolean {
   return q.gestor || s.criado_por.toLowerCase() === q.email;
 }
+
+const numero = (v: unknown): number | null => {
+  const t = String(v ?? "").trim();
+  if (!t) return null;
+  const n = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN;
+};
+
+/** Valida os itens vindos da tela e monta os campos de resumo (item, valor total, descrição/link quando é 1 item). */
+export function montarItens(brutosIn: unknown): { erro: string } | { campos: { itens: ItemSolic[]; item: string; descricao: string | null; link: string | null; valor: number | null } } {
+  const brutos = (Array.isArray(brutosIn) ? brutosIn : []).filter((x: Record<string, unknown>) => String(x?.item ?? "").trim() || String(x?.valor ?? "").trim() || String(x?.link ?? "").trim()) as Record<string, unknown>[];
+  if (!brutos.length) return { erro: "Informe pelo menos um item." };
+  if (brutos.length > 50) return { erro: "No máximo 50 itens por solicitação." };
+  const itens: ItemSolic[] = [];
+  for (const [i, x] of brutos.entries()) {
+    const nome = String(x.item ?? "").trim();
+    if (!nome) return { erro: `Item ${i + 1}: informe o nome.` };
+    const qtd = numero(x.quantidade);
+    if (qtd !== null && (Number.isNaN(qtd) || qtd <= 0)) return { erro: `Item ${i + 1}: quantidade inválida.` };
+    const valor = numero(x.valor);
+    if (Number.isNaN(valor)) return { erro: `Item ${i + 1}: valor inválido.` };
+    const link = String(x.link ?? "").trim();
+    if (link && !/^https?:\/\//i.test(link)) return { erro: `Item ${i + 1}: o link precisa começar com http:// ou https://.` };
+    itens.push({ item: nome.slice(0, 200), quantidade: qtd ?? 1, valor, link: link.slice(0, 1000) || null, descricao: String(x.descricao ?? "").trim().slice(0, 5000) || null });
+  }
+  const temValor = itens.some((x) => x.valor !== null);
+  const total = Math.round(itens.reduce((a, x) => a + (x.valor ?? 0) * x.quantidade, 0) * 100) / 100;
+  return { campos: {
+    itens,
+    item: (itens.length > 1 ? `${itens[0].item} + ${itens.length - 1} ${itens.length === 2 ? "item" : "itens"}` : itens[0].item).slice(0, 250),
+    descricao: itens.length === 1 ? itens[0].descricao : null, link: itens.length === 1 ? itens[0].link : null,
+    valor: temValor ? total : null,
+  } };
+}
+
+/** Quem pode editar: o gestor sempre; quem abriu, enquanto estiver Aberta. */
+export function podeEditar(q: Quem, s: Pick<Solicitacao, "criado_por" | "status">): boolean {
+  return q.gestor || (s.criado_por.toLowerCase() === q.email && s.status === "aberta");
+}
