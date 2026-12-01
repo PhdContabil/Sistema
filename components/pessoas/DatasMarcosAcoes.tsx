@@ -313,11 +313,13 @@ export function BotaoSincronizarQuestor() {
           const r = await chamar("/api/pessoas/datas-marcos/questor", "POST", {});
           setOcupado(false);
           if (!r.ok) { setMsg(String(r.dados.error ?? "Não consegui consultar o Questor.")); return; }
-          const d = r.dados as { vinculados: number; atualizados: number; semVinculo: string[]; semCorrespondencia: string[] };
+          const d = r.dados as { vinculados: number; atualizados: number; semVinculo: string[]; semCorrespondencia: string[]; alteradas: { nome: string; de: string; para: string }[] };
+          const br = (iso: string) => iso.split("-").reverse().join("/");
           setMsg(
             `${d.vinculados} vinculada(s) ao Questor, ${d.atualizados} admissão(ões) atualizada(s).` +
-            (d.semVinculo.length ? ` Sem código do Questor no cadastro: ${d.semVinculo.length} pessoa(s).` : "") +
-            (d.semCorrespondencia.length ? ` Código sem correspondência: ${d.semCorrespondencia.join(", ")}.` : "")
+            (d.alteradas.length ? ` Mudaram de data: ${d.alteradas.map((x) => `${x.nome} (${br(x.de)} → ${br(x.para)})`).join("; ")}.` : "") +
+            (d.semVinculo.length ? ` Sem vínculo com o Questor: ${d.semVinculo.join(", ")}.` : "") +
+            (d.semCorrespondencia.length ? ` Sem correspondência no Questor: ${d.semCorrespondencia.join(", ")}.` : "")
           );
           router.refresh();
         }}

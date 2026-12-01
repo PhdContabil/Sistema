@@ -295,7 +295,7 @@ export default async function DatasEMarcos({
             {semAdmissao.length > 0 && (
               <p className="footnote">
                 Sem data de admissão no cadastro ({semAdmissao.length}): {semAdmissao.map((p) => p.nome).join(", ")}.
-                A admissão vem do Questor quando a pessoa tem o código do funcionário vinculado ao cadastro.
+                A admissão vem do Questor para quem já tem vínculo com o Questor no controle de Férias (empresa e código do funcionário).
               </p>
             )}
           </div>
