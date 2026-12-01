@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, quemSou, podeVer, podeEditar, montarItens, CATEGORIAS, STATUS_SOLIC, type Solicitacao } from "@/lib/financeiro/solicitacoes";
+import { db, quemSou, podeVer, podeEditar, montarItens, CATEGORIAS, STATUS_SOLIC, BUCKET, type Solicitacao } from "@/lib/financeiro/solicitacoes";
 
 export const dynamic = "force-dynamic";
 
@@ -54,5 +54,20 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
   const { error } = await db().from("fin_solicitacoes").update({ categoria, ...m.campos, atualizado_em: new Date().toISOString() }).eq("id", s.id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   await db().from("fin_solic_comentarios").insert({ solicitacao_id: s.id, autor: q.email, autor_nome: q.nome, texto: "Solicitação editada." });
+  return NextResponse.json({ ok: true });
+}
+
+/** DELETE — exclui a solicitação, anexos e comentários (mesma regra do editar). */
+export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
+  const q = await quemSou();
+  if (!q) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
+  const s = await carregar(Number(params.id));
+  if (!s || !podeVer(q, s)) return NextResponse.json({ error: "Solicitação não encontrada." }, { status: 404 });
+  if (!podeEditar(q, s)) return NextResponse.json({ error: "Só dá para excluir enquanto a solicitação está Aberta." }, { status: 403 });
+  const { data: anx } = await db().from("fin_solic_anexos").select("caminho").eq("solicitacao_id", s.id);
+  const caminhos = (anx ?? []).map((a) => a.caminho);
+  if (caminhos.length) await db().storage.from(BUCKET).remove(caminhos);
+  const { error } = await db().from("fin_solicitacoes").delete().eq("id", s.id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

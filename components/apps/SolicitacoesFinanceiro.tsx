@@ -173,6 +173,14 @@ function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; f
     if (!r.ok) setErro((await r.json().catch(() => ({}))).error ?? "Falha.");
     await carregar(); mudou(); setOcupado(false);
   }
+  async function excluir() {
+    if (!confirm(`Excluir a solicitação #${id}? Os itens, anexos e comentários serão apagados e não dá para desfazer.`)) return;
+    setOcupado(true);
+    const r = await fetch(`/api/financeiro/solicitacoes/${id}`, { method: "DELETE" });
+    setOcupado(false);
+    if (!r.ok) { setErro((await r.json().catch(() => ({}))).error ?? "Falha ao excluir."); return; }
+    mudou(); fechar();
+  }
   async function comentar() {
     if (!texto.trim() && !arquivos.length) return;
     setOcupado(true); setErro("");
@@ -191,7 +199,12 @@ function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; f
         <div style={{ display: "grid", gap: 12 }}>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 13, color: "var(--muted)" }}>
             <Selo s={s.status} /> {CATEGORIAS[s.categoria] ?? s.categoria} · aberto por <b style={{ color: "var(--text)" }}>{s.criado_por_nome ?? s.criado_por}</b> em {dth(s.criado_em)}
-            {d!.podeEditar && <button type="button" className="btn" style={{ marginLeft: "auto" }} onClick={() => setEditando(true)}>✎ Editar</button>}
+            {d!.podeEditar && (
+              <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                <button type="button" className="btn" onClick={() => setEditando(true)}>✎ Editar</button>
+                <button type="button" className="btn" style={{ color: "#e5484d", borderColor: "#e5484d" }} disabled={ocupado} onClick={() => void excluir()}>Excluir</button>
+              </span>
+            )}
           </div>
           {editando && <Nova editar={s} fechar={() => setEditando(false)} criada={() => { setEditando(false); void carregar(); mudou(); }} />}
           {gestor && (
