@@ -107,7 +107,12 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
       if (!r.ok) { setErro(j.error ?? `Erro ${r.status}`); return; }
       if (editar) j.id = editar.id;
       const erros = await enviarArquivos(j.id, arquivos);
-      if (erros.length) alert(`Solicitação criada, mas alguns anexos falharam:\n${erros.join("\n")}`);
+      if (!editar) {
+        // Avisa o Financeiro por e-mail (com os anexos já enviados).
+        const em = await fetch(`/api/financeiro/solicitacoes/${j.id}/email`, { method: "POST" }).catch(() => null);
+        if (!em?.ok) erros.push("o e-mail para o Financeiro não foi enviado (a solicitação ficou salva no Núcleo)");
+      }
+      if (erros.length) alert(`Solicitação ${editar ? "salva" : "criada"}, mas:\n${erros.join("\n")}`);
       criada(j.id);
     } catch (e) { setErro(e instanceof Error ? e.message : "Falha."); } finally { setEnviando(false); }
   }

@@ -43,3 +43,7 @@ alter table public.fin_solic_comentarios enable row level security;
 
 -- Vários itens por solicitação (nome, quantidade, valor unitário, link, descrição).
 alter table public.fin_solicitacoes add column if not exists itens jsonb not null default '[]'::jsonb;
+
+-- E-mail ao Financeiro ao criar.
+alter table public.fin_solicitacoes add column if not exists email_enviado_em timestamptz;
+alter table public.fin_solicitacoes add column if not exists email_de text;

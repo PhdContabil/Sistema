@@ -103,3 +103,71 @@ export function montarItens(brutosIn: unknown): { erro: string } | { campos: { i
 export function podeEditar(q: Quem, s: Pick<Solicitacao, "criado_por" | "status">): boolean {
   return q.gestor || (s.criado_por.toLowerCase() === q.email && s.status === "aberta");
 }
+
+// ------------------------------------------------------------ e-mail ao Financeiro
+
+/** Quem recebe o aviso de nova solicitação. */
+export const EMAIL_FINANCEIRO = (process.env.FIN_SOLIC_EMAIL || "debora@phdcontabil.com.br").split(/[;,]/).map((e) => e.trim()).filter(Boolean);
+const REMETENTE_RESERVA = process.env.MS_REMETENTE || "tecnologia@phdcontabil.com.br";
+
+const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const brl = (v: number | null) => (v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+const NOME_CAT: Record<string, string> = Object.fromEntries(CATEGORIAS.map((c) => [c.id, c.nome]));
+
+/**
+ * Envia a solicitação por e-mail ao Financeiro (Débora), DE quem criou, com tudo o que está no card
+ * e os anexos (até ~3 MB no total). Se o Microsoft 365 não deixar enviar pela caixa da pessoa,
+ * envia pela caixa da T.I. com "responder para" a pessoa. Devolve de qual caixa saiu.
+ */
+export async function enviarEmailSolicitacao(id: number, siteUrl: string): Promise<{ ok: true; de: string } | { ok: false; erro: string }> {
+  const { enviarEmail } = await import("@/lib/paralegal/graph");
+  const { data: s } = await db().from("fin_solicitacoes").select("*").eq("id", id).maybeSingle();
+  if (!s) return { ok: false, erro: "Solicitação não encontrada." };
+  const sol = s as Solicitacao;
+  const itens: ItemSolic[] = sol.itens?.length ? sol.itens : [{ item: sol.item, quantidade: 1, valor: sol.valor, link: sol.link, descricao: sol.descricao }];
+  const { data: anx } = await db().from("fin_solic_anexos").select("*").eq("solicitacao_id", id).order("criado_em");
+  const anexos: { nome: string; conteudoBase64: string; tipoMime?: string }[] = [];
+  let tamanho = 0; const fora: string[] = [];
+  for (const a of (anx ?? []) as Anexo[]) {
+    const { data: blob } = await db().storage.from(BUCKET).download(a.caminho);
+    if (!blob) continue;
+    const buf = Buffer.from(await blob.arrayBuffer());
+    if (tamanho + buf.length > 3 * 1024 * 1024) { fora.push(a.nome ?? "anexo"); continue; }
+    tamanho += buf.length;
+    anexos.push({ nome: a.nome || `anexo-${a.id}`, conteudoBase64: buf.toString("base64"), tipoMime: a.tipo || "application/octet-stream" });
+  }
+  const linhas = itens.map((x, i) => `
+    <tr><td style="padding:6px 8px;border:1px solid #ddd">${i + 1}</td>
+    <td style="padding:6px 8px;border:1px solid #ddd"><b>${esc(x.item)}</b>${x.descricao ? `<br><span style="color:#555">${esc(x.descricao).replace(/\n/g, "<br>")}</span>` : ""}${x.link ? `<br><a href="${esc(x.link)}">${esc(x.link)}</a>` : ""}</td>
+    <td style="padding:6px 8px;border:1px solid #ddd;text-align:center">${x.quantidade}</td>
+    <td style="padding:6px 8px;border:1px solid #ddd;text-align:right">${brl(x.valor)}</td>
+    <td style="padding:6px 8px;border:1px solid #ddd;text-align:right">${x.valor == null ? "—" : brl(Math.round(x.valor * x.quantidade * 100) / 100)}</td></tr>`).join("");
+  const link = `${siteUrl.replace(/\/$/, "")}/m/financeiro/solicitacoes`;
+  const corpo = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222">
+    <p>Olá,</p>
+    <p>Abri uma nova solicitação financeira no Núcleo Contábil. Seguem os detalhes:</p>
+    <p><b>Solicitação nº:</b> ${sol.id}<br><b>Tipo:</b> ${esc(NOME_CAT[sol.categoria] ?? sol.categoria)}<br>
+    <b>Solicitante:</b> ${esc(sol.criado_por_nome ?? sol.criado_por)} (${esc(sol.criado_por)})<br>
+    <b>Data:</b> ${new Date(sol.criado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</p>
+    <table style="border-collapse:collapse;font-size:13px">
+      <tr style="background:#f2f2f2"><th style="padding:6px 8px;border:1px solid #ddd">#</th><th style="padding:6px 8px;border:1px solid #ddd;text-align:left">Item</th><th style="padding:6px 8px;border:1px solid #ddd">Qtd.</th><th style="padding:6px 8px;border:1px solid #ddd">Valor unit.</th><th style="padding:6px 8px;border:1px solid #ddd">Subtotal</th></tr>
+      ${linhas}
+      <tr><td colspan="4" style="padding:6px 8px;border:1px solid #ddd;text-align:right"><b>Total</b></td><td style="padding:6px 8px;border:1px solid #ddd;text-align:right"><b>${brl(sol.valor)}</b></td></tr>
+    </table>
+    ${anexos.length ? `<p>Anexos: ${anexos.length} arquivo(s) neste e-mail.</p>` : ""}
+    ${fora.length ? `<p>Alguns anexos são grandes e estão só no Núcleo: ${fora.map(esc).join(", ")}.</p>` : ""}
+    <p>Para acompanhar, responder ou mudar a situação: <a href="${link}">${link}</a></p>
+    <p>Obrigado(a)!</p></div>`;
+  const assunto = `Solicitação Financeira nº ${sol.id} – ${sol.item}`;
+  try {
+    await enviarEmail({ remetente: sol.criado_por, para: EMAIL_FINANCEIRO, assunto, corpoHtml: corpo, anexos });
+    return { ok: true, de: sol.criado_por };
+  } catch {
+    try {
+      await enviarEmail({ remetente: REMETENTE_RESERVA, para: EMAIL_FINANCEIRO, assunto: `${assunto} (de ${sol.criado_por_nome ?? sol.criado_por})`, corpoHtml: corpo, anexos, responderPara: [sol.criado_por] });
+      return { ok: true, de: REMETENTE_RESERVA };
+    } catch (e) {
+      return { ok: false, erro: e instanceof Error ? e.message : "Falha ao enviar o e-mail." };
+    }
+  }
+}

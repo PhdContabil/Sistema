@@ -160,6 +160,8 @@ export async function enviarEmail(opts: {
   assunto: string;
   corpoHtml: string;
   anexos?: { nome: string; conteudoBase64: string; tipoMime?: string }[];
+  /** Responder para (opcional). */
+  responderPara?: string[];
 }): Promise<void> {
   const token = await obterToken();
   const r = await fetch(`${GRAPH}/users/${encodeURIComponent(opts.remetente)}/sendMail`, {
@@ -170,6 +172,7 @@ export async function enviarEmail(opts: {
         subject: opts.assunto,
         body: { contentType: "HTML", content: opts.corpoHtml },
         toRecipients: opts.para.map((e) => ({ emailAddress: { address: e } })),
+        ...(opts.responderPara?.length ? { replyTo: opts.responderPara.map((e) => ({ emailAddress: { address: e } })) } : {}),
         attachments: (opts.anexos ?? []).map((a) => ({
           "@odata.type": "#microsoft.graph.fileAttachment",
           name: a.nome,
