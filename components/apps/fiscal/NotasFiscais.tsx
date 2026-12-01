@@ -581,6 +581,17 @@ function CancelarModal({ nota, nome, fechar, feito }: { nota: NotaEmitida; nome:
   const [just, setJust] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [msg, setMsg] = useState("");
+  async function marcarManual() {
+    if (just.trim().length < 15) { setMsg("Escreva a justificativa (mínimo 15 caracteres)."); return; }
+    if (!confirm(`Confirma que a NFS-e nº ${nota.nnfse} já foi CANCELADA no Emissor Nacional?\n\nO Núcleo só vai registrar o cancelamento (não envia nada ao portal).`)) return;
+    setEnviando(true); setMsg("");
+    try {
+      const r = await fetch("/api/fiscal/nfse/cancelar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: nota.id, justificativa: just, manual: true }) });
+      const j = await r.json();
+      if (j.ok) { alert(j.mensagem); feito(); } else setMsg(j.mensagem ?? j.error ?? `Erro ${r.status}`);
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Falha."); }
+    finally { setEnviando(false); }
+  }
   async function enviar() {
     if (just.trim().length < 15) { setMsg("Escreva a justificativa (mínimo 15 caracteres)."); return; }
     if (!confirm(`Cancelar DEFINITIVAMENTE a NFS-e nº ${nota.nnfse} de ${nome}, valor ${brl(Number(nota.valor))}?\n\nO cancelamento vai para o Portal Nacional e não pode ser desfeito.`)) return;
@@ -611,6 +622,7 @@ function CancelarModal({ nota, nome, fechar, feito }: { nota: NotaEmitida; nome:
       {msg && <p style={{ color: "var(--div)" }}>{msg}</p>}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
         <button style={st.btn} onClick={fechar}>Voltar</button>
+        <button style={st.btn} disabled={enviando} onClick={marcarManual} title="Use quando a nota já foi cancelada à mão no Emissor Nacional">Já cancelei no portal</button>
         <button style={{ ...st.btnD, background: "var(--div)", color: "#fff" }} disabled={enviando} onClick={enviar}>{enviando ? "Cancelando no Portal Nacional…" : "Cancelar NFS-e"}</button>
       </div>
     </Modal>
