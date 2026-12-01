@@ -1,0 +1,588 @@
+"use client";
+
+// Paralegal · Painel de Licenças (VISA, C.L.I. e licença Municipal).
+// Somente leitura: mostra o que a planilha de controle da Legalização diz, sem alterar nada.
+// A situação (em dia, vencendo, vencida...) é recalculada a cada abertura, pela data de hoje.
+// Layout: o mesmo padrão do DCTFWeb / Procurações (PainelPadrao.module.css).
+
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { formatCNPJ } from "@/lib/conciliacao";
+import {
+  DIAS_ALERTA_PADRAO, ESTADO_ROTULO, ESTADO_TOM, GERAL_ROTULO, GERAL_TOM, JANELAS_ALERTA, ORDEM_GERAL,
+  cnpjValido, prazoTexto, situacaoEmpresa,
+  type Estado, type Geral, type Situacao, type SituacaoEmpresa, type TipoLicenca,
+} from "@/lib/licencas-calculo";
+import type { ConselhoCnae, LicencaEmpresa } from "@/lib/licencas";
+import s from "./PainelPadrao.module.css";
+import l from "./PainelLicencas.module.css";
+
+type Aba = "painel" | "empresas" | "medicos" | "conselhos";
+type Linha = LicencaEmpresa & { sit: SituacaoEmpresa };
+
+const POR_PAGINA = 50;
+const TIPOS: { id: TipoLicenca; rotulo: string }[] = [
+  { id: "visa", rotulo: "VISA" },
+  { id: "cli", rotulo: "C.L.I." },
+  { id: "municipal", rotulo: "Municipal" },
+];
+const NOME_TIPO: Record<TipoLicenca, string> = { visa: "VISA", cli: "C.L.I.", municipal: "Municipal" };
+
+const semAcento = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const hoje = () => new Date().toLocaleDateString("sv-SE");
+const dataBR = (iso: string | null) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "—";
+};
+const tom = (cor: string) => ({ "--tom": cor }) as CSSProperties;
+const iniciais = (nome: string | null) => {
+  const p = (nome ?? "").replace(/^[\d.\s]+/, "").split(/\s+/).filter((x) => x.length > 1);
+  return ((p[0]?.[0] ?? "") + (p[1]?.[0] ?? "")).toUpperCase() || "—";
+};
+const cnpjTexto = (c: string | null) => (c && cnpjValido(c) ? formatCNPJ(c) : c ?? "—");
+const semConselho = (c: string | null) => !c || /^n[aã]o\s*(se\s*aplica|inscrito)/i.test(c.trim()) || /^n[aã]\s*se/i.test(c.trim());
+
+/** Agrupa os 12 estados em poucas faixas para os gráficos. */
+type Faixa = "em_dia" | "vencendo" | "vencida" | "sem_licenca" | "conferir" | "nao_se_aplica";
+const FAIXA_ROTULO: Record<Faixa, string> = {
+  em_dia: "Em dia", vencendo: "Vencendo", vencida: "Vencida / cassada",
+  sem_licenca: "Sem licença", conferir: "A conferir", nao_se_aplica: "Não se aplica",
+};
+const FAIXA_TOM: Record<Faixa, string> = {
+  em_dia: "#16a34a", vencendo: "#d97706", vencida: "#dc2626",
+  sem_licenca: "#9333ea", conferir: "#0891b2", nao_se_aplica: "#94a3b8",
+};
+const FAIXAS = Object.keys(FAIXA_ROTULO) as Faixa[];
+function faixaDe(e: Estado): Faixa {
+  switch (e) {
+    case "vigente": return "em_dia";
+    case "vencendo": return "vencendo";
+    case "vencida": case "cassada": return "vencida";
+    case "sem_licenca": return "sem_licenca";
+    case "nao_se_aplica": case "pessoa_fisica": return "nao_se_aplica";
+    default: return "conferir"; // deferida, em análise, sem informação, outro
+  }
+}
+
+const Ico = {
+  busca: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>,
+  olho: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>,
+  csv: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14" /></svg>,
+  atualizar: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8" /><path d="M21 3v5h-5" /></svg>,
+};
+
+/** Célula de uma licença: situação em pill + data/prazo embaixo. */
+function CelulaLicenca({ sit, via }: { sit: Situacao; via?: boolean }) {
+  const cor = ESTADO_TOM[sit.estado];
+  const temData = !!sit.data;
+  return (
+    <div className={l.lic}>
+      <span className={s.pill} style={tom(cor)} title={sit.raw || undefined}>
+        <i />{ESTADO_ROTULO[sit.estado]}
+      </span>
+      {temData && <span className={l.licData}>{dataBR(sit.data)} · {prazoTexto(sit.dias)}</span>}
+      {!temData && sit.estado === "outro" && sit.raw && <span className={l.licData}>“{sit.raw}”</span>}
+      {via && <span className={l.licData}>{temData ? "= C.L.I." : "junto com a C.L.I."}</span>}
+    </div>
+  );
+}
+
+export default function PainelLicencas() {
+  const [empresas, setEmpresas] = useState<LicencaEmpresa[]>([]);
+  const [conselhos, setConselhos] = useState<ConselhoCnae[]>([]);
+  const [atualizadoEm, setAtualizadoEm] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [carregando, setCarregando] = useState(true);
+
+  const [aba, setAba] = useState<Aba>("painel");
+  const [diasAlerta, setDiasAlerta] = useState<number>(DIAS_ALERTA_PADRAO);
+  const [busca, setBusca] = useState("");
+  const [filtroGeral, setFiltroGeral] = useState<"" | Geral>("");
+  const [filtroMunicipio, setFiltroMunicipio] = useState("");
+  const [soAcao, setSoAcao] = useState(false);
+  const [atencao, setAtencao] = useState<"vencendo" | "vencida">("vencendo");
+  const [pagina, setPagina] = useState(0);
+  const [detalhe, setDetalhe] = useState<Linha | null>(null);
+
+  const carregar = useCallback(async () => {
+    setCarregando(true);
+    setErro(null);
+    try {
+      const r = await fetch("/api/paralegal/licencas", { cache: "no-store" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? j.erro ?? "Falha ao carregar.");
+      setEmpresas(j.empresas);
+      setConselhos(j.conselhos);
+      setAtualizadoEm(j.atualizadoEm);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Falha ao carregar.");
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+  useEffect(() => { carregar(); }, [carregar]);
+
+  const h = hoje();
+
+  // Aba "Todas as Empresas": cada linha com a situação calculada.
+  const todas: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "todas")
+    .map((e) => ({ ...e, sit: situacaoEmpresa(e, h, diasAlerta) }))
+    .filter((e) => e.sit.geral !== "pessoa_fisica"), [empresas, h, diasAlerta]);
+
+  // Aba "Serviços médicos": só VISA e C.L.I. (não tem coluna Municipal).
+  const medicos: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "medicos")
+    .map((e) => ({ ...e, sit: situacaoEmpresa({ visa: e.visa, cli: e.cli, municipal: "Não se aplica" }, h, diasAlerta) })),
+  [empresas, h, diasAlerta]);
+
+  const municipios = useMemo(() => [...new Set(todas.map((e) => e.municipio).filter((m): m is string => !!m))]
+    .sort((a, b) => a.localeCompare(b, "pt-BR")), [todas]);
+
+  const contagem = useMemo(() => {
+    const c: Record<Geral, number> = { vencida: 0, vencendo: 0, sem_licenca: 0, pendente: 0, em_dia: 0, sem_exigencia: 0, pessoa_fisica: 0 };
+    todas.forEach((e) => { c[e.sit.geral]++; });
+    return c;
+  }, [todas]);
+
+  const filtrar = useCallback((base: Linha[], opts: { geral?: "" | Geral; municipio?: string; soAcao?: boolean }) => {
+    const q = semAcento(busca.trim());
+    const qDig = busca.replace(/\D/g, "");
+    return base.filter((e) => {
+      if (opts.geral && e.sit.geral !== opts.geral) return false;
+      if (opts.soAcao && !["vencida", "vencendo", "sem_licenca"].includes(e.sit.geral)) return false;
+      if (opts.municipio && e.municipio !== opts.municipio) return false;
+      if (!q) return true;
+      return semAcento(e.empresa).includes(q)
+        || (qDig.length >= 3 && (e.cnpj ?? "").replace(/\D/g, "").includes(qDig))
+        || String(e.cod_empresa) === busca.trim();
+    }).sort((a, b) => ORDEM_GERAL[a.sit.geral] - ORDEM_GERAL[b.sit.geral]
+      || (a.sit.proximaData ?? "9999").localeCompare(b.sit.proximaData ?? "9999")
+      || a.empresa.localeCompare(b.empresa, "pt-BR"));
+  }, [busca]);
+
+  const filtradas = useMemo(() => filtrar(todas, { geral: filtroGeral, municipio: filtroMunicipio, soAcao }),
+    [filtrar, todas, filtroGeral, filtroMunicipio, soAcao]);
+  const medicosFiltrados = useMemo(() => filtrar(medicos, {}), [filtrar, medicos]);
+
+  useEffect(() => { setPagina(0); }, [busca, filtroGeral, filtroMunicipio, soAcao, aba]);
+
+  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
+  const visiveis = filtradas.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
+
+  // ---- gráficos ----
+  const porTipo = useMemo(() => TIPOS.map((t) => {
+    const linha: Record<string, number | string> = { tipo: t.rotulo };
+    FAIXAS.forEach((f) => { linha[f] = 0; });
+    todas.forEach((e) => {
+      const sit = t.id === "visa" ? e.sit.visa : t.id === "cli" ? e.sit.cli : e.sit.municipal;
+      linha[faixaDe(sit.estado)] = (linha[faixaDe(sit.estado)] as number) + 1;
+    });
+    return linha;
+  }), [todas]);
+
+  const porMunicipio = useMemo(() => {
+    const m = new Map<string, Record<string, number | string>>();
+    todas.forEach((e) => {
+      const k = e.municipio ?? "—";
+      const linha = m.get(k) ?? { municipio: k, vencida: 0, vencendo: 0, sem_licenca: 0, total: 0 };
+      if (e.sit.geral === "vencida" || e.sit.geral === "vencendo" || e.sit.geral === "sem_licenca") {
+        linha[e.sit.geral] = (linha[e.sit.geral] as number) + 1;
+        linha.total = (linha.total as number) + 1;
+      }
+      m.set(k, linha);
+    });
+    return [...m.values()].filter((x) => (x.total as number) > 0)
+      .sort((a, b) => (b.total as number) - (a.total as number)).slice(0, 8);
+  }, [todas]);
+
+  // ---- "precisa de atenção" ----
+  const listaAtencao = useMemo(() => {
+    const alvo = atencao;
+    const itens = todas.filter((e) => e.sit.geral === alvo).map((e) => {
+      const tipos = TIPOS.map((t) => ({ t, sit: t.id === "visa" ? e.sit.visa : t.id === "cli" ? e.sit.cli : e.sit.municipal }))
+        .filter(({ sit }) => (alvo === "vencendo" ? sit.estado === "vencendo" : sit.estado === "vencida" || sit.estado === "cassada"));
+      const comData = tipos.filter(({ sit }) => sit.dias != null);
+      const dias = comData.length ? (alvo === "vencendo" ? Math.min(...comData.map(({ sit }) => sit.dias as number)) : Math.max(...comData.map(({ sit }) => sit.dias as number))) : null;
+      return { e, tipos, dias };
+    });
+    // vencendo: o mais próximo primeiro; vencidas: as que venceram há menos tempo primeiro (mais fáceis de recuperar).
+    itens.sort((a, b) => (alvo === "vencendo" ? (a.dias ?? 9999) - (b.dias ?? 9999) : (b.dias ?? -99999) - (a.dias ?? -99999)));
+    return itens;
+  }, [todas, atencao]);
+
+  // ---- CNAE x conselho (aba Conselhos) ----
+  const conselhosLinhas = useMemo(() => {
+    const porCnae = new Map<string, number>();
+    todas.forEach((e) => { if (e.cnae) porCnae.set(e.cnae, (porCnae.get(e.cnae) ?? 0) + 1); });
+    const q = semAcento(busca.trim());
+    return conselhos.map((c) => ({ ...c, empresas: porCnae.get(c.cnae) ?? 0 }))
+      .filter((c) => !q || semAcento(c.cnae + " " + c.conselho).includes(q));
+  }, [conselhos, todas, busca]);
+
+  function irParaEmpresas(g: "" | Geral) {
+    setFiltroGeral(g);
+    setSoAcao(false);
+    setBusca("");
+    setAba("empresas");
+  }
+
+  function baixarCsv() {
+    const cab = ["Código", "Filial", "Empresa", "CNPJ", "Município", "UF", "VISA", "C.L.I.", "Municipal", "Situação geral", "Ação", "Conselho", "Inscrição"];
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const fonte = aba === "medicos" ? medicosFiltrados : filtradas;
+    const corpo = fonte.map((e) => [
+      e.cod_empresa, e.filial, e.empresa, cnpjTexto(e.cnpj), e.municipio, e.uf, e.visa, e.cli, e.municipal,
+      GERAL_ROTULO[e.sit.geral], e.sit.acao, e.conselho, e.inscricao,
+    ].map(esc).join(";"));
+    const blob = new Blob(["﻿" + [cab.map(esc).join(";"), ...corpo].join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `licencas_${aba === "medicos" ? "servicos_medicos_" : ""}${hoje()}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  const total = todas.length;
+  const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
+
+  const kpi = (g: "" | Geral, rotulo: string, valor: number, desc: string, cor: string) => (
+    <button type="button" className={`${s.kpi} ${aba === "empresas" && filtroGeral === g && g ? s.ativo : ""}`} style={tom(cor)}
+            onClick={() => irParaEmpresas(g)}>
+      <div className={s.kpiRotulo}>{rotulo}</div>
+      <div className={s.kpiValor}>{valor.toLocaleString("pt-BR")}</div>
+      <div className={s.kpiDesc}>{desc}</div>
+      {g && <div className={s.kpiBarra}><span style={{ width: `${pct(valor)}%` }} /></div>}
+    </button>
+  );
+
+  const abaBotao = (id: Aba, rotulo: string) => (
+    <button type="button" className={`${s.toggle} ${aba === id ? s.on : ""}`} onClick={() => setAba(id)}>{rotulo}</button>
+  );
+
+  const filtros = (
+    <div className={s.barra}>
+      <label className={s.busca}>
+        {Ico.busca}
+        <input placeholder={aba === "conselhos" ? "Buscar por CNAE ou conselho" : "Buscar por razão social, CNPJ ou código"}
+               value={busca} onChange={(e) => setBusca(e.target.value)} />
+      </label>
+      {aba === "empresas" && (
+        <>
+          <select className={s.select} value={filtroGeral} onChange={(e) => setFiltroGeral(e.target.value as "" | Geral)}>
+            <option value="">Todas as situações</option>
+            {(["vencida", "vencendo", "sem_licenca", "pendente", "em_dia", "sem_exigencia"] as Geral[]).map((g) =>
+              <option key={g} value={g}>{GERAL_ROTULO[g]}</option>)}
+          </select>
+          <select className={s.select} value={filtroMunicipio} onChange={(e) => setFiltroMunicipio(e.target.value)}>
+            <option value="">Todos os municípios</option>
+            {municipios.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+          <button type="button" className={`${s.toggle} ${soAcao ? s.on : ""}`} onClick={() => setSoAcao((v) => !v)}>
+            Só o que precisa de ação
+          </button>
+        </>
+      )}
+      <span className={s.espaco} />
+      {aba !== "conselhos" && (
+        <label className={s.custo} title="Quantos dias antes do vencimento a licença passa a aparecer como “Vencendo”">
+          Alerta:
+          <select className={s.select} value={diasAlerta} onChange={(e) => setDiasAlerta(Number(e.target.value))}>
+            {JANELAS_ALERTA.map((d) => <option key={d} value={d}>{d} dias</option>)}
+          </select>
+        </label>
+      )}
+      {(aba === "empresas" || aba === "medicos") && (
+        <button className={s.botao} onClick={baixarCsv} disabled={!(aba === "medicos" ? medicosFiltrados : filtradas).length}>{Ico.csv} Exportar CSV</button>
+      )}
+    </div>
+  );
+
+  const tabelaEmpresas = (linhas: Linha[], medico: boolean) => (
+    <div className={s.tabelaWrap}>
+      <table className={s.tabela}>
+        <thead>
+          <tr>
+            <th>Empresa</th>
+            <th>Município</th>
+            <th>VISA</th>
+            <th>C.L.I.</th>
+            {!medico && <th>Municipal</th>}
+            {medico ? <th>Atividade</th> : <th>Conselho</th>}
+            <th>Ação necessária</th>
+            <th className={s.colAcoes}>Ver</th>
+          </tr>
+        </thead>
+        <tbody>
+          {carregando && <tr><td className={s.vazio} colSpan={8}>Carregando licenças…</td></tr>}
+          {!carregando && linhas.length === 0 && <tr><td className={s.vazio} colSpan={8}>Nenhuma empresa com esses filtros.</td></tr>}
+          {!carregando && linhas.map((e) => (
+            <tr key={e.id}>
+              <td>
+                <div className={s.empresa}>
+                  <span className={s.avatar}>{iniciais(e.empresa)}</span>
+                  <div>
+                    <div className={s.empresaNome}>{e.empresa}</div>
+                    <div className={s.empresaSub}>
+                      {cnpjTexto(e.cnpj)} · cód. {e.cod_empresa}{e.filial > 1 && <> · filial {e.filial}</>}
+                      {e.cnpj && !cnpjValido(e.cnpj) && <span className={s.fora}>CNPJ fora do padrão</span>}
+                    </div>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <div>{e.municipio ?? "—"}</div>
+                <div className={s.dataSub}>{e.uf ?? ""}</div>
+              </td>
+              <td><CelulaLicenca sit={e.sit.visa} /></td>
+              <td><CelulaLicenca sit={e.sit.cli} /></td>
+              {!medico && <td><CelulaLicenca sit={e.sit.municipal} via={e.sit.municipal.viaCli} /></td>}
+              {medico ? (
+                <td>
+                  <div>{e.tipo_atividade ?? "—"}</div>
+                  <div className={s.dataSub}>{e.estabelecimento ?? ""}</div>
+                </td>
+              ) : (
+                <td>
+                  {semConselho(e.conselho)
+                    ? <span className={s.dataSub}>{e.conselho?.trim() || "—"}</span>
+                    : <><span className={`${s.pill} ${s.pillSuave}`}>{e.conselho}</span>
+                        <div className={s.dataSub}>{e.inscricao ? `Inscrição: ${e.inscricao}` : ""}</div></>}
+                </td>
+              )}
+              <td>
+                {e.sit.acao
+                  ? <span className={l.acaoTxt} style={tom(GERAL_TOM[e.sit.geral])}>{e.sit.acao}</span>
+                  : <span className={l.acaoNenhuma}>{e.sit.geral === "em_dia" ? "Nada a fazer" : "—"}</span>}
+              </td>
+              <td className={s.colAcoes}>
+                <button className={s.icone} title="Ver detalhes" onClick={() => setDetalhe(e)}>{Ico.olho}</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  return (
+    <div className={s.wrap}>
+      {erro && <div className={`${s.aviso} ${s.erro}`}><strong>Erro:</strong> {erro}</div>}
+      {!carregando && !erro && empresas.length === 0 && (
+        <div className={s.aviso}>Nenhuma licença cadastrada ainda. Falta carregar a planilha de controle na tabela <strong>licencas_empresas</strong> do Supabase.</div>
+      )}
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+        {abaBotao("painel", "Visão geral")}
+        {abaBotao("empresas", "Empresas")}
+        {abaBotao("medicos", "Serviços médicos")}
+        {abaBotao("conselhos", "Conselhos por CNAE")}
+        <span className={s.espaco} />
+        {atualizadoEm && <span className={s.custo}>Planilha carregada em {dataBR(atualizadoEm)}</span>}
+        <button className={s.botao} onClick={carregar} disabled={carregando}>{Ico.atualizar} Atualizar</button>
+      </div>
+
+      {(aba === "painel" || aba === "empresas") && (
+        <div className={s.kpis}>
+          {kpi("", "Empresas", total, `${contagem.sem_exigencia} sem exigência · ${contagem.pendente} a conferir`, "#475569")}
+          {kpi("em_dia", "Em dia", contagem.em_dia, `${pct(contagem.em_dia)}% das empresas`, GERAL_TOM.em_dia)}
+          {kpi("vencendo", "Vencendo", contagem.vencendo, `em até ${diasAlerta} dias`, GERAL_TOM.vencendo)}
+          {kpi("vencida", "Vencidas / cassadas", contagem.vencida, "precisam ser renovadas", GERAL_TOM.vencida)}
+          {kpi("sem_licenca", "Sem licença", contagem.sem_licenca, "nenhuma licença registrada", GERAL_TOM.sem_licenca)}
+        </div>
+      )}
+
+      {aba === "painel" && !carregando && (
+        <div className={l.grade}>
+          <div className={l.cartao}>
+            <div className={l.cartaoTopo}>
+              <h3>Precisa de atenção</h3>
+              <span className={l.cartaoSub}>clique para ver os detalhes</span>
+              <span className={s.espaco} />
+              <button type="button" className={`${s.toggle} ${atencao === "vencendo" ? s.on : ""}`} onClick={() => setAtencao("vencendo")}>
+                Vencendo ({contagem.vencendo})
+              </button>
+              <button type="button" className={`${s.toggle} ${atencao === "vencida" ? s.on : ""}`} onClick={() => setAtencao("vencida")}>
+                Vencidas ({contagem.vencida})
+              </button>
+            </div>
+            {listaAtencao.length === 0 ? (
+              <div className={l.nota} style={{ padding: 24, textAlign: "center" }}>
+                {atencao === "vencendo" ? `Nenhuma licença vence nos próximos ${diasAlerta} dias.` : "Nenhuma licença vencida."}
+              </div>
+            ) : (
+              <ul className={l.lista}>
+                {listaAtencao.slice(0, 10).map(({ e, tipos, dias }) => (
+                  <li key={e.id} className={l.item} onClick={() => setDetalhe(e)}>
+                    <span className={s.avatar}>{iniciais(e.empresa)}</span>
+                    <div className={l.itemTexto}>
+                      <div className={l.itemNome}>{e.empresa}</div>
+                      <div className={l.itemSub}>
+                        {tipos.filter(({ t }) => !(t.id === "municipal" && e.sit.municipal.viaCli)).map(({ t, sit }) => `${NOME_TIPO[t.id]}${sit.data ? ` ${dataBR(sit.data)}` : " (cassada)"}`).join(" · ")}
+                        {e.municipio ? ` · ${e.municipio}` : ""}
+                      </div>
+                    </div>
+                    <div className={l.itemPrazo} style={{ color: GERAL_TOM[atencao] }}>
+                      {dias == null ? "sem data" : prazoTexto(dias)}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {listaAtencao.length > 10 && (
+              <div className={l.rodapeLista}>
+                <button className={s.botao} onClick={() => irParaEmpresas(atencao)}>Ver as {listaAtencao.length} empresas</button>
+              </div>
+            )}
+          </div>
+
+          <div className={l.coluna}>
+            <div className={l.cartao}>
+              <div className={l.cartaoTopo}><h3>Situação por tipo de licença</h3></div>
+              <div className={l.cartaoCorpo} style={{ height: 190 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={porTipo} layout="vertical" margin={{ left: 4, right: 12, top: 0, bottom: 0 }}>
+                    <CartesianGrid horizontal={false} stroke="var(--border)" />
+                    <XAxis type="number" tick={{ fill: "var(--muted)", fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis type="category" dataKey="tipo" width={68} tick={{ fill: "var(--text)", fontSize: 12 }} axisLine={false} tickLine={false} />
+                    <Tooltip cursor={{ fill: "transparent" }} contentStyle={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12 }}
+                             formatter={(v: number, n: string) => [v, FAIXA_ROTULO[n as Faixa] ?? n]} />
+                    {FAIXAS.map((f) => <Bar key={f} dataKey={f} stackId="a" fill={FAIXA_TOM[f]} />)}
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className={l.legenda}>
+                {FAIXAS.map((f) => <span key={f} style={tom(FAIXA_TOM[f])}><i />{FAIXA_ROTULO[f]}</span>)}
+              </div>
+            </div>
+
+            <div className={l.cartao}>
+              <div className={l.cartaoTopo}>
+                <h3>Onde há pendências</h3>
+                <span className={l.cartaoSub}>empresas com licença vencida, vencendo ou ausente · top 8 municípios</span>
+              </div>
+              <div className={l.cartaoCorpo} style={{ height: 270 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={porMunicipio} layout="vertical" margin={{ left: 4, right: 12, top: 0, bottom: 0 }}>
+                    <CartesianGrid horizontal={false} stroke="var(--border)" />
+                    <XAxis type="number" allowDecimals={false} tick={{ fill: "var(--muted)", fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis type="category" dataKey="municipio" width={110} tick={{ fill: "var(--text)", fontSize: 12 }} axisLine={false} tickLine={false} />
+                    <Tooltip cursor={{ fill: "transparent" }} contentStyle={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12 }}
+                             formatter={(v: number, n: string) => [v, GERAL_ROTULO[n as Geral] ?? n]} />
+                    <Bar dataKey="vencida" stackId="m" fill={GERAL_TOM.vencida} />
+                    <Bar dataKey="vencendo" stackId="m" fill={GERAL_TOM.vencendo} />
+                    <Bar dataKey="sem_licenca" stackId="m" fill={GERAL_TOM.sem_licenca} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className={l.legenda}>
+                {(["vencida", "vencendo", "sem_licenca"] as Geral[]).map((g) => <span key={g} style={tom(GERAL_TOM[g])}><i />{GERAL_ROTULO[g]}</span>)}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {aba === "painel" && carregando && <div className={s.painel}><div className={s.vazio} style={{ padding: 40, textAlign: "center" }}>Carregando licenças…</div></div>}
+
+      {aba === "empresas" && (
+        <div className={s.painel}>
+          {filtros}
+          {tabelaEmpresas(visiveis, false)}
+          <div className={s.rodape}>
+            <span>
+              {filtradas.length ? `${pagina * POR_PAGINA + 1}–${Math.min((pagina + 1) * POR_PAGINA, filtradas.length)} de ` : ""}
+              {filtradas.length.toLocaleString("pt-BR")} empresa(s)
+              {filtradas.length !== todas.length && ` · ${todas.length.toLocaleString("pt-BR")} no total`}
+            </span>
+            <div className={s.paginas}>
+              <button className={s.botao} disabled={pagina === 0} onClick={() => setPagina((p) => p - 1)}>‹ Anterior</button>
+              <span>{pagina + 1} / {totalPaginas}</span>
+              <button className={s.botao} disabled={pagina >= totalPaginas - 1} onClick={() => setPagina((p) => p + 1)}>Próxima ›</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {aba === "medicos" && (
+        <div className={s.painel}>
+          {filtros}
+          <div className={l.nota} style={{ paddingTop: 12 }}>
+            Estabelecimentos de saúde (clínicas médicas e odontológicas). Nesta aba só há VISA e C.L.I.; “Sem data” e “Não possui” seguem como estão na planilha.
+          </div>
+          {tabelaEmpresas(medicosFiltrados, true)}
+          <div className={s.rodape}><span>{medicosFiltrados.length} estabelecimento(s)</span></div>
+        </div>
+      )}
+
+      {aba === "conselhos" && (
+        <div className={s.painel}>
+          {filtros}
+          <div className={s.tabelaWrap}>
+            <table className={s.tabela}>
+              <thead><tr><th>CNAE</th><th>Conselho profissional / classificação</th><th>Empresas na carteira</th></tr></thead>
+              <tbody>
+                {conselhosLinhas.length === 0 && <tr><td className={s.vazio} colSpan={3}>Nada encontrado.</td></tr>}
+                {conselhosLinhas.map((c, i) => (
+                  <tr key={i}>
+                    <td className={s.data}>{c.cnae}</td>
+                    <td>{c.conselho}</td>
+                    <td className={s.data}>{c.empresas || <span className={s.dataSub}>—</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className={s.rodape}><span>{conselhosLinhas.length} CNAE(s) · referência da aba “Planilha2”</span></div>
+        </div>
+      )}
+
+      {detalhe && (
+        <>
+          <div className={s.fundo} onClick={() => setDetalhe(null)} />
+          <aside className={s.lateral} role="dialog" aria-label="Detalhes da empresa">
+            <div className={s.lateralTopo}>
+              <span className={s.avatar}>{iniciais(detalhe.empresa)}</span>
+              <div style={{ flex: 1 }}>
+                <h3>{detalhe.empresa}</h3>
+                <div className={s.empresaSub}>{cnpjTexto(detalhe.cnpj)} · cód. {detalhe.cod_empresa}{detalhe.filial > 1 && ` · filial ${detalhe.filial}`}</div>
+              </div>
+              <button className={s.avisoFechar} onClick={() => setDetalhe(null)} aria-label="Fechar">×</button>
+            </div>
+            <div className={s.lateralCorpo}>
+              <div className={s.campo}>
+                <span className={s.campoRotulo}>Situação geral</span>
+                <span><span className={s.pill} style={tom(GERAL_TOM[detalhe.sit.geral])}><i />{GERAL_ROTULO[detalhe.sit.geral]}</span></span>
+                {detalhe.sit.acao && <span className={l.acaoTxt} style={tom(GERAL_TOM[detalhe.sit.geral])}>{detalhe.sit.acao}</span>}
+              </div>
+              {([
+                ["VISA", detalhe.sit.visa, detalhe.visa, false],
+                ["C.L.I.", detalhe.sit.cli, detalhe.cli, false],
+                ...(detalhe.aba === "todas" ? [["Licença Municipal", detalhe.sit.municipal, detalhe.municipal, detalhe.sit.municipal.viaCli] as const] : []),
+              ] as const).map(([nome, sit, raw, via]) => (
+                <div className={s.campo} key={nome}>
+                  <span className={s.campoRotulo}>{nome}</span>
+                  <CelulaLicenca sit={sit} via={via} />
+                  <span className={s.dataSub}>Na planilha: “{raw?.trim() || "(vazio)"}”</span>
+                </div>
+              ))}
+              <div className={s.grade2}>
+                <div className={s.campo}><span className={s.campoRotulo}>Município</span><span className={s.campoValor}>{detalhe.municipio ?? "—"}{detalhe.uf ? ` / ${detalhe.uf}` : ""}</span></div>
+                <div className={s.campo}><span className={s.campoRotulo}>CNAE principal</span><span className={s.campoValor}>{detalhe.cnae ?? "—"}</span></div>
+                <div className={s.campo}><span className={s.campoRotulo}>Conselho</span><span className={s.campoValor}>{detalhe.conselho?.trim() || "—"}</span></div>
+                <div className={s.campo}><span className={s.campoRotulo}>Inscrição</span><span className={s.campoValor}>{detalhe.inscricao?.trim() || "—"}</span></div>
+              </div>
+              {detalhe.aba === "medicos" && (
+                <div className={s.grade2}>
+                  <div className={s.campo}><span className={s.campoRotulo}>Atividade</span><span className={s.campoValor}>{detalhe.atividade ?? "—"}</span></div>
+                  <div className={s.campo}><span className={s.campoRotulo}>Tipo / estabelecimento</span><span className={s.campoValor}>{detalhe.tipo_atividade ?? "—"} · {detalhe.estabelecimento || "—"}</span></div>
+                </div>
+              )}
+              {detalhe.observacoes?.trim() && (
+                <div className={s.campo}><span className={s.campoRotulo}>Observações</span><span className={s.campoValor}>{detalhe.observacoes}</span></div>
+              )}
+            </div>
+          </aside>
+        </>
+      )}
+    </div>
+  );
+}

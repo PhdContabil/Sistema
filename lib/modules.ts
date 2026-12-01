@@ -94,6 +94,7 @@ export const MODULES: ModuleDef[] = [
       { name: "Prazos", desc: "Agenda de vencimentos e alertas." },
       { name: "Painel Gerencial", desc: "Onde está cada processo, o que falta e os prazos perto de vencer — direto do Societário.", href: "/m/paralegal/painel-gerencial", apenasTI: true },
       { name: "Procurações", desc: "Procurações eletrônicas do e-CAC: vigência e serviços por cliente.", href: "/m/paralegal/procuracoes" },
+      { name: "Painel de Licenças", desc: "VISA, C.L.I. e licença Municipal por empresa: o que tem, o que falta e o que precisa renovar.", href: "/m/paralegal/licencas" },
       { name: "Documentos", desc: "Repositório digital por cliente." },
       { name: "Robô Zen", desc: "Varre contratos no SharePoint e cadastra no Questor Zen (Edoc).", href: "/m/paralegal/robo-zen" },
       { name: "Controle", desc: "Clientes, contratos, ordens de serviço, indicações e roteiro de troca — migrado do Paralegal System.", href: "/m/paralegal/controle" },
