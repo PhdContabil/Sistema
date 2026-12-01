@@ -54,6 +54,7 @@ export const MODULES: ModuleDef[] = [
       { name: "Roda da Vida", desc: "Retrato pessoal em 9 dimensões — dentro de Saúde e Bem-Estar.", href: "/m/pessoas/roda-vida" },
       { name: "Normas e Procedimentos", desc: "Políticas internas da PHD.", href: "/m/pessoas/normas" },
       { name: "Avaliação de Desempenho", desc: "Experiência e avaliação semestral.", href: "/m/pessoas/avaliacao" },
+      { name: "Oportunidade de Emprego e Desenvolvimento", desc: "Vagas internas: indique um profissional ou manifeste seu interesse.", href: "/m/pessoas/oportunidades", apenasTI: true },
     ],
   },
   {
