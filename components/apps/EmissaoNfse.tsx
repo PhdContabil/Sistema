@@ -230,6 +230,8 @@ export default function EmissaoNfse() {
     try { return Number(window.localStorage.getItem("nfse-empresa")) || 0; } catch { return 0; }
   });
   const [zen, setZen] = useState(true);
+  const [pdfZen, setPdfZen] = useState<{ aguardandoOficial: number; aguardandoZen: number; emEspera: number; ultimaTentativa: string | null;
+    proximaRodada: string; maisAntiga: string | null; motivos: { motivo: string; qtd: number }[] } | null>(null);
   const [abrirCfg, setAbrirCfg] = useState(false);
   const [abrirAvulsa, setAbrirAvulsa] = useState(false);
   const emp = empresas.find((e) => e.codigoempresa === empresa) ?? null;
@@ -259,7 +261,7 @@ export default function EmissaoNfse() {
     const r = await fetch(`/api/financeiro/nfse${empresa ? `?empresa=${empresa}` : ""}`, { cache: "no-store" });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setMsg({ ok: false, texto: j.error ?? "Falha ao carregar." }); return; }
-    setNotas(j.notas ?? []); setEmpresas(j.empresas ?? []); setZen(!!j.zen);
+    setNotas(j.notas ?? []); setEmpresas(j.empresas ?? []); setZen(!!j.zen); setPdfZen(j.pdfZen ?? null);
     if (!empresa && j.empresa) setEmpresa(j.empresa);
   }, [empresa]);
   useEffect(() => { carregar(); }, [carregar]);
@@ -385,7 +387,7 @@ export default function EmissaoNfse() {
     setMsg({
       ok: cont.erro === 0 && cont.puladas === 0,
       texto: `${cont.ok} nota(s) emitida(s)${cont.puladas ? `, ${cont.puladas} com erro (ficaram na lista para arrumar)` : ""}${cont.manual ? `, ${cont.manual} marcada(s) manual` : ""}${parar.current ? " — lote interrompido" : ""}. `
-        + (emitidas.length ? `PDF/Zen: ${pdfOk} ok${pdfPend ? `, ${pdfPend} aguardando o PDF oficial do Portal (o sistema tenta sozinho a cada 10 min)` : ""}.` : ""),
+        + (emitidas.length ? `PDF/Zen: ${pdfOk} ok${pdfPend ? `, ${pdfPend} aguardando o PDF oficial do Portal (o sistema tenta sozinho a cada hora)` : ""}.` : ""),
     });
     carregar();
   }
@@ -505,6 +507,24 @@ export default function EmissaoNfse() {
         </div>
         {abrirAvulsa && <FormAvulsa empresa={empresa} onCriada={(t) => { setMsg({ ok: true, texto: t }); setAbrirAvulsa(false); setFaixaLista(null); setFiltro("abertas"); carregar(); }} onErro={(t) => setMsg({ ok: false, texto: t })} />}
       </section>
+
+      {pdfZen && (pdfZen.aguardandoOficial > 0 || pdfZen.aguardandoZen > 0) && (
+        <section className="bloco-edit" style={{ marginTop: 16 }}>
+          <h3 style={{ margin: "0 0 6px" }}>DANFSe oficial e Zen — rotina automática (de hora em hora)</h3>
+          <div className="obs">
+            <b>{pdfZen.aguardandoOficial}</b> aguardando o DANFSe oficial do Portal · <b>{pdfZen.aguardandoZen}</b> aguardando o Zen
+            {pdfZen.emEspera > 0 && <> · {pdfZen.emEspera} em espera (falharam várias vezes; tentam de novo em até 6 h)</>}
+          </div>
+          <div className="obs">
+            Última tentativa automática: {pdfZen.ultimaTentativa ? dataHora(pdfZen.ultimaTentativa) : "—"} · Próxima: {dataHora(pdfZen.proximaRodada)}
+            {pdfZen.maisAntiga && <> · Mais antiga sem oficial: emitida em {dataHora(pdfZen.maisAntiga)}</>}
+          </div>
+          <ul style={{ margin: "6px 0 0 18px" }}>
+            {pdfZen.motivos.map((m) => <li key={m.motivo} className="obs">{m.motivo}: <b>{m.qtd}</b></li>)}
+          </ul>
+          <div className="obs">Só o PDF oficial do Portal Nacional vai para o Zen. Quando o Portal (ADN) está fora do ar, o sistema só segue tentando.</div>
+        </section>
+      )}
 
       <section className="bloco-edit" style={{ marginTop: 16 }}>
         <div className="nfse-barra">

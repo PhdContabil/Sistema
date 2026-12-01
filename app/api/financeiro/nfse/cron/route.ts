@@ -1,5 +1,6 @@
-// Agendador da NFS-e: chamado a cada 10 min pelo pg_cron do Supabase (job
-// "nfse-pdf-zen"). Tenta de novo o PDF oficial do Portal, o Zen e o Questor das
+// Agendador da NFS-e: chamado de hora em hora pelo pg_cron do Supabase (job
+// "nfse-pdf-zen", procedure public.nfse_pdf_rodada), que repete a chamada
+// enquanto a resposta trouxer "restantes" > 0. Tenta de novo o PDF oficial do Portal, o Zen e o Questor das
 // notas emitidas que ainda não fecharam. Sem token válido recusa (401).
 // Token: CRON_SECRET (ambiente) ou NFSE_PDF_TOKEN (app_config, lido pelo pg_cron).
 import { timingSafeEqual } from "node:crypto";

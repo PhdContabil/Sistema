@@ -166,7 +166,7 @@ export async function baixarDanfseOficial(chave: string, amb: 1 | 2, c: Cert): P
 function pedirDanfse(url: string, c: Cert, saltos = 0): Promise<{ pdf: Buffer | null; motivo: string }> {
   return new Promise((resolve) => {
     const agent = new https.Agent({ key: c.keyPem, cert: c.chainPem, minVersion: "TLSv1.2", keepAlive: false });
-    const req = https.request(url, { method: "GET", agent, timeout: 40_000, headers: { Accept: "application/pdf, application/json, */*" } }, (res) => {
+    const req = https.request(url, { method: "GET", agent, timeout: 20_000, headers: { Accept: "application/pdf, application/json, */*" } }, (res) => {
       if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && saltos < 2) {
         res.resume();
         resolve(pedirDanfse(new URL(res.headers.location, url).toString(), c, saltos + 1));

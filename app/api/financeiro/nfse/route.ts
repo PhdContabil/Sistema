@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { exigirFinanceiro } from "./_auth";
-import { importar, listar, criarAvulsa, type DadosAvulsa } from "@/lib/nfse/servico";
+import { importar, listar, criarAvulsa, resumoPendentesPdf, type DadosAvulsa } from "@/lib/nfse/servico";
 import { lerCsv } from "@/lib/nfse/formato";
 import { listarEmpresas, paraConfig } from "@/lib/nfse/empresas";
 import { problemasConfig } from "@/lib/nfse/nacional-formato";
@@ -17,9 +17,12 @@ export async function GET(req: Request) {
   try {
     const empresas = await listarEmpresas();
     const empresa = Number(u.get("empresa")) || empresas[0]?.codigoempresa || 725;
-    const notas = await listar({ empresa, status: u.get("status") || undefined, de: Number(u.get("de")) || undefined, ate: Number(u.get("ate")) || undefined });
+    const [notas, pdfZen] = await Promise.all([
+      listar({ empresa, status: u.get("status") || undefined, de: Number(u.get("de")) || undefined, ate: Number(u.get("ate")) || undefined }),
+      resumoPendentesPdf(empresa).catch(() => null),
+    ]);
     return NextResponse.json({
-      notas, empresa, zen: hasQuestorZenToken(),
+      notas, empresa, zen: hasQuestorZenToken(), pdfZen,
       empresas: empresas.map((e) => ({ ...e, falta: problemasConfig(paraConfig(e)), certOk: !!e.cert_validade && new Date(e.cert_validade).getTime() > Date.now() })),
     });
   } catch (e) {
