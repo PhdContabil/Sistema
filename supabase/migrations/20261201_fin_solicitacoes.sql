@@ -40,3 +40,6 @@ create table if not exists public.fin_solic_comentarios (
 );
 create index if not exists fin_solic_coment_sol_idx on public.fin_solic_comentarios (solicitacao_id);
 alter table public.fin_solic_comentarios enable row level security;
+
+-- Vários itens por solicitação (nome, quantidade, valor unitário, link, descrição).
+alter table public.fin_solicitacoes add column if not exists itens jsonb not null default '[]'::jsonb;

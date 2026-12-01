@@ -19,6 +19,7 @@ interface Solic {
   id: number; criado_em: string; atualizado_em: string; criado_por: string; criado_por_nome: string | null;
   categoria: string; item: string; descricao: string | null; valor: number | null; link: string | null;
   status: string; n_comentarios?: number; n_anexos?: number;
+  itens?: { item: string; quantidade: number; valor: number | null; link: string | null; descricao: string | null }[];
 }
 interface Anexo { id: number; nome: string | null; tipo: string | null; criado_em: string; criado_por: string }
 interface Coment { id: number; criado_em: string; autor: string; autor_nome: string | null; texto: string }
@@ -82,16 +83,23 @@ function Modal({ titulo, fechar, children }: { titulo: string; fechar: () => voi
 
 const campo: React.CSSProperties = { display: "grid", gap: 4, fontSize: 12, color: "var(--muted)" };
 
+type ItemForm = { item: string; quantidade: string; valor: string; link: string; descricao: string };
+const ITEM_VAZIO: ItemForm = { item: "", quantidade: "1", valor: "", link: "", descricao: "" };
+const num = (t: string) => { const v = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); return Number.isFinite(v) ? v : 0; };
+
 function Nova({ fechar, criada }: { fechar: () => void; criada: (id: number) => void }) {
-  const [f, setF] = useState({ categoria: "compra", item: "", descricao: "", valor: "", link: "" });
+  const [categoria, setCategoria] = useState("compra");
+  const [itens, setItens] = useState<ItemForm[]>([{ ...ITEM_VAZIO }]);
   const [arquivos, setArquivos] = useState<File[]>([]);
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const mexer = (i: number, k: keyof ItemForm, v: string) => setItens(itens.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const total = itens.reduce((a, x) => a + num(x.valor || "0") * (num(x.quantidade || "1") || 1), 0);
   async function salvar() {
-    if (!f.item.trim()) { setErro("Informe o nome do item."); return; }
+    if (!itens.some((x) => x.item.trim())) { setErro("Informe o nome de pelo menos um item."); return; }
     setEnviando(true); setErro("");
     try {
-      const r = await fetch("/api/financeiro/solicitacoes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+      const r = await fetch("/api/financeiro/solicitacoes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoria, itens }) });
       const j = await r.json();
       if (!r.ok) { setErro(j.error ?? `Erro ${r.status}`); return; }
       const erros = await enviarArquivos(j.id, arquivos);
@@ -102,17 +110,30 @@ function Nova({ fechar, criada }: { fechar: () => void; criada: (id: number) => 
   return (
     <Modal titulo="Nova solicitação" fechar={fechar}>
       <div style={{ display: "grid", gap: 10 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 10 }}>
-          <label style={campo}>Tipo
-            <select className="search" value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value })}>
-              {Object.entries(CATEGORIAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </label>
-          <label style={campo}>Valor (R$)<input className="search" inputMode="decimal" placeholder="0,00" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} /></label>
+        <label style={campo}>Tipo
+          <select className="search" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+            {Object.entries(CATEGORIAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </label>
+        {itens.map((x, i) => (
+          <div key={i} style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, fontWeight: 600 }}>
+              Item {i + 1}
+              {itens.length > 1 && <button type="button" className="cd-link" onClick={() => setItens(itens.filter((_, j) => j !== i))}>Remover item</button>}
+            </div>
+            <label style={campo}>Nome do item *<input className="search" value={x.item} maxLength={200} onChange={(e) => mexer(i, "item", e.target.value)} /></label>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 8 }}>
+              <label style={campo}>Quantidade<input className="search" inputMode="decimal" value={x.quantidade} onChange={(e) => mexer(i, "quantidade", e.target.value)} /></label>
+              <label style={campo}>Valor unitário (R$)<input className="search" inputMode="decimal" placeholder="0,00" value={x.valor} onChange={(e) => mexer(i, "valor", e.target.value)} /></label>
+            </div>
+            <label style={campo}>Link da compra<input className="search" placeholder="https://…" value={x.link} onChange={(e) => mexer(i, "link", e.target.value)} /></label>
+            <label style={campo}>Descrição<textarea className="search" style={{ minHeight: 60 }} value={x.descricao} onChange={(e) => mexer(i, "descricao", e.target.value)} /></label>
+          </div>
+        ))}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="btn" onClick={() => setItens([...itens, { ...ITEM_VAZIO }])}>+ Adicionar outro item</button>
+          <span style={{ fontSize: 13 }}>Total: <b>{brl(total)}</b></span>
         </div>
-        <label style={campo}>Nome do item *<input className="search" value={f.item} maxLength={200} onChange={(e) => setF({ ...f, item: e.target.value })} /></label>
-        <label style={campo}>Descrição<textarea className="search" style={{ minHeight: 80 }} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></label>
-        <label style={campo}>Link da compra<input className="search" placeholder="https://…" value={f.link} onChange={(e) => setF({ ...f, link: e.target.value })} /></label>
         <div style={campo}>Imagem, print ou comprovante<Anexador arquivos={arquivos} setArquivos={setArquivos} /></div>
         {erro && <div className="banner error">{erro}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
@@ -168,11 +189,19 @@ function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; f
               </select>
             </label>
           )}
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 10 }}>
-            <div style={campo}>Valor<b style={{ color: "var(--text)", fontSize: 15 }}>{brl(s.valor)}</b></div>
-            <div style={campo}>Link da compra{s.link ? <a href={s.link} target="_blank" rel="noreferrer" style={{ wordBreak: "break-all", fontSize: 13 }}>{s.link}</a> : <span>—</span>}</div>
+          <div style={campo}>Itens ({(s.itens?.length ? s.itens : [{ item: s.item, quantidade: 1, valor: s.valor, link: s.link, descricao: s.descricao }]).length})
+            {(s.itens?.length ? s.itens : [{ item: s.item, quantidade: 1, valor: s.valor, link: s.link, descricao: s.descricao }]).map((x, i) => (
+              <div key={i} style={{ border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px", color: "var(--text)", display: "grid", gap: 2 }}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "space-between" }}>
+                  <b style={{ overflowWrap: "anywhere" }}>{x.item}</b>
+                  <span style={{ fontSize: 13 }}>{x.quantidade} × {brl(x.valor)} = <b>{x.valor == null ? "—" : brl(x.valor * x.quantidade)}</b></span>
+                </div>
+                {x.link && <a href={x.link} target="_blank" rel="noreferrer" style={{ wordBreak: "break-all", fontSize: 12 }}>{x.link}</a>}
+                {x.descricao && <div style={{ fontSize: 13, whiteSpace: "pre-wrap", color: "var(--muted)" }}>{x.descricao}</div>}
+              </div>
+            ))}
+            <div style={{ textAlign: "right", color: "var(--text)", fontSize: 14 }}>Total: <b>{brl(s.valor)}</b></div>
           </div>
-          <div style={campo}>Descrição<div style={{ color: "var(--text)", fontSize: 14, whiteSpace: "pre-wrap" }}>{s.descricao || "—"}</div></div>
           <div style={campo}>Anexos ({d!.anexos.length})
             {d!.anexos.length === 0 ? <span>Nenhum anexo.</span> : (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

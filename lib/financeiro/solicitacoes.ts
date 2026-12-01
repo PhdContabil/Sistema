@@ -29,10 +29,14 @@ export const STATUS_SOLIC = [
 export const BUCKET = "ticket-anexos";
 export const PASTA = "fin-solicitacoes";
 
+export interface ItemSolic { item: string; quantidade: number; valor: number | null; link: string | null; descricao: string | null }
+
 export interface Solicitacao {
   id: number; criado_em: string; atualizado_em: string; criado_por: string; criado_por_nome: string | null;
   categoria: string; item: string; descricao: string | null; valor: number | null; link: string | null;
   status: string; status_por: string | null; status_em: string | null;
+  /** Itens da solicitação. `item`/`valor` da linha guardam o resumo (1º item, total). */
+  itens: ItemSolic[];
 }
 export interface Anexo { id: number; solicitacao_id: number; criado_em: string; criado_por: string; caminho: string; nome: string | null; tipo: string | null }
 export interface Comentario { id: number; solicitacao_id: number; criado_em: string; autor: string; autor_nome: string | null; texto: string }
