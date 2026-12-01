@@ -7,6 +7,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import { AvatarUsuario, useUsuario } from "@/components/UsuarioAtual";
 import ModuloIcon, { IconePonto, IconeEmpresas } from "@/components/ModuloIcon";
 import FerramentasUteis from "@/components/FerramentasUteis";
+import NovidadesSino from "@/components/NovidadesSino";
 
 export default function Launcher() {
   const usuario = useUsuario();
@@ -40,6 +41,7 @@ export default function Launcher() {
             <input placeholder="Buscar aplicação…" value={busca} onChange={(e) => setBusca(e.target.value)} />
           </label>
           <ThemeToggle />
+          <NovidadesSino />
           <FerramentasUteis />
           <AvatarUsuario />
         </div>
