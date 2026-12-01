@@ -1,0 +1,276 @@
+"use client";
+
+// Financeiro › Solicitações Financeiras: qualquer pessoa abre e acompanha as suas;
+// Financeiro (Débora, Graciele, Eloiza), T.I. e Diretoria veem todas e mudam o status.
+import { useEffect, useMemo, useState } from "react";
+
+const CATEGORIAS: Record<string, string> = { compra: "Compra", reembolso: "Reembolso", vt: "Vale-transporte", outros: "Outros" };
+const STATUS: { id: string; nome: string; cor: string }[] = [
+  { id: "aberta", nome: "Aberta", cor: "#3b82f6" },
+  { id: "em_analise", nome: "Em análise", cor: "#d97706" },
+  { id: "aprovada", nome: "Aprovada", cor: "#16a34a" },
+  { id: "recusada", nome: "Recusada", cor: "#e5484d" },
+  { id: "concluida", nome: "Concluída", cor: "#6b7280" },
+];
+const COR = Object.fromEntries(STATUS.map((s) => [s.id, s.cor]));
+const NOME = Object.fromEntries(STATUS.map((s) => [s.id, s.nome]));
+
+interface Solic {
+  id: number; criado_em: string; atualizado_em: string; criado_por: string; criado_por_nome: string | null;
+  categoria: string; item: string; descricao: string | null; valor: number | null; link: string | null;
+  status: string; n_comentarios?: number; n_anexos?: number;
+}
+interface Anexo { id: number; nome: string | null; tipo: string | null; criado_em: string; criado_por: string }
+interface Coment { id: number; criado_em: string; autor: string; autor_nome: string | null; texto: string }
+
+const brl = (v: number | null) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+const dth = (v: string) => new Date(v).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+const Selo = ({ s }: { s: string }) => (
+  <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, border: `1px solid ${COR[s] ?? "#888"}`, color: COR[s] ?? "#888", fontWeight: 600, whiteSpace: "nowrap" }}>{NOME[s] ?? s}</span>
+);
+
+async function enviarArquivos(id: number, arquivos: File[]) {
+  const erros: string[] = [];
+  for (const f of arquivos) {
+    const fd = new FormData(); fd.append("arquivo", f);
+    const r = await fetch(`/api/financeiro/solicitacoes/${id}/anexos`, { method: "POST", body: fd });
+    if (!r.ok) erros.push(`${f.name}: ${(await r.json().catch(() => ({}))).error ?? r.status}`);
+  }
+  return erros;
+}
+
+/** Área de anexos: escolher arquivo ou colar (Ctrl+V) um print. */
+function Anexador({ arquivos, setArquivos }: { arquivos: File[]; setArquivos: (f: File[]) => void }) {
+  return (
+    <div
+      tabIndex={0}
+      onPaste={(e) => {
+        const fs = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+        if (fs.length) { e.preventDefault(); setArquivos([...arquivos, ...fs.map((f, i) => new File([f], f.name && f.name !== "image.png" ? f.name : `print-${Date.now()}-${i}.png`, { type: f.type }))]); }
+      }}
+      style={{ border: "1px dashed var(--border)", borderRadius: 8, padding: 10, fontSize: 13, color: "var(--muted)" }}
+    >
+      <label style={{ cursor: "pointer", color: "var(--accent)" }}>
+        Escolher imagem/PDF
+        <input type="file" multiple accept="image/*,application/pdf" style={{ display: "none" }}
+          onChange={(e) => { setArquivos([...arquivos, ...Array.from(e.target.files ?? [])]); e.target.value = ""; }} />
+      </label>{" "}ou clique aqui e cole um print (Ctrl+V).
+      {arquivos.length > 0 && (
+        <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+          {arquivos.map((f, i) => (
+            <li key={i}>{f.name} <button type="button" className="cd-link" onClick={() => setArquivos(arquivos.filter((_, j) => j !== i))}>remover</button></li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Modal({ titulo, fechar, children }: { titulo: string; fechar: () => void; children: React.ReactNode }) {
+  return (
+    <div onClick={fechar} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.5)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 16px", overflowY: "auto" }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--surface, var(--bg))", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 12, width: "100%", maxWidth: 640, padding: 20 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 }}>
+          <h2 style={{ margin: 0, fontSize: 18 }}>{titulo}</h2>
+          <button className="btn" onClick={fechar}>Fechar</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const campo: React.CSSProperties = { display: "grid", gap: 4, fontSize: 12, color: "var(--muted)" };
+
+function Nova({ fechar, criada }: { fechar: () => void; criada: (id: number) => void }) {
+  const [f, setF] = useState({ categoria: "compra", item: "", descricao: "", valor: "", link: "" });
+  const [arquivos, setArquivos] = useState<File[]>([]);
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  async function salvar() {
+    if (!f.item.trim()) { setErro("Informe o nome do item."); return; }
+    setEnviando(true); setErro("");
+    try {
+      const r = await fetch("/api/financeiro/solicitacoes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+      const j = await r.json();
+      if (!r.ok) { setErro(j.error ?? `Erro ${r.status}`); return; }
+      const erros = await enviarArquivos(j.id, arquivos);
+      if (erros.length) alert(`Solicitação criada, mas alguns anexos falharam:\n${erros.join("\n")}`);
+      criada(j.id);
+    } catch (e) { setErro(e instanceof Error ? e.message : "Falha."); } finally { setEnviando(false); }
+  }
+  return (
+    <Modal titulo="Nova solicitação" fechar={fechar}>
+      <div style={{ display: "grid", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 10 }}>
+          <label style={campo}>Tipo
+            <select className="search" value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value })}>
+              {Object.entries(CATEGORIAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+          <label style={campo}>Valor (R$)<input className="search" inputMode="decimal" placeholder="0,00" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} /></label>
+        </div>
+        <label style={campo}>Nome do item *<input className="search" value={f.item} maxLength={200} onChange={(e) => setF({ ...f, item: e.target.value })} /></label>
+        <label style={campo}>Descrição<textarea className="search" style={{ minHeight: 80 }} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></label>
+        <label style={campo}>Link da compra<input className="search" placeholder="https://…" value={f.link} onChange={(e) => setF({ ...f, link: e.target.value })} /></label>
+        <div style={campo}>Imagem, print ou comprovante<Anexador arquivos={arquivos} setArquivos={setArquivos} /></div>
+        {erro && <div className="banner error">{erro}</div>}
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button className="btn" onClick={fechar}>Cancelar</button>
+          <button className="btn primary" disabled={enviando} onClick={() => void salvar()}>{enviando ? "Enviando…" : "Enviar solicitação"}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; fechar: () => void; mudou: () => void }) {
+  const [d, setD] = useState<{ solicitacao: Solic; anexos: Anexo[]; comentarios: Coment[] } | null>(null);
+  const [erro, setErro] = useState("");
+  const [texto, setTexto] = useState("");
+  const [arquivos, setArquivos] = useState<File[]>([]);
+  const [ocupado, setOcupado] = useState(false);
+  async function carregar() {
+    const r = await fetch(`/api/financeiro/solicitacoes/${id}`);
+    const j = await r.json();
+    if (!r.ok) setErro(j.error ?? `Erro ${r.status}`); else setD(j);
+  }
+  useEffect(() => { void carregar(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function mudarStatus(status: string) {
+    setOcupado(true);
+    const r = await fetch(`/api/financeiro/solicitacoes/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+    if (!r.ok) setErro((await r.json().catch(() => ({}))).error ?? "Falha.");
+    await carregar(); mudou(); setOcupado(false);
+  }
+  async function comentar() {
+    if (!texto.trim() && !arquivos.length) return;
+    setOcupado(true); setErro("");
+    if (texto.trim()) {
+      const r = await fetch(`/api/financeiro/solicitacoes/${id}/comentarios`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texto }) });
+      if (!r.ok) setErro((await r.json().catch(() => ({}))).error ?? "Falha.");
+    }
+    if (arquivos.length) { const e = await enviarArquivos(id, arquivos); if (e.length) setErro(e.join(" · ")); }
+    setTexto(""); setArquivos([]); await carregar(); mudou(); setOcupado(false);
+  }
+  const s = d?.solicitacao;
+  return (
+    <Modal titulo={s ? `#${s.id} · ${s.item}` : "Solicitação"} fechar={fechar}>
+      {erro && <div className="banner error">{erro}</div>}
+      {!s ? <p style={{ color: "var(--muted)" }}>Carregando…</p> : (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 13, color: "var(--muted)" }}>
+            <Selo s={s.status} /> {CATEGORIAS[s.categoria] ?? s.categoria} · aberto por <b style={{ color: "var(--text)" }}>{s.criado_por_nome ?? s.criado_por}</b> em {dth(s.criado_em)}
+          </div>
+          {gestor && (
+            <label style={campo}>Status
+              <select className="search" value={s.status} disabled={ocupado} onChange={(e) => void mudarStatus(e.target.value)}>
+                {STATUS.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+              </select>
+            </label>
+          )}
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 10 }}>
+            <div style={campo}>Valor<b style={{ color: "var(--text)", fontSize: 15 }}>{brl(s.valor)}</b></div>
+            <div style={campo}>Link da compra{s.link ? <a href={s.link} target="_blank" rel="noreferrer" style={{ wordBreak: "break-all", fontSize: 13 }}>{s.link}</a> : <span>—</span>}</div>
+          </div>
+          <div style={campo}>Descrição<div style={{ color: "var(--text)", fontSize: 14, whiteSpace: "pre-wrap" }}>{s.descricao || "—"}</div></div>
+          <div style={campo}>Anexos ({d!.anexos.length})
+            {d!.anexos.length === 0 ? <span>Nenhum anexo.</span> : (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {d!.anexos.map((a) => (
+                  <a key={a.id} href={`/api/financeiro/solicitacoes/anexo?id=${a.id}`} target="_blank" rel="noreferrer" title={a.nome ?? ""}
+                    style={{ border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden", width: 110, height: 80, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, textAlign: "center" }}>
+                    {a.tipo?.startsWith("image/")
+                      ? <img src={`/api/financeiro/solicitacoes/anexo?id=${a.id}`} alt={a.nome ?? "anexo"} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      : <span style={{ padding: 4, wordBreak: "break-all" }}>📄 {a.nome}</span>}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+          <div style={campo}>Histórico e comentários ({d!.comentarios.length})
+            {d!.comentarios.length === 0 && <span>Nenhum comentário ainda.</span>}
+            {d!.comentarios.map((c) => (
+              <div key={c.id} style={{ border: "1px solid var(--border)", borderRadius: 8, padding: "6px 10px" }}>
+                <div style={{ fontSize: 11 }}>{c.autor_nome ?? c.autor} · {dth(c.criado_em)}</div>
+                <div style={{ color: "var(--text)", fontSize: 14, whiteSpace: "pre-wrap" }}>{c.texto}</div>
+              </div>
+            ))}
+            <textarea className="search" style={{ minHeight: 60 }} placeholder="Escreva um comentário ou justificativa…" value={texto} onChange={(e) => setTexto(e.target.value)} />
+            <Anexador arquivos={arquivos} setArquivos={setArquivos} />
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button className="btn primary" disabled={ocupado || (!texto.trim() && !arquivos.length)} onClick={() => void comentar()}>{ocupado ? "Enviando…" : "Comentar"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+export default function SolicitacoesFinanceiro() {
+  const [lista, setLista] = useState<Solic[] | null>(null);
+  const [gestor, setGestor] = useState(false);
+  const [erro, setErro] = useState("");
+  const [busca, setBusca] = useState("");
+  const [filtro, setFiltro] = useState("abertas");
+  const [nova, setNova] = useState(false);
+  const [aberta, setAberta] = useState<number | null>(null);
+  async function carregar() {
+    const r = await fetch("/api/financeiro/solicitacoes");
+    const j = await r.json();
+    if (!r.ok) { setErro(j.error ?? `Erro ${r.status}`); setLista([]); return; }
+    setLista(j.solicitacoes); setGestor(!!j.gestor);
+  }
+  useEffect(() => { void carregar(); }, []);
+  const filtradas = useMemo(() => (lista ?? []).filter((s) => {
+    if (filtro === "abertas" && ["concluida", "recusada"].includes(s.status)) return false;
+    if (filtro !== "abertas" && filtro !== "todas" && s.status !== filtro) return false;
+    const q = busca.trim().toLowerCase();
+    return !q || `${s.id} ${s.item} ${s.descricao ?? ""} ${s.criado_por_nome ?? ""} ${s.criado_por}`.toLowerCase().includes(q);
+  }), [lista, busca, filtro]);
+  const total = filtradas.reduce((a, s) => a + Number(s.valor ?? 0), 0);
+
+  return (
+    <>
+      <div className="banner">
+        {gestor
+          ? "Você vê todas as solicitações (Financeiro, T.I. e Diretoria) e pode mudar o status."
+          : "Aqui aparecem só as suas solicitações. O Financeiro acompanha e responde pelos comentários."}
+      </div>
+      {erro && <div className="banner error">{erro}</div>}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "12px 0" }}>
+        <input className="search" style={{ flex: "1 1 220px", minWidth: 0 }} type="search" placeholder="Buscar por item, descrição ou solicitante" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <select className="search" value={filtro} onChange={(e) => setFiltro(e.target.value)}>
+          <option value="abertas">Em andamento</option>
+          <option value="todas">Todas</option>
+          {STATUS.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+        </select>
+        <button className="btn primary" onClick={() => setNova(true)}>+ Nova solicitação</button>
+      </div>
+      <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8 }}>{filtradas.length} solicitação(ões) · total {brl(total)}</div>
+      {lista === null ? <p style={{ color: "var(--muted)" }}>Carregando…</p> : filtradas.length === 0 ? (
+        <p style={{ color: "var(--muted)" }}>Nenhuma solicitação{busca || filtro !== "todas" ? " com esse filtro" : ""}.</p>
+      ) : (
+        <div style={{ display: "grid", gap: 8 }}>
+          {filtradas.map((s) => (
+            <button key={s.id} onClick={() => setAberta(s.id)}
+              style={{ textAlign: "left", background: "var(--surface, transparent)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 12px", cursor: "pointer", display: "grid", gap: 4 }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12, color: "var(--muted)" }}>#{s.id}</span>
+                <b style={{ flex: "1 1 160px", minWidth: 0, overflowWrap: "anywhere" }}>{s.item}</b>
+                <b>{brl(s.valor)}</b>
+                <Selo s={s.status} />
+              </div>
+              <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                {CATEGORIAS[s.categoria] ?? s.categoria}{gestor ? ` · ${s.criado_por_nome ?? s.criado_por}` : ""} · {dth(s.criado_em)}
+                {s.n_comentarios ? ` · ${s.n_comentarios} comentário(s)` : ""}{s.n_anexos ? ` · ${s.n_anexos} anexo(s)` : ""}
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+      {nova && <Nova fechar={() => setNova(false)} criada={(id) => { setNova(false); void carregar(); setAberta(id); }} />}
+      {aberta !== null && <Detalhe id={aberta} gestor={gestor} fechar={() => setAberta(null)} mudou={() => void carregar()} />}
+    </>
+  );
+}
