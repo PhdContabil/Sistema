@@ -67,9 +67,9 @@ function Anexador({ arquivos, setArquivos }: { arquivos: File[]; setArquivos: (f
   );
 }
 
-function Modal({ titulo, fechar, children }: { titulo: string; fechar: () => void; children: React.ReactNode }) {
+function Modal({ titulo, fechar, children, fixo }: { titulo: string; fechar: () => void; children: React.ReactNode; fixo?: boolean }) {
   return (
-    <div onClick={fechar} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.5)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 16px", overflowY: "auto" }}>
+    <div onClick={fixo ? undefined : fechar} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.5)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 16px", overflowY: "auto" }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--surface, var(--bg))", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 12, width: "100%", maxWidth: 640, padding: 20 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 }}>
           <h2 style={{ margin: 0, fontSize: 18 }}>{titulo}</h2>
@@ -87,13 +87,36 @@ type ItemForm = { item: string; quantidade: string; valor: string; link: string;
 const ITEM_VAZIO: ItemForm = { item: "", quantidade: "1", valor: "", link: "", descricao: "" };
 const num = (t: string) => { const v = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); return Number.isFinite(v) ? v : 0; };
 
+const RASCUNHO = "fin-solic-rascunho";
+function lerRascunho(): { categoria: string; itens: ItemForm[] } | null {
+  try { const j = JSON.parse(localStorage.getItem(RASCUNHO) ?? "null"); return j && Array.isArray(j.itens) && j.itens.length ? j : null; } catch { return null; }
+}
+
 function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: number) => void; editar?: Solic }) {
-  const [categoria, setCategoria] = useState(editar?.categoria ?? "compra");
+  // Rascunho da nova solicitação: se a pessoa fechar sem querer ou trocar de tela, volta preenchido.
+  const [rascunho] = useState(() => (editar ? null : lerRascunho()));
+  const [categoria, setCategoria] = useState(editar?.categoria ?? rascunho?.categoria ?? "compra");
   const [itens, setItens] = useState<ItemForm[]>(editar
     ? (editar.itens?.length ? editar.itens : [{ item: editar.item, quantidade: 1, valor: editar.valor, link: editar.link, descricao: editar.descricao }])
         .map((x) => ({ item: x.item, quantidade: String(x.quantidade ?? 1).replace(".", ","), valor: x.valor == null ? "" : x.valor.toFixed(2).replace(".", ","), link: x.link ?? "", descricao: x.descricao ?? "" }))
-    : [{ ...ITEM_VAZIO }]);
+    : rascunho?.itens ?? [{ ...ITEM_VAZIO }]);
   const [arquivos, setArquivos] = useState<File[]>([]);
+  const preenchido = itens.some((x) => x.item.trim() || x.valor.trim() || x.link.trim() || x.descricao.trim());
+  useEffect(() => {
+    if (editar) return;
+    try { if (preenchido) localStorage.setItem(RASCUNHO, JSON.stringify({ categoria, itens })); else localStorage.removeItem(RASCUNHO); } catch { /* sem rascunho */ }
+  }, [categoria, itens, preenchido, editar]);
+  useEffect(() => {
+    if (!preenchido) return;
+    const aviso = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", aviso);
+    return () => window.removeEventListener("beforeunload", aviso);
+  }, [preenchido]);
+  const descartar = () => {
+    if (preenchido && !editar && !confirm("Descartar esta solicitação? O que você preencheu será apagado.")) return;
+    if (!editar) { try { localStorage.removeItem(RASCUNHO); } catch { /* */ } }
+    fechar();
+  };
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
   const mexer = (i: number, k: keyof ItemForm, v: string) => setItens(itens.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
@@ -106,6 +129,7 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
       const j = await r.json();
       if (!r.ok) { setErro(j.error ?? `Erro ${r.status}`); return; }
       if (editar) j.id = editar.id;
+      else { try { localStorage.removeItem(RASCUNHO); } catch { /* */ } }
       const erros = await enviarArquivos(j.id, arquivos);
       if (!editar) {
         // Avisa o Financeiro por e-mail (com os anexos já enviados).
@@ -117,7 +141,8 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
     } catch (e) { setErro(e instanceof Error ? e.message : "Falha."); } finally { setEnviando(false); }
   }
   return (
-    <Modal titulo={editar ? `Editar solicitação #${editar.id}` : "Nova solicitação"} fechar={fechar}>
+    <Modal titulo={editar ? "Editar solicitação" : "Nova solicitação"} fechar={fechar} fixo>
+      {rascunho && <div className="banner" style={{ marginBottom: 10 }}>Recuperamos o que você estava preenchendo.</div>}
       <div style={{ display: "grid", gap: 10 }}>
         <label style={campo}>Tipo
           <select className="search" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
@@ -146,7 +171,7 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
         <div style={campo}>Imagem, print ou comprovante<Anexador arquivos={arquivos} setArquivos={setArquivos} /></div>
         {erro && <div className="banner error">{erro}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button className="btn" onClick={fechar}>Cancelar</button>
+          <button className="btn" onClick={descartar}>{editar ? "Cancelar" : "Descartar"}</button>
           <button className="btn primary" disabled={enviando} onClick={() => void salvar()}>{enviando ? "Salvando…" : editar ? "Salvar alterações" : "Enviar solicitação"}</button>
         </div>
       </div>
@@ -174,7 +199,7 @@ function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; f
     await carregar(); mudou(); setOcupado(false);
   }
   async function excluir() {
-    if (!confirm(`Excluir a solicitação #${id}? Os itens, anexos e comentários serão apagados e não dá para desfazer.`)) return;
+    if (!confirm(`Excluir esta solicitação? Os itens, anexos e comentários serão apagados e não dá para desfazer.`)) return;
     setOcupado(true);
     const r = await fetch(`/api/financeiro/solicitacoes/${id}`, { method: "DELETE" });
     setOcupado(false);
@@ -193,7 +218,7 @@ function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; f
   }
   const s = d?.solicitacao;
   return (
-    <Modal titulo={s ? `#${s.id} · ${s.item}` : "Solicitação"} fechar={fechar}>
+    <Modal titulo={s ? (gestor ? `#${s.id} · ${s.item}` : s.item) : "Solicitação"} fechar={fechar}>
       {erro && <div className="banner error">{erro}</div>}
       {!s ? <p style={{ color: "var(--muted)" }}>Carregando…</p> : (
         <div style={{ display: "grid", gap: 12 }}>
@@ -269,6 +294,8 @@ export default function SolicitacoesFinanceiro() {
   const [filtro, setFiltro] = useState("abertas");
   const [nova, setNova] = useState(false);
   const [aberta, setAberta] = useState<number | null>(null);
+  const [temRascunho, setTemRascunho] = useState(false);
+  useEffect(() => { if (!nova) setTemRascunho(!!lerRascunho()); }, [nova]);
   async function carregar() {
     const r = await fetch("/api/financeiro/solicitacoes");
     const j = await r.json();
@@ -295,7 +322,7 @@ export default function SolicitacoesFinanceiro() {
           <option value="todas">Todas</option>
           {STATUS.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
         </select>
-        <button className="btn primary" onClick={() => setNova(true)}>+ Nova solicitação</button>
+        <button className="btn primary" onClick={() => setNova(true)}>{temRascunho ? "Continuar solicitação" : "+ Nova solicitação"}</button>
       </div>
       <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8 }}>{filtradas.length} solicitação(ões) · total {brl(total)}</div>
       {lista === null ? <p style={{ color: "var(--muted)" }}>Carregando…</p> : filtradas.length === 0 ? (
@@ -306,7 +333,7 @@ export default function SolicitacoesFinanceiro() {
             <button key={s.id} onClick={() => setAberta(s.id)}
               style={{ textAlign: "left", background: "var(--surface, transparent)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 12px", cursor: "pointer", display: "grid", gap: 4 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <span style={{ fontSize: 12, color: "var(--muted)" }}>#{s.id}</span>
+                {gestor && <span style={{ fontSize: 12, color: "var(--muted)" }}>#{s.id}</span>}
                 <b style={{ flex: "1 1 160px", minWidth: 0, overflowWrap: "anywhere" }}>{s.item}</b>
                 <b>{brl(s.valor)}</b>
                 <Selo s={s.status} />
