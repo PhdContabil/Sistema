@@ -248,14 +248,16 @@ export type { LembreteConfig };
 // ------------------------------------------------- sincronização Questor
 
 export interface ResultadoSincronizacao {
-  /** Pessoas ativas com código do Questor preenchido. */
+  /** Pessoas ativas vinculadas ao Questor (pelo cadastro de Férias). */
   vinculados: number;
   /** Admissões gravadas ou corrigidas nesta rodada. */
   atualizados: number;
-  /** Pessoas ativas sem código do Questor (não dá para puxar a admissão). */
+  /** Pessoas ativas sem vínculo com o Questor (não dá para puxar a admissão). */
   semVinculo: string[];
   /** Código do Questor que não achou funcionário ativo, ou achou mais de um. */
   semCorrespondencia: string[];
+  /** Admissões que já existiam no cadastro e mudaram para a data do Questor. */
+  alteradas: { nome: string; de: string; para: string }[];
 }
 
 /**
@@ -271,32 +273,47 @@ export async function sincronizarAdmissoesQuestor(): Promise<ResultadoSincroniza
     .select("id,nome,questor_codigofunc").eq("ativo", true).neq("modelo", true);
   const lista = (perfis ?? []) as { id: number; nome: string; questor_codigofunc: number | null }[];
 
-  const res: ResultadoSincronizacao = { vinculados: 0, atualizados: 0, semVinculo: [], semCorrespondencia: [] };
-  const comCodigo = lista.filter((p) => p.questor_codigofunc != null);
-  res.semVinculo = lista.filter((p) => p.questor_codigofunc == null).map((p) => p.nome);
-  if (!comCodigo.length) return res;
+  // Vínculo com o Questor: o módulo de Férias já guarda empresa + código do funcionário de cada pessoa.
+  const { data: vinc } = await sb.from("ferias_aquisitivos").select("pessoa_id,codigoempresa,codigofunc").not("codigofunc", "is", null);
+  const vinculosDe = new Map<number, Set<string>>();
+  for (const v of (vinc ?? []) as { pessoa_id: number; codigoempresa: number | null; codigofunc: number }[]) {
+    if (v.codigoempresa == null) continue;
+    const set = vinculosDe.get(v.pessoa_id) ?? new Set<string>();
+    set.add(`${v.codigoempresa}-${v.codigofunc}`);
+    vinculosDe.set(v.pessoa_id, set);
+  }
+
+  const res: ResultadoSincronizacao = { vinculados: 0, atualizados: 0, semVinculo: [], semCorrespondencia: [], alteradas: [] };
+  const comVinculo = lista.filter((p) => vinculosDe.has(p.id));
+  res.semVinculo = lista.filter((p) => !vinculosDe.has(p.id)).map((p) => p.nome);
+  if (!comVinculo.length) return res;
 
   const questor = await getFuncionariosAtivos();
-  const porCodigo = new Map<number, string[]>();
+  const porChave = new Map<string, string[]>();
   for (const f of questor.dados ?? []) {
     const d = (f.dataadm ?? "").slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
-    porCodigo.set(f.codigofunccontr, [...(porCodigo.get(f.codigofunccontr) ?? []), d]);
+    const chave = `${f.codigoempresa}-${f.codigofunccontr}`;
+    porChave.set(chave, [...(porChave.get(chave) ?? []), d]);
   }
 
   const { data: atuais } = await sb.from("pessoas_datas").select("pessoa_id,data_admissao");
   const atual = new Map((atuais ?? []).map((r: { pessoa_id: number; data_admissao: string | null }) => [r.pessoa_id, r.data_admissao]));
 
-  for (const p of comCodigo) {
-    const datas = Array.from(new Set(porCodigo.get(p.questor_codigofunc as number) ?? []));
+  for (const p of comVinculo) {
+    const datas = Array.from(new Set(Array.from(vinculosDe.get(p.id) ?? []).flatMap((k) => porChave.get(k) ?? [])));
     if (datas.length !== 1) { res.semCorrespondencia.push(p.nome); continue; }
     res.vinculados++;
-    if (atual.get(p.id) === datas[0]) continue;
+    const anterior = atual.get(p.id) ?? null;
+    if (anterior === datas[0]) continue;
     const { error } = await sb.from("pessoas_datas").upsert(
       { pessoa_id: p.id, data_admissao: datas[0], admissao_origem: "questor", atualizado_em: new Date().toISOString() },
       { onConflict: "pessoa_id" }
     );
-    if (!error) res.atualizados++;
+    if (!error) {
+      res.atualizados++;
+      if (anterior) res.alteradas.push({ nome: p.nome, de: anterior, para: datas[0] });
+    }
   }
   return res;
 }
