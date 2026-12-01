@@ -286,11 +286,7 @@ export default function SolicitacoesFinanceiro() {
 
   return (
     <>
-      <div className="banner">
-        {gestor
-          ? "Você vê todas as solicitações (Financeiro, T.I. e Diretoria) e pode mudar o status."
-          : "Aqui aparecem só as suas solicitações. O Financeiro acompanha e responde pelos comentários."}
-      </div>
+      {!gestor && <div className="banner">Aqui aparecem só as suas solicitações. O Financeiro acompanha e responde pelos comentários.</div>}
       {erro && <div className="banner error">{erro}</div>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "12px 0" }}>
         <input className="search" style={{ flex: "1 1 220px", minWidth: 0 }} type="search" placeholder="Buscar por item, descrição ou solicitante" value={busca} onChange={(e) => setBusca(e.target.value)} />
