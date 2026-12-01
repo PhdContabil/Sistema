@@ -21,7 +21,7 @@ export default async function Page() {
         <div className="app-ic mono" style={{ background: m.color }}>LI</div>
         <div>
           <h1>Painel de Licenças</h1>
-          <div className="desc">VISA, C.L.I. e licença Municipal por empresa: o que tem, o que falta e o que precisa renovar. Dados da planilha de controle da Legalização.</div>
+          <div className="desc">VISA, C.L.I., licença Municipal e CREMESP por empresa: o que tem, o que falta e o que precisa renovar. O controle é feito aqui, pelo Núcleo.</div>
         </div>
       </div>
       {liberado ? <PainelLicencas /> : <AcessoNegado moduloNome="Paralegal" />}

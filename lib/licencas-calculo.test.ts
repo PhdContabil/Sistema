@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test lib/licencas-calculo.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cnpjValido, interpretar, parseDataBR, prazoTexto, situacaoEmpresa } from "./licencas-calculo.ts";
+import { cnpjValido, interpretar, isoParaBR, parseDataBR, prazoTexto, situacaoEmpresa, temCremesp, validarValorLicenca, licencaEditavel, vencimentosProximos, htmlRelatorioVencimentos } from "./licencas-calculo.ts";
 
 const HOJE = "2026-12-01";
 
@@ -73,4 +73,55 @@ test("prazoTexto", () => {
   assert.equal(prazoTexto(-20), "venceu há 20 dias");
   assert.equal(prazoTexto(-5083), "venceu há 14 anos");
   assert.equal(prazoTexto(1600), "faltam 4 anos");
+});
+
+test("CREMESP: só quem tem o registro é controlado", () => {
+  assert.equal(temCremesp("CRM-SP"), true);
+  assert.equal(temCremesp("CREMESP"), true);
+  assert.equal(temCremesp("CRO"), false);
+  assert.equal(temCremesp(null), false);
+  const base = { visa: "01/01/2030", cli: "01/01/2030", municipal: "C.L.I." };
+  const sem = situacaoEmpresa({ ...base, conselho: "CRO", conselho_venc: "01/12/2020" }, HOJE);
+  assert.equal(sem.conselho.estado, "nao_se_aplica");
+  assert.equal(sem.geral, "em_dia");
+  const com = situacaoEmpresa({ ...base, conselho: "CRM-SP", conselho_venc: "10/12/2026" }, HOJE);
+  assert.equal(com.conselho.estado, "vencendo");
+  assert.equal(com.geral, "vencendo");
+  const vencido = situacaoEmpresa({ ...base, conselho: "CRM-SP", conselho_venc: "10/11/2026" }, HOJE);
+  assert.equal(vencido.geral, "vencida");
+});
+
+test("validarValorLicenca: só data válida ou situação conhecida", () => {
+  assert.deepEqual(validarValorLicenca("visa", " 5/3/2028 "), { ok: true, valor: "05/03/2028" });
+  assert.equal(validarValorLicenca("visa", "13/20/2031").ok, false);
+  assert.equal(validarValorLicenca("visa", "17/01/208").ok, false);
+  assert.equal(validarValorLicenca("visa", "31/12/1999").ok, false);
+  assert.deepEqual(validarValorLicenca("cli", "Sem licença"), { ok: true, valor: "Não possui" });
+  assert.deepEqual(validarValorLicenca("cli", "em analise"), { ok: true, valor: "Em análise" });
+  assert.deepEqual(validarValorLicenca("municipal", "C.L.I."), { ok: true, valor: "C.L.I." });
+  assert.equal(validarValorLicenca("visa", "C.L.I.").ok, false);
+  assert.deepEqual(validarValorLicenca("visa", ""), { ok: true, valor: "" });
+  assert.equal(validarValorLicenca("visa", "AVCB").ok, false);
+  assert.equal(isoParaBR("2028-08-25"), "25/08/2028");
+});
+
+test("edição só fora do 'em dia'", () => {
+  assert.equal(licencaEditavel("vigente"), false);
+  for (const e of ["vencendo", "vencida", "cassada", "sem_info", "sem_licenca", "em_analise", "deferida"] as const) assert.equal(licencaEditavel(e), true);
+});
+
+test("relatório: vence em até 30 dias", () => {
+  const linhas = [
+    { aba: "todas", empresa: "A LTDA", cod_empresa: 1, municipio: "São Paulo", visa: "10/12/2026", cli: "05/12/2026", municipal: "C.L.I.", conselho: null, conselho_venc: null },
+    { aba: "todas", empresa: "B LTDA", cod_empresa: 2, municipio: null, visa: "01/03/2028", cli: "30/12/2026", municipal: "31/01/2027", conselho: "CRM-SP", conselho_venc: "20/12/2026" },
+    { aba: "medicos", empresa: "C CLINICA", cod_empresa: 3, municipio: null, visa: "15/12/2026", cli: "Não possui", municipal: null, conselho: null, conselho_venc: null },
+    { aba: "todas", empresa: "D LTDA", cod_empresa: 4, municipio: null, visa: "01/11/2026", cli: "Sem informação", municipal: "Não se aplica", conselho: null, conselho_venc: null },
+  ];
+  const r = vencimentosProximos(linhas, HOJE, 30);
+  assert.deepEqual(r.map((x) => `${x.cod}:${x.licenca}:${x.data}`), [
+    "1:C.L.I.:2026-12-05", "1:VISA:2026-12-10", "3:VISA:2026-12-15", "2:CREMESP:2026-12-20", "2:C.L.I.:2026-12-30",
+  ]);
+  const html = htmlRelatorioVencimentos(r, HOJE, 30, "https://x/y", 1);
+  assert.ok(html.includes("A LTDA") && html.includes("05/12/2026") && html.includes("já estão com licença vencida"));
+  assert.ok(htmlRelatorioVencimentos([], HOJE, 30, "https://x/y", 0).includes("Nenhuma licença vence"));
 });

@@ -4,7 +4,7 @@
 // EXATAMENTE como estão (colunas *_raw). Aqui só se INTERPRETA o texto para exibir
 // situação, prazo e a ação necessária — nada é corrigido nem sobrescrito.
 
-export type TipoLicenca = "visa" | "cli" | "municipal";
+export type TipoLicenca = "visa" | "cli" | "municipal" | "conselho";
 
 export type Estado =
   | "vigente"        // data de validade no futuro (além da janela de alerta)
@@ -84,6 +84,14 @@ export interface LinhaLicenca {
   visa: string | null;
   cli: string | null;
   municipal: string | null;
+  /** Conselho de classe da empresa (ex.: "CRM-SP") e o vencimento do registro. Opcionais. */
+  conselho?: string | null;
+  conselho_venc?: string | null;
+}
+
+/** A empresa tem registro no CREMESP (CRM-SP)? Só para elas o vencimento do conselho é controlado. */
+export function temCremesp(conselho: string | null | undefined): boolean {
+  return /^\s*(cremesp|crm([\s/-]*sp)?)\s*$/i.test(conselho ?? "");
 }
 
 export interface SituacaoEmpresa {
@@ -91,6 +99,8 @@ export interface SituacaoEmpresa {
   cli: Situacao;
   /** Município já resolvido: se for "C.L.I.", herda a situação da C.L.I. (mantendo `viaCli`). */
   municipal: Situacao & { viaCli: boolean };
+  /** Vencimento do registro no CREMESP; "Não se aplica" para quem não tem CREMESP. */
+  conselho: Situacao;
   geral: Geral;
   /** Texto curto da providência ("Renovar em 23 dias", "Regularizar"…) ou null. */
   acao: string | null;
@@ -121,9 +131,13 @@ export function situacaoEmpresa(l: LinhaLicenca, hoje: string, diasAlerta = DIAS
     ? { ...cli, viaCli: true }
     : { ...mun0, viaCli: false };
 
-  const todos = [visa, cli, municipal];
-  if (todos.every((s) => s.estado === "pessoa_fisica")) {
-    return { visa, cli, municipal, geral: "pessoa_fisica", acao: null, proximaData: null };
+  const conselho: Situacao = temCremesp(l.conselho)
+    ? interpretar(l.conselho_venc, hoje, diasAlerta)
+    : { estado: "nao_se_aplica", data: null, dias: null, raw: (l.conselho_venc ?? "").trim() };
+
+  const todos = [visa, cli, municipal, conselho];
+  if ([visa, cli, municipal].every((s) => s.estado === "pessoa_fisica")) {
+    return { visa, cli, municipal, conselho, geral: "pessoa_fisica", acao: null, proximaData: null };
   }
 
   // Pior situação entre as três licenças (só conta o que existe/foi levantado).
@@ -140,7 +154,7 @@ export function situacaoEmpresa(l: LinhaLicenca, hoje: string, diasAlerta = DIAS
   const datas = todos.filter((s) => s.data && (s.estado === "vencida" || s.estado === "vencendo" || s.estado === "vigente"))
     .map((s) => s.data as string).sort();
 
-  return { visa, cli, municipal, geral, acao: acaoDe(geral, todos), proximaData: datas[0] ?? null };
+  return { visa, cli, municipal, conselho, geral, acao: acaoDe(geral, todos), proximaData: datas[0] ?? null };
 }
 
 function acaoDe(geral: Geral, todos: Situacao[]): string | null {
@@ -210,4 +224,111 @@ export const GERAL_TOM: Record<Geral, string> = {
 /** CNPJ só com dígitos e com 14 posições? (a planilha tem alguns com ponto/aspas) */
 export function cnpjValido(cnpj: string | null | undefined): boolean {
   return /^\d{14}$/.test(cnpj ?? "");
+}
+
+// ---------------------------------------------------------------------------
+// Edição (o controle passa a ser feito pelo Núcleo, não mais pela planilha)
+// ---------------------------------------------------------------------------
+
+/** Situações que não são data. O texto gravado é o que a regra `interpretar` já reconhece. */
+export const OPCOES_SITUACAO: { valor: string; rotulo: string; so?: TipoLicenca[] }[] = [
+  { valor: "Sem informação", rotulo: "Sem informação" },
+  { valor: "Não possui", rotulo: "Sem licença" },
+  { valor: "Em análise", rotulo: "Em análise" },
+  { valor: "Deferido sem data", rotulo: "Deferida (sem data)" },
+  { valor: "Cassado/Vencido", rotulo: "Cassada / vencida" },
+  { valor: "Não se aplica", rotulo: "Não se aplica" },
+  { valor: "C.L.I.", rotulo: "Junto com a C.L.I.", so: ["municipal"] },
+];
+
+/** "2028-08-25" -> "25/08/2028" (campo de data do navegador -> texto do banco). */
+export function isoParaBR(iso: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : null;
+}
+
+/**
+ * Valida o que a pessoa digitou para VISA / C.L.I. / Municipal / vencimento do conselho.
+ * Aceita uma data DD/MM/AAAA válida ou uma das situações acima; qualquer outra coisa é recusada,
+ * para não entrar "13/20/2031" ou "17/01/208" de novo. Devolve o texto limpo ou a mensagem de erro.
+ */
+export function validarValorLicenca(campo: TipoLicenca, entrada: string): { ok: true; valor: string } | { ok: false; erro: string } {
+  const texto = (entrada ?? "").trim();
+  if (!texto) return { ok: true, valor: "" };
+  const data = parseDataBR(texto);
+  if (data) {
+    const ano = Number(data.slice(0, 4));
+    if (ano < 2000 || ano > 2100) return { ok: false, erro: "Data fora do intervalo esperado (2000 a 2100)." };
+    return { ok: true, valor: `${data.slice(8, 10)}/${data.slice(5, 7)}/${data.slice(0, 4)}` };
+  }
+  const op = OPCOES_SITUACAO.find((o) => semAcento(o.valor) === semAcento(texto) || semAcento(o.rotulo) === semAcento(texto));
+  if (op && (!op.so || op.so.includes(campo))) return { ok: true, valor: op.valor };
+  return { ok: false, erro: "Informe uma data válida (DD/MM/AAAA) ou escolha uma das situações da lista." };
+}
+
+// ---------------------------------------------------------------------------
+// Regra de edição: só se mexe em licença que está no radar (vencendo), vencida ou sem informação.
+// Licença em dia fica travada para ninguém sobrescrever uma data válida por engano.
+// ---------------------------------------------------------------------------
+
+export const JANELA_MAXIMA_EDICAO = 90; // o servidor usa a maior janela de alerta como trava de segurança
+
+export function licencaEditavel(estado: Estado): boolean {
+  return estado !== "vigente";
+}
+
+// ---------------------------------------------------------------------------
+// Relatório mensal: licenças que vencem nos próximos N dias
+// ---------------------------------------------------------------------------
+
+export interface LinhaRelatorio extends LinhaLicenca {
+  aba: string;
+  empresa: string;
+  cod_empresa: number;
+  municipio: string | null;
+}
+export interface VencimentoProximo {
+  empresa: string; cod: number; municipio: string | null; licenca: string; data: string; dias: number;
+}
+const NOME_LICENCA: Record<TipoLicenca, string> = { visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho: "CREMESP" };
+
+export function vencimentosProximos(linhas: LinhaRelatorio[], hoje: string, dias = 30): VencimentoProximo[] {
+  const out: VencimentoProximo[] = [];
+  for (const l of linhas) {
+    const sit = situacaoEmpresa({
+      visa: l.visa, cli: l.cli, municipal: l.aba === "medicos" ? "Não se aplica" : l.municipal,
+      conselho: l.conselho, conselho_venc: l.conselho_venc,
+    }, hoje, dias);
+    for (const tipo of ["visa", "cli", "municipal", "conselho"] as TipoLicenca[]) {
+      const x = sit[tipo];
+      if (x.estado !== "vencendo" || !x.data || x.dias == null) continue;
+      if (tipo === "municipal" && sit.municipal.viaCli) continue; // já aparece como C.L.I.
+      out.push({ empresa: l.empresa, cod: l.cod_empresa, municipio: l.municipio, licenca: NOME_LICENCA[tipo], data: x.data, dias: x.dias });
+    }
+  }
+  return out.sort((a, b) => a.data.localeCompare(b.data) || a.empresa.localeCompare(b.empresa, "pt-BR") || a.licenca.localeCompare(b.licenca));
+}
+
+const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const dataBRTxt = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+export function htmlRelatorioVencimentos(itens: VencimentoProximo[], hoje: string, dias: number, link: string, jaVencidas: number): string {
+  const empresas = new Set(itens.map((i) => i.cod)).size;
+  const linhas = itens.map((i) => `<tr>
+<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb">${esc(i.empresa)}<br><span style="color:#6b7280;font-size:12px">cód. ${i.cod}${i.municipio ? ` · ${esc(i.municipio)}` : ""}</span></td>
+<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb">${i.licenca}</td>
+<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap">${dataBRTxt(i.data)}</td>
+<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;white-space:nowrap;color:${i.dias <= 7 ? "#dc2626" : "#b45309"}">${i.dias === 0 ? "vence hoje" : `em ${i.dias} dia${i.dias === 1 ? "" : "s"}`}</td></tr>`).join("");
+  const corpo = itens.length === 0
+    ? `<p>Nenhuma licença vence nos próximos ${dias} dias.</p>`
+    : `<p><b>${itens.length}</b> licença(s) de <b>${empresas}</b> empresa(s) vencem nos próximos ${dias} dias:</p>
+<table style="border-collapse:collapse;font-size:14px;min-width:560px"><thead><tr style="background:#f3f4f6;text-align:left">
+<th style="padding:6px 10px">Empresa</th><th style="padding:6px 10px">Licença</th><th style="padding:6px 10px">Vencimento</th><th style="padding:6px 10px">Prazo</th></tr></thead><tbody>${linhas}</tbody></table>`;
+  return `<div style="font-family:Segoe UI,Arial,sans-serif;color:#111827;font-size:14px">
+<h2 style="margin:0 0 4px">Licenças a vencer — ${dataBRTxt(hoje)}</h2>
+<p style="color:#6b7280;margin:0 0 14px">Relatório mensal do Painel de Licenças (Núcleo Contábil)</p>
+${corpo}
+${jaVencidas > 0 ? `<p style="margin-top:14px"><b>${jaVencidas}</b> empresa(s) já estão com licença vencida ou cassada.</p>` : ""}
+<p style="margin-top:14px"><a href="${esc(link)}">Abrir o Painel de Licenças</a></p>
+<p style="color:#9ca3af;font-size:12px">Mensagem automática, enviada todo dia 15.</p></div>`;
 }

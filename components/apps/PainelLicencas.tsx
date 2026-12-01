@@ -1,7 +1,8 @@
 "use client";
 
 // Paralegal · Painel de Licenças (VISA, C.L.I. e licença Municipal).
-// Somente leitura: mostra o que a planilha de controle da Legalização diz, sem alterar nada.
+// O controle é feito aqui, pelo Núcleo (a planilha da Legalização deixou de ser usada): o paralegal edita as
+// licenças no detalhe da empresa e tudo fica no histórico. Empresas novas entram sozinhas a partir do Questor.
 // A situação (em dia, vencendo, vencida...) é recalculada a cada abertura, pela data de hoje.
 // Layout: o mesmo padrão do DCTFWeb / Procurações (PainelPadrao.module.css).
 
@@ -10,10 +11,11 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { formatCNPJ } from "@/lib/conciliacao";
 import {
   DIAS_ALERTA_PADRAO, ESTADO_ROTULO, ESTADO_TOM, GERAL_ROTULO, GERAL_TOM, JANELAS_ALERTA, ORDEM_GERAL,
-  cnpjValido, prazoTexto, situacaoEmpresa,
+  cnpjValido, prazoTexto, situacaoEmpresa, temCremesp,
   type Estado, type Geral, type Situacao, type SituacaoEmpresa, type TipoLicenca,
 } from "@/lib/licencas-calculo";
-import type { ConselhoCnae, LicencaEmpresa } from "@/lib/licencas";
+import type { ConselhoCnae, LicencaEmpresa, LinhaHistorico } from "@/lib/licencas";
+import PainelLicencasEditor from "./PainelLicencasEditor";
 import s from "./PainelPadrao.module.css";
 import l from "./PainelLicencas.module.css";
 
@@ -26,9 +28,14 @@ const TIPOS: { id: TipoLicenca; rotulo: string }[] = [
   { id: "visa", rotulo: "VISA" },
   { id: "cli", rotulo: "C.L.I." },
   { id: "municipal", rotulo: "Municipal" },
+  { id: "conselho", rotulo: "CREMESP" },
 ];
-const NOME_TIPO: Record<TipoLicenca, string> = { visa: "VISA", cli: "C.L.I.", municipal: "Municipal" };
+const NOME_TIPO: Record<TipoLicenca, string> = { visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho: "CREMESP" };
 
+const ROTULO_CAMPO: Record<string, string> = {
+  visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho_venc: "CREMESP (vencimento)", conselho: "Conselho",
+  inscricao: "Inscrição", observacoes: "Observações", municipio: "Município", uf: "UF", cnae: "CNAE", cadastro: "Cadastro",
+};
 const semAcento = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const hoje = () => new Date().toLocaleDateString("sv-SE");
 const dataBR = (iso: string | null) => {
@@ -106,7 +113,15 @@ export default function PainelLicencas() {
   const [tipoLic, setTipoLic] = useState<TipoLicenca>("visa");
   const [ordemLic, setOrdemLic] = useState<OrdemLic>("prox");
   const [faixaLic, setFaixaLic] = useState<"" | Faixa>("");
+<<<<<<< HEAD
   const [detalhe, setDetalhe] = useState<Linha | null>(null);
+=======
+  const [detalheId, setDetalheId] = useState<number | null>(null);
+  const [editando, setEditando] = useState(false);
+  const [historico, setHistorico] = useState<LinhaHistorico[] | null>(null);
+  const [soPreencher, setSoPreencher] = useState(false);
+  const [avisoSync, setAvisoSync] = useState<string | null>(null);
+>>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -124,18 +139,54 @@ export default function PainelLicencas() {
       setCarregando(false);
     }
   }, []);
-  useEffect(() => { carregar(); }, [carregar]);
+  // Traz do Questor as empresas que entraram (ou saíram) da carteira ativa e recarrega se mudou algo.
+  const sincronizar = useCallback(async (forcar: boolean) => {
+    try {
+      const r = await fetch(`/api/paralegal/licencas/sincronizar${forcar ? "?forcar=1" : ""}`, { method: "POST" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? "Falha ao sincronizar com o Questor.");
+      setAvisoSync(j.aviso ?? (j.criadas ? `${j.criadas} empresa(s) nova(s) entraram do Questor e estão “A preencher”.` : null));
+      if (j.criadas || j.inativadas || j.reativadas) await carregar();
+    } catch (e) {
+      setAvisoSync(e instanceof Error ? e.message : "Falha ao sincronizar com o Questor.");
+    }
+  }, [carregar]);
+  useEffect(() => { carregar().then(() => sincronizar(false)); }, [carregar, sincronizar]);
 
   const h = hoje();
 
   // Aba "Todas as Empresas": cada linha com a situação calculada.
-  const todas: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "todas")
-    .map((e) => ({ ...e, sit: situacaoEmpresa(e, h, diasAlerta) })), [empresas, h, diasAlerta]);
+  const todas: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "todas" && e.ativa_questor)
+    .map((e) => ({ ...e, sit: situacaoEmpresa(e, h, diasAlerta) }))
+    .filter((e) => e.sit.geral !== "pessoa_fisica"), [empresas, h, diasAlerta]);
 
   // Aba "Serviços médicos": só VISA e C.L.I. (não tem coluna Municipal).
   const medicos: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "medicos")
     .map((e) => ({ ...e, sit: situacaoEmpresa({ visa: e.visa, cli: e.cli, municipal: "Não se aplica" }, h, diasAlerta) })),
   [empresas, h, diasAlerta]);
+
+  const detalhe: Linha | null = useMemo(
+    () => (detalheId == null ? null : todas.find((e) => e.id === detalheId) ?? medicos.find((e) => e.id === detalheId) ?? null),
+    [detalheId, todas, medicos]);
+  const qtdPreencher = useMemo(() => todas.filter((e) => e.a_preencher).length, [todas]);
+  const conselhosConhecidos = useMemo(() => [...new Set(empresas.map((e) => (e.conselho ?? "").trim()).filter((c) => c && !semConselho(c)))].sort(), [empresas]);
+
+  // Ao abrir outra empresa: sai da edição e busca o histórico dela.
+  useEffect(() => {
+    setEditando(false);
+    setHistorico(null);
+    if (detalheId == null) return;
+    let vivo = true;
+    fetch(`/api/paralegal/licencas/${detalheId}`, { cache: "no-store" }).then((r) => r.json())
+      .then((j) => { if (vivo) setHistorico(j.historico ?? []); }).catch(() => { if (vivo) setHistorico([]); });
+    return () => { vivo = false; };
+  }, [detalheId]);
+
+  const aoSalvar = useCallback((nova: LicencaEmpresa) => {
+    setEmpresas((lista) => lista.map((e) => (e.id === nova.id ? nova : e)));
+    setEditando(false);
+    fetch(`/api/paralegal/licencas/${nova.id}`, { cache: "no-store" }).then((r) => r.json()).then((j) => setHistorico(j.historico ?? [])).catch(() => {});
+  }, []);
 
   const municipios = useMemo(() => [...new Set(todas.map((e) => e.municipio).filter((m): m is string => !!m))]
     .sort((a, b) => a.localeCompare(b, "pt-BR")), [todas]);
@@ -180,13 +231,18 @@ export default function PainelLicencas() {
   const totalPagLic = Math.max(1, Math.ceil(listaLic.length / POR_PAGINA));
   const visiveisLic = listaLic.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
 
+<<<<<<< HEAD
   const filtrar = useCallback((base: Linha[], opts: { geral?: "" | Geral; municipio?: string; soAcao?: boolean }) => {
+=======
+  const filtrar = useCallback((base: Linha[], opts: { geral?: "" | Geral; municipio?: string; soAcao?: boolean; soPreencher?: boolean }) => {
+>>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
     const q = semAcento(busca.trim());
     const qDig = busca.replace(/\D/g, "");
     return base.filter((e) => {
       if (opts.geral && e.sit.geral !== opts.geral) return false;
       if (opts.soAcao && !["vencida", "vencendo", "sem_licenca"].includes(e.sit.geral)) return false;
       if (opts.municipio && e.municipio !== opts.municipio) return false;
+      if (opts.soPreencher && !e.a_preencher) return false;
       if (!q) return true;
       return semAcento(e.empresa).includes(q)
         || (qDig.length >= 3 && (e.cnpj ?? "").replace(/\D/g, "").includes(qDig))
@@ -196,11 +252,15 @@ export default function PainelLicencas() {
       || a.empresa.localeCompare(b.empresa, "pt-BR"));
   }, [busca]);
 
-  const filtradas = useMemo(() => filtrar(todas, { geral: filtroGeral, municipio: filtroMunicipio, soAcao }),
-    [filtrar, todas, filtroGeral, filtroMunicipio, soAcao]);
+  const filtradas = useMemo(() => filtrar(todas, { geral: filtroGeral, municipio: filtroMunicipio, soAcao, soPreencher }),
+    [filtrar, todas, filtroGeral, filtroMunicipio, soAcao, soPreencher]);
   const medicosFiltrados = useMemo(() => filtrar(medicos, {}), [filtrar, medicos]);
 
+<<<<<<< HEAD
   useEffect(() => { setPagina(0); }, [busca, filtroGeral, filtroMunicipio, soAcao, aba, tipoLic, ordemLic, faixaLic]);
+=======
+  useEffect(() => { setPagina(0); }, [busca, filtroGeral, filtroMunicipio, soAcao, soPreencher, aba, tipoLic, ordemLic, faixaLic]);
+>>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
 
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
   const visiveis = filtradas.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
@@ -262,10 +322,25 @@ export default function PainelLicencas() {
     setAba("empresas");
   }
 
+  async function enviarTeste() {
+    try {
+      const r = await fetch("/api/paralegal/licencas/cron", { method: "POST" });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.error ?? "Não consegui enviar.");
+      setAvisoSync(j.enviados?.length ? `Relatório enviado para o seu e-mail (${j.itens} licença(s) vencendo em 30 dias).` : (j.aviso ?? "O e-mail não foi enviado."));
+    } catch (e) {
+      setAvisoSync(e instanceof Error ? e.message : "Não consegui enviar.");
+    }
+  }
+
   function baixarCsv() {
     if (aba === "licencas") {
       const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+<<<<<<< HEAD
       const cab = ["Código", "Filial", "Empresa", "CNPJ", "Município", "Licença", "Situação", "Vencimento", "Dias", "Texto da planilha"];
+=======
+      const cab = ["Código", "Filial", "Empresa", "CNPJ", "Município", "Licença", "Situação", "Vencimento", "Dias", "Texto gravado"];
+>>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
       const corpo = listaLic.map(({ e, sit }) => [
         e.cod_empresa, e.filial, e.empresa, cnpjTexto(e.cnpj), e.municipio, NOME_TIPO[tipoLic],
         ESTADO_ROTULO[sit.estado], sit.data ? dataBR(sit.data) : "", sit.dias ?? "", sit.raw,
@@ -321,7 +396,7 @@ export default function PainelLicencas() {
         <>
           <select className={s.select} value={filtroGeral} onChange={(e) => setFiltroGeral(e.target.value as "" | Geral)}>
             <option value="">Todas as situações</option>
-            {(["vencida", "vencendo", "sem_licenca", "pendente", "em_dia", "sem_exigencia", "pessoa_fisica"] as Geral[]).map((g) =>
+            {(["vencida", "vencendo", "sem_licenca", "pendente", "em_dia", "sem_exigencia"] as Geral[]).map((g) =>
               <option key={g} value={g}>{GERAL_ROTULO[g]}</option>)}
           </select>
           <select className={s.select} value={filtroMunicipio} onChange={(e) => setFiltroMunicipio(e.target.value)}>
@@ -330,6 +405,10 @@ export default function PainelLicencas() {
           </select>
           <button type="button" className={`${s.toggle} ${soAcao ? s.on : ""}`} onClick={() => setSoAcao((v) => !v)}>
             Só o que precisa de ação
+          </button>
+          <button type="button" className={`${s.toggle} ${soPreencher ? s.on : ""}`} onClick={() => setSoPreencher((v) => !v)}
+                  title="Empresas que entraram do Questor e ainda não tiveram as licenças preenchidas">
+            A preencher ({qtdPreencher})
           </button>
         </>
       )}
@@ -372,7 +451,7 @@ export default function PainelLicencas() {
                 <div className={s.empresa}>
                   <span className={s.avatar}>{iniciais(e.empresa)}</span>
                   <div>
-                    <div className={s.empresaNome}>{e.empresa}</div>
+                    <div className={s.empresaNome}>{e.empresa}{e.a_preencher && <span className={l.seloPreencher}>A preencher</span>}</div>
                     <div className={s.empresaSub}>
                       {cnpjTexto(e.cnpj)} · cód. {e.cod_empresa}{e.filial > 1 && <> · filial {e.filial}</>}
                       {e.cnpj && !cnpjValido(e.cnpj) && <span className={s.fora}>CNPJ fora do padrão</span>}
@@ -406,7 +485,7 @@ export default function PainelLicencas() {
                   : <span className={l.acaoNenhuma}>{e.sit.geral === "em_dia" ? "Nada a fazer" : "—"}</span>}
               </td>
               <td className={s.colAcoes}>
-                <button className={s.icone} title="Ver detalhes" onClick={() => setDetalhe(e)}>{Ico.olho}</button>
+                <button className={s.icone} title="Ver detalhes" onClick={() => setDetalheId(e.id)}>{Ico.olho}</button>
               </td>
             </tr>
           ))}
@@ -418,8 +497,9 @@ export default function PainelLicencas() {
   return (
     <div className={s.wrap}>
       {erro && <div className={`${s.aviso} ${s.erro}`}><strong>Erro:</strong> {erro}</div>}
+      {avisoSync && <div className={`${s.aviso} ${s.info}`}>{avisoSync}<button className={s.avisoFechar} onClick={() => setAvisoSync(null)} aria-label="Fechar aviso">×</button></div>}
       {!carregando && !erro && empresas.length === 0 && (
-        <div className={s.aviso}>Nenhuma licença cadastrada ainda. Falta carregar a planilha de controle na tabela <strong>licencas_empresas</strong> do Supabase.</div>
+        <div className={s.aviso}>Nenhuma licença cadastrada ainda. Elas entram sozinhas a partir da carteira ativa do Questor.</div>
       )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
@@ -429,13 +509,13 @@ export default function PainelLicencas() {
         {abaBotao("conselhos", "Conselhos por CNAE")}
         {abaBotao("licencas", "Licenças")}
         <span className={s.espaco} />
-        {atualizadoEm && <span className={s.custo}>Planilha carregada em {dataBR(atualizadoEm)}</span>}
-        <button className={s.botao} onClick={carregar} disabled={carregando}>{Ico.atualizar} Atualizar</button>
+        {atualizadoEm && <span className={s.custo}>Atualizado em {dataBR(atualizadoEm)}</span>}
+        <button className={s.botao} onClick={() => carregar().then(() => sincronizar(true))} disabled={carregando}>{Ico.atualizar} Atualizar</button>
       </div>
 
       {(aba === "painel" || aba === "empresas") && (
         <div className={s.kpis}>
-          {kpi("", "Empresas", total, `${contagem.pessoa_fisica} pessoas físicas · ${contagem.pendente} a conferir`, "#475569")}
+          {kpi("", "Empresas", total, `${qtdPreencher} a preencher · ${contagem.pendente} a conferir`, "#475569")}
           {kpi("em_dia", "Em dia", contagem.em_dia, `${pct(contagem.em_dia)}% das empresas`, GERAL_TOM.em_dia)}
           {kpi("vencendo", "Vencendo", contagem.vencendo, `em até ${diasAlerta} dias`, GERAL_TOM.vencendo)}
           {kpi("vencida", "Vencidas / cassadas", contagem.vencida, "precisam ser renovadas", GERAL_TOM.vencida)}
@@ -464,7 +544,7 @@ export default function PainelLicencas() {
             ) : (
               <ul className={l.lista}>
                 {listaAtencao.slice(0, 10).map(({ e, tipos, dias }) => (
-                  <li key={e.id} className={l.item} onClick={() => setDetalhe(e)}>
+                  <li key={e.id} className={l.item} onClick={() => setDetalheId(e.id)}>
                     <span className={s.avatar}>{iniciais(e.empresa)}</span>
                     <div className={l.itemTexto}>
                       <div className={l.itemNome}>{e.empresa}</div>
@@ -591,16 +671,30 @@ export default function PainelLicencas() {
               </select>
             </label>
             <button className={s.botao} onClick={baixarCsv} disabled={!listaLic.length}>{Ico.csv} Exportar CSV</button>
+<<<<<<< HEAD
+=======
+            <button className={s.botao} onClick={enviarTeste} title="Manda para o seu e-mail o relatório das licenças que vencem em 30 dias (o oficial sai todo dia 15 para Rafael e Flávia)">
+              Enviar relatório para mim
+            </button>
+>>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
           </div>
           <div className={l.nota} style={{ paddingTop: 12 }}>
             <strong>{NOME_TIPO[tipoLic]}</strong> – {qtdPorTipo[tipoLic].toLocaleString("pt-BR")} empresas com esta licença
             {listaLic.length !== qtdPorTipo[tipoLic] && ` · mostrando ${listaLic.length.toLocaleString("pt-BR")}`}.
+<<<<<<< HEAD
             {" "}Quem não precisa dela (“Não se aplica”) e as pessoas físicas ficam fora desta lista.
+=======
+            {" "}Quem não precisa dela (“Não se aplica”) fica fora desta lista.{tipoLic === "conselho" && " Aqui entram só as empresas com CREMESP (CRM-SP)."}
+>>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
           </div>
           <div className={s.tabelaWrap}>
             <table className={s.tabela}>
               <thead>
+<<<<<<< HEAD
                 <tr><th>Empresa</th><th>Município</th><th>Situação</th><th>Vencimento</th><th>Texto da planilha</th><th className={s.colAcoes}>Ver</th></tr>
+=======
+                <tr><th>Empresa</th><th>Município</th><th>Situação</th><th>Vencimento</th><th>Texto gravado</th><th className={s.colAcoes}>Ver</th></tr>
+>>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
               </thead>
               <tbody>
                 {carregando && <tr><td className={s.vazio} colSpan={6}>Carregando licenças…</td></tr>}
@@ -611,7 +705,11 @@ export default function PainelLicencas() {
                       <div className={s.empresa}>
                         <span className={s.avatar}>{iniciais(e.empresa)}</span>
                         <div>
+<<<<<<< HEAD
                           <div className={s.empresaNome}>{e.empresa}</div>
+=======
+                          <div className={s.empresaNome}>{e.empresa}{e.a_preencher && <span className={l.seloPreencher}>A preencher</span>}</div>
+>>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
                           <div className={s.empresaSub}>{cnpjTexto(e.cnpj)} · cód. {e.cod_empresa}{e.filial > 1 && <> · filial {e.filial}</>}</div>
                         </div>
                       </div>
@@ -625,7 +723,11 @@ export default function PainelLicencas() {
                     </td>
                     <td><span className={s.dataSub}>{sit.raw || "—"}{tipoLic === "municipal" && "viaCli" in sit && sit.viaCli ? " (vale a C.L.I.)" : ""}</span></td>
                     <td className={s.colAcoes}>
+<<<<<<< HEAD
                       <button className={s.icone} title="Ver detalhes" onClick={() => setDetalhe(e)}>{Ico.olho}</button>
+=======
+                      <button className={s.icone} title="Ver detalhes" onClick={() => setDetalheId(e.id)}>{Ico.olho}</button>
+>>>>>>> feat(paralegal): Painel de Licenças — aba Licenças, edição pelo Núcleo, CREMESP, entrada do Questor, trava e relatório mensal
                     </td>
                   </tr>
                 ))}
@@ -650,7 +752,7 @@ export default function PainelLicencas() {
         <div className={s.painel}>
           {filtros}
           <div className={l.nota} style={{ paddingTop: 12 }}>
-            Estabelecimentos de saúde (clínicas médicas e odontológicas). Nesta aba só há VISA e C.L.I.; “Sem data” e “Não possui” seguem como estão na planilha.
+            Estabelecimentos de saúde (clínicas médicas e odontológicas). Nesta aba só há VISA e C.L.I.; “Sem data” e “Não possui” seguem como foram gravados.
           </div>
           {tabelaEmpresas(medicosFiltrados, true)}
           <div className={s.rodape}><span>{medicosFiltrados.length} estabelecimento(s)</span></div>
@@ -675,13 +777,13 @@ export default function PainelLicencas() {
               </tbody>
             </table>
           </div>
-          <div className={s.rodape}><span>{conselhosLinhas.length} CNAE(s) · referência da aba “Planilha2”</span></div>
+          <div className={s.rodape}><span>{conselhosLinhas.length} CNAE(s) · referência CNAE × conselho</span></div>
         </div>
       )}
 
       {detalhe && (
         <>
-          <div className={s.fundo} onClick={() => setDetalhe(null)} />
+          <div className={s.fundo} onClick={() => setDetalheId(null)} />
           <aside className={s.lateral} role="dialog" aria-label="Detalhes da empresa">
             <div className={s.lateralTopo}>
               <span className={s.avatar}>{iniciais(detalhe.empresa)}</span>
@@ -689,9 +791,16 @@ export default function PainelLicencas() {
                 <h3>{detalhe.empresa}</h3>
                 <div className={s.empresaSub}>{cnpjTexto(detalhe.cnpj)} · cód. {detalhe.cod_empresa}{detalhe.filial > 1 && ` · filial ${detalhe.filial}`}</div>
               </div>
-              <button className={s.avisoFechar} onClick={() => setDetalhe(null)} aria-label="Fechar">×</button>
+              {!editando && <button className={s.botao} onClick={() => setEditando(true)}>Editar</button>}
+              <button className={s.avisoFechar} onClick={() => setDetalheId(null)} aria-label="Fechar">×</button>
             </div>
             <div className={s.lateralCorpo}>
+              {editando ? (
+                <PainelLicencasEditor empresa={detalhe} sit={detalhe.sit} conselhosConhecidos={conselhosConhecidos} onSalvo={aoSalvar} onCancelar={() => setEditando(false)} />
+              ) : (<>
+              {detalhe.a_preencher && (
+                <div className={`${s.aviso} ${s.info}`}>Esta empresa entrou do Questor e ainda não foi preenchida. Clique em <strong>Editar</strong> para informar as licenças.</div>
+              )}
               <div className={s.campo}>
                 <span className={s.campoRotulo}>Situação geral</span>
                 <span><span className={s.pill} style={tom(GERAL_TOM[detalhe.sit.geral])}><i />{GERAL_ROTULO[detalhe.sit.geral]}</span></span>
@@ -701,11 +810,12 @@ export default function PainelLicencas() {
                 ["VISA", detalhe.sit.visa, detalhe.visa, false],
                 ["C.L.I.", detalhe.sit.cli, detalhe.cli, false],
                 ...(detalhe.aba === "todas" ? [["Licença Municipal", detalhe.sit.municipal, detalhe.municipal, detalhe.sit.municipal.viaCli] as const] : []),
+                ...(temCremesp(detalhe.conselho) ? [["CREMESP (registro)", detalhe.sit.conselho, detalhe.conselho_venc, false] as const] : []),
               ] as const).map(([nome, sit, raw, via]) => (
                 <div className={s.campo} key={nome}>
                   <span className={s.campoRotulo}>{nome}</span>
                   <CelulaLicenca sit={sit} via={via} />
-                  <span className={s.dataSub}>Na planilha: “{raw?.trim() || "(vazio)"}”</span>
+                  <span className={s.dataSub}>Gravado: “{raw?.trim() || "(vazio)"}”</span>
                 </div>
               ))}
               <div className={s.grade2}>
@@ -723,6 +833,22 @@ export default function PainelLicencas() {
               {detalhe.observacoes?.trim() && (
                 <div className={s.campo}><span className={s.campoRotulo}>Observações</span><span className={s.campoValor}>{detalhe.observacoes}</span></div>
               )}
+              <div className={s.campo}>
+                <span className={s.campoRotulo}>Histórico de alterações</span>
+                {historico === null && <span className={s.dataSub}>Carregando…</span>}
+                {historico !== null && historico.length === 0 && <span className={s.dataSub}>Nenhuma alteração feita pelo Núcleo ainda.</span>}
+                {historico !== null && historico.length > 0 && (
+                  <ul className={l.historico}>
+                    {historico.map((h) => (
+                      <li key={h.id}>
+                        <b>{ROTULO_CAMPO[h.campo] ?? h.campo}</b>: {h.campo === "cadastro" ? h.valor_depois : <>“{h.valor_antes || "(vazio)"}” → “{h.valor_depois || "(vazio)"}”</>}
+                        <br />{(h.usuario ?? "—").split("@")[0]} · {new Date(h.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              </>)}
             </div>
           </aside>
         </>
