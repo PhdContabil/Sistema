@@ -16,15 +16,15 @@ export async function GET() {
   const set = new Set((lidas ?? []).map((l) => l.novidade_id));
   return NextResponse.json({
     novidades: (data ?? []).map((n) => ({ ...n, setor_nome: SETORES_NOVIDADE[n.setor] ?? n.setor, lida: set.has(n.id) })),
-    podePublicar: q.veTudo,
+    podePublicar: q.publica,
   });
 }
 
-/** POST { setor, titulo, resumo, link? } — publica um aviso (só T.I./Diretoria). */
+/** POST { setor, titulo, resumo, link? } — publica um aviso (só a T.I.). */
 export async function POST(req: Request) {
   const q = await quemSou();
   if (!q) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
-  if (!q.veTudo) return NextResponse.json({ error: "Só a T.I. publica novidades." }, { status: 403 });
+  if (!q.publica) return NextResponse.json({ error: "Só a T.I. publica novidades." }, { status: 403 });
   const b = (await req.json().catch(() => ({}))) as { setor?: string; titulo?: string; resumo?: string; link?: string };
   const setor = b.setor && SETORES_NOVIDADE[b.setor] ? b.setor : "todos";
   const titulo = String(b.titulo ?? "").trim(), resumo = String(b.resumo ?? "").trim();

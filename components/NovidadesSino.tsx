@@ -136,7 +136,7 @@ function Publicar({ fechar, feito }: { fechar: () => void; feito: () => void }) 
           </select>
         </label>
         <label style={rot}>Título (curto)<input className="search" maxLength={150} value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></label>
-        <label style={rot}>Resumo (linguagem simples)<textarea className="search" style={{ minHeight: 120 }} value={f.resumo} onChange={(e) => setF({ ...f, resumo: e.target.value })} /></label>
+        <label style={rot}>Resumo<textarea className="search" style={{ minHeight: 120 }} value={f.resumo} onChange={(e) => setF({ ...f, resumo: e.target.value })} /></label>
         <label style={rot}>Endereço da tela (opcional, ex.: /m/financeiro/solicitacoes)<input className="search" value={f.link} onChange={(e) => setF({ ...f, link: e.target.value })} /></label>
         <p style={{ fontSize: 12, color: "var(--muted)", margin: 0 }}>A T.I. e a Diretoria recebem todas as novidades.</p>
         {erro && <div className="banner error">{erro}</div>}
