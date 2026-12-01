@@ -15,7 +15,7 @@ async function carregarLogoComoJpegDataUrl(): Promise<string | null> {
       img.onload = () => resolve();
       img.onerror = () => reject(new Error("Falha ao carregar a logo da PhD."));
     });
-    img.src = "/phd-logo.png";
+    img.src = "/phd-logo-os.png"; // logo azul (a nova, prateada, some no fundo branco do PDF)
     await carregada;
     const canvas = document.createElement("canvas");
     canvas.width = img.naturalWidth;
