@@ -250,16 +250,29 @@ function nomePdf(numeroNota: string, razao: string) {
   return `NFSe_${numeroNota}_${s}.pdf`;
 }
 
+type LinhaZen = LinhaNfse & { pdf_origem?: string | null; zen_xml_documento_id?: string | null; zen_lock_em?: string | null; pdf_tentativas?: number | null };
+
+/** Trava curta por nota (tela + agendador ao mesmo tempo não duplicam no Zen). */
+async function travarZen(id: number): Promise<boolean> {
+  const limite = new Date(Date.now() - 5 * 60_000).toISOString();
+  const { data } = await db().from("nfse_notas").update({ zen_lock_em: new Date().toISOString() })
+    .eq("id", id).or(`zen_lock_em.is.null,zen_lock_em.lt.${limite}`).select("id");
+  return !!data?.length;
+}
+const soltarZen = (id: number) => db().from("nfse_notas").update({ zen_lock_em: null }).eq("id", id);
+
 /**
- * Gera o DANFSe a partir do XML da NFS-e, publica no Zen e grava o número no
- * Questor. Pode rodar de novo: o que já foi feito não se repete.
+ * Publica a NFS-e no Zen: o DANFSe (oficial do ADN; se não vier, a réplica no
+ * leiaute da NT 008/2026 gerada do XML oficial) + o XML oficial da nota, como
+ * dois documentos do cliente na mesma categoria/competência. Grava o número no
+ * Questor. Pode rodar de novo: o que já foi feito não se repete (nada duplica
+ * no Zen; PDF já enviado não é substituído — só sobe o XML que faltar).
  */
 export async function baixarEPublicar(id: number, opts: { aceitarProvisorio?: boolean } = {}): Promise<{ status: "ok" | "pendente" | "erro"; mensagem: string }> {
-  const sb = db();
-  const l = await obter(id);
-  await sb.from("nfse_notas").update({ pdf_tentativas: ((l as LinhaNfse & { pdf_tentativas?: number }).pdf_tentativas ?? 0) + 1, pdf_ultima_tentativa: new Date().toISOString() }).eq("id", id);
-  // Regra: para o Zen (cliente) só vai o PDF OFICIAL do Portal Nacional. Sem exceção.
   void opts;
+  const sb = db();
+  const l = (await obter(id)) as LinhaZen;
+  await sb.from("nfse_notas").update({ pdf_tentativas: (l.pdf_tentativas ?? 0) + 1, pdf_ultima_tentativa: new Date().toISOString() }).eq("id", id);
   if (l.status !== "emitida") return { status: "erro", mensagem: "Só há PDF para notas emitidas pelo Núcleo (as manuais ficam no Portal Nacional)." };
   if (!l.chave_acesso) return { status: "erro", mensagem: "A nota não tem chave de acesso." };
 
@@ -270,11 +283,6 @@ export async function baixarEPublicar(id: number, opts: { aceitarProvisorio?: bo
     if (!xml) return { status: "pendente", mensagem: "A Sefin ainda não devolveu o XML da NFS-e. Tente de novo em alguns minutos." };
     await sb.from("nfse_notas").update({ nfse_xml: xml }).eq("id", id);
   }
-  // Já está no Zen e o PDF existe: não pede de novo ao Portal (só falta o Questor, se faltar).
-  const { bytes, origem } = l.zen_documento_id && l.pdf_ok
-    ? { bytes: Buffer.alloc(0), origem: ((l as LinhaNfse & { pdf_origem?: string }).pdf_origem === "oficial" ? "oficial" : "local") as "oficial" | "local" }
-    : await pdfOficialOuLocal(l, xml);
-  await sb.from("nfse_notas").update({ pdf_ok: true, atualizado_em: new Date().toISOString() }).eq("id", id);
   const numero = l.numero_nota ?? String(l.rps_numero);
 
   // Número da NFS-e de volta no RPS do Questor (só em produção; não trava o resto).
@@ -293,95 +301,140 @@ export async function baixarEPublicar(id: number, opts: { aceitarProvisorio?: bo
     }
   }
 
-  // Para o Zen só vai a nota oficial do Portal; se ela não veio, fica pendente para tentar de novo.
-  if (origem !== "oficial" && !l.zen_documento_id && l.ambiente === 1) {
-    return { status: "pendente", mensagem: `NFS-e ${l.numero_nota ?? l.rps_numero}: emitida; o Portal ainda não devolveu o PDF oficial. O sistema tenta de novo sozinho a cada hora.` };
+  const completo = !!l.zen_documento_id && !!l.zen_xml_documento_id;
+  if (completo) return { status: "ok", mensagem: `NFS-e ${numero}: PDF e XML já estavam no Zen.` };
+
+  // Fora do Zen (teste, sem token, consumidor final): só garante o PDF.
+  const semZen = l.ambiente !== 1 ? "teste — não vai para o Zen" : !hasQuestorZenToken() ? "Zen não configurado" : !l.tomador.cpf_cnpj ? "consumidor final, sem cliente no Zen" : "";
+  if (semZen) {
+    if (!l.pdf_ok) { await pdfOficialOuReplica(l, xml); await sb.from("nfse_notas").update({ pdf_ok: true, atualizado_em: new Date().toISOString() }).eq("id", id); }
+    return { status: "ok", mensagem: `NFS-e ${numero}: PDF ok (${semZen}).` };
   }
-  if (l.zen_documento_id) return { status: "ok", mensagem: `NFS-e ${numero}: PDF ok, já estava no Zen.` };
-  if (l.ambiente !== 1) return { status: "ok", mensagem: `NFS-e ${numero}: PDF ok (teste — não vai para o Zen).` };
-  if (!hasQuestorZenToken()) return { status: "ok", mensagem: `NFS-e ${numero}: PDF ok. Zen não configurado.` };
-  if (!l.tomador.cpf_cnpj) return { status: "ok", mensagem: `NFS-e ${numero}: PDF ok (consumidor final, sem cliente no Zen).` };
+
+  if (!(await travarZen(id))) return { status: "pendente", mensagem: `NFS-e ${numero}: já está sendo enviada ao Zen.` };
   try {
-    const cliente = await consultarCliente(l.tomador.cpf_cnpj);
-    const arquivo = await uploadArquivo(nomePdf(numero, l.tomador.razao_social), bytes);
+    // Relê depois da trava: outra chamada pode ter acabado de publicar.
+    const atual = (await obter(id)) as LinhaZen;
+    let cliente: Awaited<ReturnType<typeof consultarCliente>>;
+    try { cliente = await consultarCliente(l.tomador.cpf_cnpj); }
+    catch (e) {
+      const msg = e instanceof ClienteNaoEncontradoError ? "Cliente não cadastrado no Zen (CRM > Clientes)." : e instanceof Error ? e.message : "Falha no Zen.";
+      await sb.from("nfse_notas").update({ zen_erro: msg }).eq("id", id);
+      return { status: "ok", mensagem: `NFS-e ${numero}: não subiu para o Zen: ${msg}` };
+    }
     const [a, m, d] = l.data_prestacao.split("-");
-    const doc = await importarDocumento({
-      codigoCategoria: CATEGORIA_ZEN_NFSE, codigoCliente: cliente.CodigoCliente, codigoArquivo: arquivo,
-      titulo: `NFS-e ${numero} - ${l.tomador.razao_social.slice(0, 50)}`,
-      observacao: `NFS-e (Padrão Nacional) emitida pelo Núcleo Contábil. RPS ${l.rps_serie}-${l.rps_numero}`,
-      dataCompetencia: `${d}/${m}/${a}`, valor: Number(l.valor).toFixed(2),
-    });
-    await sb.from("nfse_notas").update({ zen_documento_id: doc, zen_erro: null }).eq("id", id);
-    return { status: "ok", mensagem: `NFS-e ${numero} publicada no Zen.` };
-  } catch (e) {
-    const msg = e instanceof ClienteNaoEncontradoError ? "Cliente não cadastrado no Zen (CRM > Clientes)." : e instanceof Error ? e.message : "Falha no Zen.";
-    await sb.from("nfse_notas").update({ zen_erro: msg }).eq("id", id);
-    return { status: "ok", mensagem: `NFS-e ${numero}: PDF ok, mas não subiu para o Zen: ${msg}` };
+    const base = { codigoCategoria: CATEGORIA_ZEN_NFSE, codigoCliente: cliente.CodigoCliente, dataCompetencia: `${d}/${m}/${a}`, valor: Number(l.valor).toFixed(2) };
+    const razao = l.tomador.razao_social.slice(0, 50);
+    let origem = atual.pdf_origem ?? null;
+
+    // 1) PDF (só se ainda não foi; nunca substitui o que já está no Zen).
+    if (!atual.zen_documento_id) {
+      try {
+        const pdf = await pdfOficialOuReplica(l, xml);
+        origem = pdf.origem;
+        const arquivo = await uploadArquivo(nomePdf(numero, l.tomador.razao_social), pdf.bytes);
+        const doc = await importarDocumento({
+          ...base, codigoArquivo: arquivo, titulo: `NFS-e ${numero} - ${razao}`,
+          observacao: `NFS-e (Padrão Nacional) emitida pelo Núcleo Contábil. RPS ${l.rps_serie}-${l.rps_numero}. DANFSe ${pdf.origem === "oficial" ? "oficial do Portal Nacional" : "gerado do XML oficial (leiaute NT 008/2026)"}.`,
+        });
+        await sb.from("nfse_notas").update({ zen_documento_id: doc, zen_erro: null, pdf_ok: true, pdf_origem: pdf.origem, atualizado_em: new Date().toISOString() }).eq("id", id);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "Falha no Zen.";
+        await sb.from("nfse_notas").update({ zen_erro: msg.slice(0, 400) }).eq("id", id);
+        return { status: "erro", mensagem: `NFS-e ${numero}: PDF não subiu para o Zen: ${msg}` };
+      }
+    }
+
+    // 2) XML oficial da nota (segundo documento).
+    if (!atual.zen_xml_documento_id) {
+      try {
+        const arquivo = await uploadArquivo(`NFSe_${numero}.xml`, Buffer.from(xml, "utf8"), "application/xml");
+        const doc = await importarDocumento({
+          ...base, codigoArquivo: arquivo, titulo: `NFS-e ${numero} - XML - ${razao}`,
+          observacao: `XML oficial da NFS-e (Padrão Nacional), chave ${l.chave_acesso}. RPS ${l.rps_serie}-${l.rps_numero}.`,
+        });
+        await sb.from("nfse_notas").update({ zen_xml_documento_id: doc, zen_xml_erro: null }).eq("id", id);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "Falha no Zen.";
+        await sb.from("nfse_notas").update({ zen_xml_erro: msg.slice(0, 400) }).eq("id", id);
+        return { status: "erro", mensagem: `NFS-e ${numero}: PDF no Zen, mas o XML não subiu: ${msg}` };
+      }
+    }
+    const qual = origem === "oficial" ? "DANFSe oficial" : "réplica do DANFSe";
+    return { status: "ok", mensagem: `NFS-e ${numero} no Zen (${atual.zen_documento_id ? "XML enviado; PDF já estava" : qual + " + XML"}).` };
+  } finally {
+    await soltarZen(id);
   }
 }
 
 /**
- * PDF da nota: primeiro o DANFSe OFICIAL do Portal Nacional; se o serviço não
- * responder, um espelho gerado do XML (marcado como não oficial no histórico).
+ * PDF da nota: primeiro o DANFSe OFICIAL do Portal Nacional (ADN); se não vier
+ * (qualquer falha), a réplica gerada do XML oficial no leiaute da NT 008/2026.
+ * `gravar` = registra o motivo da falha do oficial na nota.
  */
-async function pdfOficialOuLocal(l: LinhaNfse, xml: string): Promise<{ bytes: Buffer; origem: "oficial" | "local" }> {
-  const sb = db();
+async function pdfOficialOuReplica(l: LinhaNfse, xml: string, gravar = true): Promise<{ bytes: Buffer; origem: "oficial" | "replica" }> {
   try {
     const emp = await carregarEmpresa(l.codigoempresa);
     const r = await baixarDanfseOficial(l.chave_acesso!, l.ambiente === 1 ? 1 : 2, emp.cert);
     if (r.pdf) {
-      await sb.from("nfse_notas").update({ pdf_origem: "oficial", pdf_oficial_erro: null }).eq("id", l.id);
+      if (gravar) await db().from("nfse_notas").update({ pdf_oficial_erro: null }).eq("id", l.id);
       return { bytes: r.pdf, origem: "oficial" };
     }
-    await registrarFalhaOficial(l, r.motivo);
+    if (gravar) await registrarFalhaOficial(l, r.motivo);
   } catch (e) {
-    await registrarFalhaOficial(l, e instanceof Error ? e.message : "falha");
+    if (gravar) await registrarFalhaOficial(l, e instanceof Error ? e.message : "falha");
   }
-  return { bytes: await gerarDanfse(xml, l.chave_acesso!, l.ambiente ?? 2), origem: "local" };
+  return { bytes: await gerarDanfse(xml, l.chave_acesso!, l.ambiente ?? 2), origem: "replica" };
 }
 
-/** Guarda o motivo; não rebaixa para "local" uma nota que já teve o oficial (ex.: já publicada no Zen). */
 async function registrarFalhaOficial(l: LinhaNfse, motivo: string) {
-  const jaOficial = (l as LinhaNfse & { pdf_origem?: string }).pdf_origem === "oficial";
-  await db().from("nfse_notas").update(jaOficial ? { pdf_oficial_erro: motivo.slice(0, 400) } : { pdf_origem: "local", pdf_oficial_erro: motivo.slice(0, 400) }).eq("id", l.id);
+  await db().from("nfse_notas").update({ pdf_oficial_erro: motivo.slice(0, 400) }).eq("id", l.id);
 }
 
-/** PDF da nota para abrir/baixar na tela. */
+/** PDF da nota para abrir/baixar na tela: o oficial do Portal se vier; senão a réplica. */
 export async function pdfDaNota(id: number): Promise<{ nome: string; bytes: Buffer }> {
   const l = await obter(id);
   if (!l.chave_acesso) throw new Error("Nota sem chave de acesso.");
   const xml = l.nfse_xml ?? (await consultarNfse(l.chave_acesso, (l.ambiente === 1 ? 1 : 2), (await carregarEmpresa(l.codigoempresa)).cert));
   if (!xml) throw new Error("XML da NFS-e ainda indisponível.");
-  return { nome: nomePdf(l.numero_nota ?? String(l.rps_numero), l.tomador.razao_social), bytes: (await pdfOficialOuLocal(l, xml)).bytes };
+  return { nome: nomePdf(l.numero_nota ?? String(l.rps_numero), l.tomador.razao_social), bytes: (await pdfOficialOuReplica(l, xml, false)).bytes };
 }
 
 /**
- * Agendador (pg_cron a cada 10 min): tenta de novo PDF oficial, Zen e Questor
- * das notas emitidas que ainda não fecharam. Para antes do tempo da função.
+ * Agendador (pg_cron de hora em hora, encadeado): PDF + XML no Zen e Questor
+ * das notas emitidas que ainda não fecharam.
  */
-type LinhaPend = { id: number; zen_documento_id: string | null; pdf_ok: boolean; pdf_origem: string | null; questor_ok: boolean | null; rps_serie: string;
+type LinhaPend = { id: number; zen_documento_id: string | null; zen_xml_documento_id: string | null; pdf_ok: boolean; pdf_origem: string | null; questor_ok: boolean | null; rps_serie: string;
   codigoempresa: number; tomador: { cpf_cnpj?: string } | null; pdf_tentativas: number | null; pdf_ultima_tentativa: string | null; emitido_em: string | null;
-  pdf_oficial_erro: string | null; zen_erro: string | null };
+  pdf_oficial_erro: string | null; zen_erro: string | null; zen_xml_erro: string | null };
 
-/** Todas as emitidas em produção que ainda não fecharam (PDF, Zen ou Questor), mais antigas primeiro. */
-async function pendentesPdf(): Promise<LinhaPend[]> {
+const vaiAoZen = (n: LinhaPend) => !!n.tomador?.cpf_cnpj;
+const faltaZen = (n: LinhaPend) => vaiAoZen(n) && (!n.zen_documento_id || !n.zen_xml_documento_id);
+
+/** Todas as emitidas em produção, mais antigas primeiro. */
+async function emitidasProducao(): Promise<LinhaPend[]> {
   const todas: LinhaPend[] = [];
   for (let de = 0; ; de += 1000) {
     const { data, error } = await db().from("nfse_notas")
-      .select("id,zen_documento_id,pdf_ok,pdf_origem,questor_ok,rps_serie,codigoempresa,tomador,pdf_tentativas,pdf_ultima_tentativa,emitido_em,pdf_oficial_erro,zen_erro")
+      .select("id,zen_documento_id,zen_xml_documento_id,pdf_ok,pdf_origem,questor_ok,rps_serie,codigoempresa,tomador,pdf_tentativas,pdf_ultima_tentativa,emitido_em,pdf_oficial_erro,zen_erro,zen_xml_erro")
       .eq("status", "emitida").eq("ambiente", 1)
       .order("emitido_em", { ascending: true, nullsFirst: true }).order("id").range(de, de + 999);
     if (error) throw new Error(error.message);
     todas.push(...((data ?? []) as LinhaPend[]));
     if ((data ?? []).length < 1000) break;
   }
-  return todas.filter((n) => !n.pdf_ok || (!n.zen_documento_id && n.tomador?.cpf_cnpj)
+  return todas;
+}
+
+/** As que ainda não fecharam (PDF, Zen — PDF e XML — ou Questor). */
+async function pendentesPdf(): Promise<LinhaPend[]> {
+  return (await emitidasProducao()).filter((n) => !n.pdf_ok || faltaZen(n)
     || (!n.questor_ok && n.codigoempresa === 725 && n.rps_serie !== SERIE_AVULSA));
 }
 
 /**
- * Agendador (pg_cron de hora em hora, encadeado): tenta de novo PDF oficial,
- * Zen e Questor das notas que não fecharam — mais antigas primeiro, várias ao
+ * Agendador (pg_cron de hora em hora, encadeado): publica no Zen (DANFSe
+ * oficial ou réplica + XML) e grava no Questor as notas que não fecharam — mais antigas primeiro, várias ao
  * mesmo tempo, com espera crescente por nota (nunca desiste). Para antes do
  * limite da função e devolve quantas ainda estão na vez ("restantes"); o
  * pg_cron chama de novo até zerar.
@@ -404,21 +457,27 @@ export async function processarPendentesPdf(orcamentoMs = 40_000, concorrencia =
   return res;
 }
 
-/** Resumo para a tela: aguardando DANFSe oficial, aguardando Zen, última rodada, próxima e motivos agrupados. */
+/** Resumo para a tela: no Zen com DANFSe oficial / com réplica, XML enviado, pendentes e motivos. */
 export async function resumoPendentesPdf(codigoempresa?: number) {
-  const pend = (await pendentesPdf()).filter((n) => codigoempresa == null || n.codigoempresa === codigoempresa);
-  const semOficial = pend.filter((n) => !n.zen_documento_id && n.pdf_origem !== "oficial");
-  const aguardaZen = pend.filter((n) => !n.zen_documento_id && n.pdf_origem === "oficial" && n.tomador?.cpf_cnpj);
+  const todas = (await emitidasProducao()).filter((n) => codigoempresa == null || n.codigoempresa === codigoempresa);
+  const noZen = todas.filter((n) => n.zen_documento_id);
+  const pend = todas.filter((n) => faltaZen(n));
   const motivos: Record<string, number> = {};
-  for (const n of [...semOficial, ...aguardaZen]) {
-    const m = motivoAgrupado(n.pdf_origem === "oficial" ? null : n.pdf_oficial_erro, n.zen_erro);
+  for (const n of pend) {
+    const m = motivoAgrupado(null, n.zen_erro ?? n.zen_xml_erro, !n.zen_documento_id ? "PDF" : "XML");
     motivos[m] = (motivos[m] ?? 0) + 1;
   }
-  const ultima = pend.map((n) => n.pdf_ultima_tentativa).filter(Boolean).sort().pop() ?? null;
-  const maisAntiga = semOficial.map((n) => n.emitido_em).filter(Boolean).sort()[0] ?? null;
+  const ultima = todas.map((n) => n.pdf_ultima_tentativa).filter(Boolean).sort().pop() ?? null;
   return {
-    aguardandoOficial: semOficial.length, aguardandoZen: aguardaZen.length, emEspera: pend.filter((n) => !elegivel(n)).length,
-    ultimaTentativa: ultima, proximaRodada: proximaRodada().toISOString(), maisAntiga,
+    zenOficial: noZen.filter((n) => n.pdf_origem === "oficial").length,
+    zenReplica: noZen.filter((n) => n.pdf_origem !== "oficial").length,
+    xmlEnviado: todas.filter((n) => n.zen_xml_documento_id).length,
+    pendentes: pend.length,
+    semPdfNoZen: pend.filter((n) => !n.zen_documento_id).length,
+    soFaltaXml: pend.filter((n) => n.zen_documento_id && !n.zen_xml_documento_id).length,
+    consumidorFinal: todas.filter((n) => !vaiAoZen(n)).length,
+    emEspera: pend.filter((n) => !elegivel(n)).length,
+    ultimaTentativa: ultima, proximaRodada: proximaRodada().toISOString(),
     motivos: Object.entries(motivos).sort((a, b) => b[1] - a[1]).map(([motivo, qtd]) => ({ motivo, qtd })),
   };
 }

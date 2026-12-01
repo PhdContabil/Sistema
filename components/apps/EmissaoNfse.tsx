@@ -14,10 +14,14 @@ interface Nota {
   problemas: string[]; status: string; erro: string | null; protocolo: string | null;
   numero_nota: string | null; link_pdf: string | null; pdf_ok: boolean;
   zen_documento_id: string | null; zen_erro: string | null; arquivo: string | null;
+  zen_xml_documento_id?: string | null; zen_xml_erro?: string | null;
   origem: string; pdf_origem?: string | null; criado_em: string; emitido_em: string | null; emitido_por: string | null; questor_ok?: boolean;
 }
 
 /** Andamento ao vivo de cada nota durante o envio (uma por vez). */
+/** Emitida que ainda falta PDF, ou PDF/XML no Zen (consumidor final não vai ao Zen). */
+const semZen = (n: Nota, zen: boolean) => n.status === "emitida" && (!n.pdf_ok || (zen && !!n.tomador.cpf_cnpj && (!n.zen_documento_id || !n.zen_xml_documento_id)));
+
 type Andamento = { estado: "fila" | "enviando" | "aguardando" | "ok" | "erro" | "pulada"; texto?: string };
 const ANDAMENTO: Record<Andamento["estado"], [string, string]> = {
   fila: ["Na fila", "badge-soft"], enviando: ["Enviando…", "sit-observar"], aguardando: ["Aguardando Sefin", "sit-observar"],
@@ -230,8 +234,8 @@ export default function EmissaoNfse() {
     try { return Number(window.localStorage.getItem("nfse-empresa")) || 0; } catch { return 0; }
   });
   const [zen, setZen] = useState(true);
-  const [pdfZen, setPdfZen] = useState<{ aguardandoOficial: number; aguardandoZen: number; emEspera: number; ultimaTentativa: string | null;
-    proximaRodada: string; maisAntiga: string | null; motivos: { motivo: string; qtd: number }[] } | null>(null);
+  const [pdfZen, setPdfZen] = useState<{ zenOficial: number; zenReplica: number; xmlEnviado: number; pendentes: number; semPdfNoZen: number; soFaltaXml: number;
+    consumidorFinal: number; emEspera: number; ultimaTentativa: string | null; proximaRodada: string; motivos: { motivo: string; qtd: number }[] } | null>(null);
   const [abrirCfg, setAbrirCfg] = useState(false);
   const [abrirAvulsa, setAbrirAvulsa] = useState(false);
   const emp = empresas.find((e) => e.codigoempresa === empresa) ?? null;
@@ -270,7 +274,7 @@ export default function EmissaoNfse() {
     filtro === "todas" ? true
       : filtro === "abertas" ? ["pendente", "erro", "emitindo"].includes(n.status)
       : filtro === "emitidas" ? ["emitida", "manual"].includes(n.status)
-      : filtro === "sem-pdf" ? n.status === "emitida" && (!n.pdf_ok || n.pdf_origem === "local" || (!n.zen_documento_id && cfg.zen))
+      : filtro === "sem-pdf" ? semZen(n, cfg.zen)
       : n.status === filtro), [notas, filtro, cfg.zen, faixaLista]);
 
   const emitiveis = visiveis.filter((n) => ["pendente", "erro"].includes(n.status) && n.problemas.length === 0);
@@ -377,7 +381,7 @@ export default function EmissaoNfse() {
         const n = emitidas[k++];
         const r = await acao(n.id, "pdf");
         if (r.status === "ok") pdfOk++; else pdfPend++;
-        setBarra({ feitas: pdfOk + pdfPend, total: emitidas.length, ok: pdfOk, erro: 0, puladas: pdfPend, manual: 0, etapa: "PDF oficial e Zen" });
+        setBarra({ feitas: pdfOk + pdfPend, total: emitidas.length, ok: pdfOk, erro: 0, puladas: pdfPend, manual: 0, etapa: "PDF + XML no Zen" });
       }
     };
     if (emitidas.length) await Promise.all(Array.from({ length: Math.min(3, emitidas.length) }, tPdf));
@@ -387,13 +391,13 @@ export default function EmissaoNfse() {
     setMsg({
       ok: cont.erro === 0 && cont.puladas === 0,
       texto: `${cont.ok} nota(s) emitida(s)${cont.puladas ? `, ${cont.puladas} com erro (ficaram na lista para arrumar)` : ""}${cont.manual ? `, ${cont.manual} marcada(s) manual` : ""}${parar.current ? " — lote interrompido" : ""}. `
-        + (emitidas.length ? `PDF/Zen: ${pdfOk} ok${pdfPend ? `, ${pdfPend} aguardando o PDF oficial do Portal (o sistema tenta sozinho a cada hora)` : ""}.` : ""),
+        + (emitidas.length ? `PDF/Zen: ${pdfOk} ok${pdfPend ? `, ${pdfPend} pendente(s) (o sistema tenta sozinho a cada hora)` : ""}.` : ""),
     });
     carregar();
   }
 
   async function baixarPdfs() {
-    const fila = notas.filter((n) => n.status === "emitida" && (!n.pdf_ok || n.pdf_origem === "local" || (!n.zen_documento_id && cfg.zen)))
+    const fila = notas.filter((n) => semZen(n, cfg.zen))
       .sort((a, b) => a.rps_numero - b.rps_numero);
     if (fila.length === 0) { setMsg({ ok: true, texto: "Nenhuma nota esperando PDF ou Zen." }); return; }
     setOcupado(true); setMsg(null);
@@ -508,21 +512,28 @@ export default function EmissaoNfse() {
         {abrirAvulsa && <FormAvulsa empresa={empresa} onCriada={(t) => { setMsg({ ok: true, texto: t }); setAbrirAvulsa(false); setFaixaLista(null); setFiltro("abertas"); carregar(); }} onErro={(t) => setMsg({ ok: false, texto: t })} />}
       </section>
 
-      {pdfZen && (pdfZen.aguardandoOficial > 0 || pdfZen.aguardandoZen > 0) && (
+      {pdfZen && (
         <section className="bloco-edit" style={{ marginTop: 16 }}>
-          <h3 style={{ margin: "0 0 6px" }}>DANFSe oficial e Zen — rotina automática (de hora em hora)</h3>
+          <h3 style={{ margin: "0 0 6px" }}>NFS-e no Zen — DANFSe + XML (rotina automática de hora em hora)</h3>
           <div className="obs">
-            <b>{pdfZen.aguardandoOficial}</b> aguardando o DANFSe oficial do Portal · <b>{pdfZen.aguardandoZen}</b> aguardando o Zen
-            {pdfZen.emEspera > 0 && <> · {pdfZen.emEspera} em espera (falharam várias vezes; tentam de novo em até 6 h)</>}
+            No Zen com DANFSe oficial: <b>{pdfZen.zenOficial}</b> · com réplica do DANFSe: <b>{pdfZen.zenReplica}</b> · XML enviado: <b>{pdfZen.xmlEnviado}</b>
+            {pdfZen.consumidorFinal > 0 && <> · consumidor final (não vai ao Zen): {pdfZen.consumidorFinal}</>}
           </div>
+          {pdfZen.pendentes > 0 && (
+            <div className="obs">
+              Pendentes: <b>{pdfZen.pendentes}</b> ({pdfZen.semPdfNoZen} sem PDF no Zen · {pdfZen.soFaltaXml} só falta o XML)
+              {pdfZen.emEspera > 0 && <> · {pdfZen.emEspera} em espera (falharam várias vezes; tentam de novo em até 6 h)</>}
+            </div>
+          )}
           <div className="obs">
             Última tentativa automática: {pdfZen.ultimaTentativa ? dataHora(pdfZen.ultimaTentativa) : "—"} · Próxima: {dataHora(pdfZen.proximaRodada)}
-            {pdfZen.maisAntiga && <> · Mais antiga sem oficial: emitida em {dataHora(pdfZen.maisAntiga)}</>}
           </div>
-          <ul style={{ margin: "6px 0 0 18px" }}>
-            {pdfZen.motivos.map((m) => <li key={m.motivo} className="obs">{m.motivo}: <b>{m.qtd}</b></li>)}
-          </ul>
-          <div className="obs">Só o PDF oficial do Portal Nacional vai para o Zen. Quando o Portal (ADN) está fora do ar, o sistema só segue tentando.</div>
+          {pdfZen.motivos.length > 0 && (
+            <ul style={{ margin: "6px 0 0 18px" }}>
+              {pdfZen.motivos.map((m) => <li key={m.motivo} className="obs">{m.motivo}: <b>{m.qtd}</b></li>)}
+            </ul>
+          )}
+          <div className="obs">A cada tentativa o sistema pede o DANFSe oficial ao Portal Nacional; se não vier, envia na hora uma réplica fiel gerada do XML oficial (leiaute da NT 008/2026). O XML oficial da nota vai junto, como segundo documento.</div>
         </section>
       )}
 
@@ -530,7 +541,7 @@ export default function EmissaoNfse() {
         <div className="nfse-barra">
           <div className="nfse-filtros">
             {[["abertas", `A emitir (${contagem((n) => ["pendente", "erro", "emitindo"].includes(n.status))})`],
-              ["sem-pdf", `Sem PDF/Zen (${contagem((n) => n.status === "emitida" && (!n.pdf_ok || n.pdf_origem === "local" || (!n.zen_documento_id && cfg.zen)))})`],
+              ["sem-pdf", `Sem PDF/Zen (${contagem((n) => semZen(n, cfg.zen))})`],
               ["emitidas", `Emitidas (${contagem((n) => ["emitida", "manual"].includes(n.status))})`],
               ["ignorada", "Ignoradas"], ["todas", "Todas"]].map(([id, rot]) => (
               <button key={id} className={`btn${filtro === id ? " primary" : ""}`} onClick={() => setFiltro(id)}>{rot}</button>
@@ -625,17 +636,18 @@ export default function EmissaoNfse() {
                     <td className="nfse-hist">
                       <span className="obs">Sincronizada {dataHora(n.criado_em)} ({n.origem === "questor" ? "Questor" : n.origem === "avulsa" ? "avulsa" : "CSV"})</span>
                       {n.emitido_em && <span className="obs">{n.status === "manual" ? "Manual" : "Enviada ao Portal Nacional"} {dataHora(n.emitido_em)}{n.emitido_por ? ` por ${n.emitido_por.split("@")[0]}` : ""}</span>}
-                      {n.pdf_ok && <span className={`obs ${n.pdf_origem === "local" ? "nfse-erro" : ""}`}>{n.pdf_origem === "oficial" ? "PDF oficial do Portal" : n.pdf_origem === "local" ? "PDF provisório (Portal não devolveu o oficial)" : "PDF gerado"}</span>}
+                      {n.pdf_ok && <span className="obs">{n.pdf_origem === "oficial" ? "DANFSe oficial do Portal" : n.pdf_origem === "replica" ? "Réplica do DANFSe (gerada do XML oficial)" : "PDF gerado"}</span>}
                       {n.questor_ok && <span className="obs nfse-ok">Número gravado no Questor</span>}
                     </td>
                     <td>
                       {n.numero_nota ? <span>NFS-e <strong>{n.numero_nota}</strong></span> : n.protocolo ? <span className="obs">protocolo {n.protocolo}</span> : <span className="dash">–</span>}
                       {n.status === "emitida" && <> · <a href={`/api/financeiro/nfse/${n.id}`} target="_blank" rel="noopener noreferrer">PDF</a></>}
-                      {n.zen_documento_id && <span className="obs nfse-ok">no Zen</span>}
+                      {n.zen_documento_id && <span className="obs nfse-ok">no Zen com {n.pdf_origem === "oficial" ? "DANFSe oficial" : "réplica do DANFSe"}{n.zen_xml_documento_id ? " + XML" : ""}</span>}
+                      {n.zen_documento_id && !n.zen_xml_documento_id && n.tomador.cpf_cnpj && <span className="obs nfse-erro">XML ainda não enviado ao Zen{n.zen_xml_erro ? `: ${n.zen_xml_erro}` : ""}</span>}
                       {n.zen_erro && !n.zen_documento_id && <span className="obs nfse-erro">Zen: {n.zen_erro}</span>}
                     </td>
                     <td className="c-res nfse-acoes">
-                      {["emitida", "manual"].includes(n.status) && (!n.pdf_ok || !n.zen_documento_id) && (
+                      {n.status === "emitida" && semZen(n, cfg.zen) && (
                         <button className="btn" disabled={ocupado} onClick={() => porNota(n, "pdf")}>PDF/Zen</button>
                       )}
                       {["pendente", "erro"].includes(n.status) && (
