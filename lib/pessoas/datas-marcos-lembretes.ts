@@ -297,13 +297,18 @@ export async function sincronizarAdmissoesQuestor(): Promise<ResultadoSincroniza
     porChave.set(chave, [...(porChave.get(chave) ?? []), d]);
   }
 
-  const { data: atuais } = await sb.from("pessoas_datas").select("pessoa_id,data_admissao");
+  const { data: atuais } = await sb.from("pessoas_datas").select("pessoa_id,data_admissao,admissao_origem");
   const atual = new Map((atuais ?? []).map((r: { pessoa_id: number; data_admissao: string | null }) => [r.pessoa_id, r.data_admissao]));
+  // Data informada manualmente (planilha) nunca é sobrescrita: o Questor só preenche quem ainda não tem admissão.
+  const manual = new Set((atuais ?? [])
+    .filter((r: { data_admissao: string | null; admissao_origem: string }) => r.data_admissao && r.admissao_origem !== "questor")
+    .map((r: { pessoa_id: number }) => r.pessoa_id));
 
   for (const p of comVinculo) {
     const datas = Array.from(new Set(Array.from(vinculosDe.get(p.id) ?? []).flatMap((k) => porChave.get(k) ?? [])));
     if (datas.length !== 1) { res.semCorrespondencia.push(p.nome); continue; }
     res.vinculados++;
+    if (manual.has(p.id)) continue;
     const anterior = atual.get(p.id) ?? null;
     if (anterior === datas[0]) continue;
     const { error } = await sb.from("pessoas_datas").upsert(
