@@ -13,13 +13,13 @@ export function elegivel(n: { pdf_tentativas?: number | null; pdf_ultima_tentati
 }
 
 /** Motivo agrupado, legível, a partir do erro do Portal ou do Zen. */
-export function motivoAgrupado(pdfErro: string | null | undefined, zenErro: string | null | undefined): string {
+export function motivoAgrupado(pdfErro: string | null | undefined, zenErro: string | null | undefined, falta?: "PDF" | "XML"): string {
   if (zenErro) {
     if (/cliente n[aã]o cadastrado/i.test(zenErro)) return "Zen: cliente não cadastrado";
     return "Zen: " + zenErro.replace(/\s+/g, " ").slice(0, 60);
   }
   const e = pdfErro ?? "";
-  if (!e) return "Ainda não tentado";
+  if (!e) return falta === "XML" ? "Falta enviar o XML (PDF já no Zen)" : falta === "PDF" ? "Ainda não enviado ao Zen" : "Ainda não tentado";
   const http = /HTTP (\d{3})/.exec(e)?.[1];
   if (http === "503" || http === "502" || http === "504") return `Portal Nacional (ADN) fora do ar — HTTP ${http}`;
   if (http === "404") return "Portal: DANFSe não encontrado (HTTP 404)";

@@ -287,10 +287,10 @@ export async function consultarCliente(cnpj: string): Promise<ClienteQuestor> {
  * um caminho de arquivo local — não existe filesystem persistente na
  * Vercel).
  */
-export async function uploadArquivo(nomeArquivo: string, bytes: Uint8Array | Buffer): Promise<string> {
+export async function uploadArquivo(nomeArquivo: string, bytes: Uint8Array | Buffer, tipo = "application/pdf"): Promise<string> {
   const url = `${montarUrlBaseApi()}/upload/${encodeURIComponent(nomeArquivo)}`;
   const formData = new FormData();
-  const blob = new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
+  const blob = new Blob([new Uint8Array(bytes)], { type: tipo });
   formData.append("file", blob, nomeArquivo);
 
   const resposta = await requisitar("POST", url, "Upload Arquivos", TIMEOUT_PADRAO_MS, {

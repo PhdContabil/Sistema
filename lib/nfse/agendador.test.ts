@@ -17,6 +17,8 @@ test("motivo agrupado", () => {
   assert.match(motivoAgrupado("/danfse/1: HTTP 503: <html>", null), /ADN.*503/);
   assert.equal(motivoAgrupado("x", "Cliente não cadastrado no Zen (CRM > Clientes)."), "Zen: cliente não cadastrado");
   assert.match(motivoAgrupado("tempo esgotado", null), /tempo esgotado/);
+  assert.match(motivoAgrupado(null, null, "XML"), /XML/);
+  assert.match(motivoAgrupado(null, "falha no upload", "XML"), /^Zen: falha/);
 });
 
 test("próxima rodada na hora cheia", () => {
