@@ -96,7 +96,8 @@ export interface EmissaoProcuracao {
 
 /** Reserva o número da DPS, assina com o certificado da PHD e envia. */
 export async function emitirPorProcuracao(e: EmissaoProcuracao): Promise<RespostaProcuracao> {
-  const { cfg, nota, tomador } = e;
+  const { nota, tomador } = e;
+  let cfg = e.cfg;
   if (tomador && dig(tomador.cpf_cnpj) === cfg.cnpj) return { ok: false, erro: "Tomador igual ao prestador." };
   let cert: Awaited<ReturnType<typeof carregarEmpresa>>["cert"];
   try { cert = (await carregarEmpresa(EMPRESA_CERT_PHD)).cert; }
@@ -155,6 +156,13 @@ export async function emitirPorProcuracao(e: EmissaoProcuracao): Promise<Respost
     }
     if (r.codigos.includes("E0014")) {
       await sb.from("mei_nfse").update({ status: "numero_usado", idem: null, erro: r.erro, codigos: r.codigos, atualizado_em: agora() }).eq("id", linha.id);
+      continue;
+    }
+    // E0120: o município do prestador não tem cadastro de contribuintes no Portal Nacional, então a
+    // IM não pode ir na DPS. Libera o número e reenvia a mesma nota sem a IM.
+    if (r.codigos.includes("E0120") && cfg.im) {
+      await sb.from("mei_nfse").delete().eq("id", linha.id);
+      cfg = { ...cfg, im: "" };
       continue;
     }
     // Recusa definitiva: a nota não existe; libera o número e a chave para corrigir e tentar de novo.
