@@ -1,8 +1,8 @@
 "use client";
 
 // Integração · Painel de Integração (onboarding de clientes).
-// Esquerda: MENU MACRO (filtro, ano, tipos, lista, legenda, visão geral, matriz, ranking).
-// Direita: PAINEL MICRO da integração selecionada (Empresa, CRM, $, I.E., I.I., AD).
+// Duas visões (abas no topo, lembradas em localStorage): Operacional (lista paginada) e
+// Visão geral (indicadores, matriz, ranking). PAINEL MICRO abre em modal (Empresa, CRM, $, I.E., I.I., AD, Senhas, Procurações).
 // Dados: /api/integracao (tabelas integ_*). Senhas NUNCA são gravadas aqui.
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
@@ -39,8 +39,27 @@ const EXTERNA: [string, string][] = [
   ["documentos", "Enviou os documentos iniciais"], ["portal", "Acessou o portal do cliente"],
 ];
 const CHAVES_EXTERNA = EXTERNA.map((e) => e[0]);
-const PAINEIS: [Painel, string][] = [["empresa", "Empresa"], ["crm", "CRM"], ["fin", "$"], ["ie", "I.E."], ["ii", "I.I."], ["ad", "AD"]];
-type Painel = "empresa" | "crm" | "fin" | "ie" | "ii" | "ad";
+const PAINEIS: [Painel, string][] = [["empresa", "Empresa"], ["crm", "CRM"], ["fin", "$"], ["ie", "I.E."], ["ii", "I.I."], ["ad", "AD"], ["senhas", "Senhas"], ["proc", "Procurações"]];
+const ATALHOS_LINHA: Painel[] = ["crm", "fin", "ie", "ii", "ad"];
+type Painel = "empresa" | "crm" | "fin" | "ie" | "ii" | "ad" | "senhas" | "proc";
+type Visao = "geral" | "operacional";
+const POR_PAG = 20;
+const CHAVE_VISAO = "integ-visao";
+
+function Paginacao({ pag, total, setPag }: { pag: number; total: number; setPag: (p: number) => void }) {
+  if (total <= POR_PAG) return null;
+  const ult = Math.ceil(total / POR_PAG) - 1;
+  const ini = pag * POR_PAG + 1;
+  const fim = Math.min(total, (pag + 1) * POR_PAG);
+  return (
+    <div className="integ-pag">
+      <span>{ini}–{fim} de {total}</span>
+      <button className="integ-btn" disabled={pag <= 0} onClick={() => setPag(pag - 1)}>‹ Anterior</button>
+      <button className="integ-btn" disabled={pag >= ult} onClick={() => setPag(pag + 1)}>Próxima ›</button>
+    </div>
+  );
+}
+const fatia = <T,>(l: T[], pag: number) => l.slice(pag * POR_PAG, (pag + 1) * POR_PAG);
 const ROT_VALOR: Record<string, string> = { pend: "pend", ok: "ok", urgente: "urgente", em_andamento: "Em andamento", enviado: "Enviado", assinado: "Assinado" };
 
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -76,6 +95,17 @@ export default function PainelIntegracao() {
   const [selId, setSelId] = useState<number | null>(null);
   const [painel, setPainel] = useState<Painel>("empresa");
   const [ordRank, setOrdRank] = useState<{ chave: string; desc: boolean }>({ chave: "geral", desc: true });
+  const [visao, setVisaoSt] = useState<Visao>("operacional");
+  const [pgOp, setPgOp] = useState(0);
+  const [pgMat, setPgMat] = useState(0);
+  const [pgRank, setPgRank] = useState(0);
+
+  useEffect(() => {
+    try { const v = localStorage.getItem(CHAVE_VISAO); if (v === "geral" || v === "operacional") setVisaoSt(v); } catch { /* ignora */ }
+  }, []);
+  const setVisao = (v: Visao) => { setVisaoSt(v); try { localStorage.setItem(CHAVE_VISAO, v); } catch { /* ignora */ } };
+  useEffect(() => { setPgOp(0); setPgMat(0); setPgRank(0); }, [busca, ano, tipo]);
+  useEffect(() => { setPgRank(0); }, [ordRank]);
 
   const carregar = useCallback(async () => {
     setErro(null);
@@ -130,6 +160,17 @@ export default function PainelIntegracao() {
   }, [colunas]);
 
   const abrir = (id: number, p: Painel) => { setSelId(id); setPainel(p); setMsg(null); };
+  const fecharModal = useCallback(() => { setSelId(null); setMsg(null); carregar(); }, [carregar]);
+  const modalAberto = selId != null;
+  useEffect(() => {
+    if (!modalAberto) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") fecharModal(); };
+    window.addEventListener("keydown", onKey);
+    const ov = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = ov; };
+  }, [modalAberto, fecharModal]);
+  const rankOrd = useMemo(() => ranking(linhasNota, ordRank.chave, ordRank.desc), [linhasNota, ordRank]);
 
   async function nova() {
     const empresa = window.prompt("Nome da empresa da nova integração:");
@@ -142,8 +183,14 @@ export default function PainelIntegracao() {
 
   return (
     <div className="integ-wrap">
-      {/* ===================== MACRO ===================== */}
-      <div style={{ minWidth: 0 }}>
+      <div className="integ-visoes" role="tablist">
+        {([["operacional", "Operacional"], ["geral", "Visão geral"]] as [Visao, string][]).map(([v, n]) => (
+          <button key={v} role="tab" aria-selected={visao === v} className={`integ-aba${visao === v ? " on" : ""}`} onClick={() => setVisao(v)}>{n}</button>
+        ))}
+      </div>
+      {erro && !modalAberto && <div className="integ-msg erro">{erro}</div>}
+
+      {visao === "operacional" && (
         <div className="integ-card">
           <h2>Integrações <button className="integ-btn prim" onClick={nova}>+ Nova</button></h2>
           <div className="integ-filtros">
@@ -161,23 +208,22 @@ export default function PainelIntegracao() {
               </button>
             ))}
           </div>
-          {erro && <div className="integ-msg erro">{erro}</div>}
           <div className="integ-tabela-wrap">
             <table className="integ-tabela">
               <thead><tr><th>Data</th><th>Empresa</th><th>Tipo</th><th>Status</th><th>Painel de integração</th></tr></thead>
               <tbody>
-                {filtradas.map((i) => {
+                {fatia(filtradas, pgOp).map((i) => {
                   const st = STATUS.find((s) => s[0] === i.status);
                   return (
-                    <tr key={i.id} className={`click${i.id === selId ? " sel" : ""}`} onClick={() => abrir(i.id, painel)}>
+                    <tr key={i.id} className={`click${i.id === selId ? " sel" : ""}`} onClick={() => abrir(i.id, "empresa")}>
                       <td>{mesAno(i.data_ref)}</td>
                       <td className="integ-emp" title={i.empresa}>{i.empresa}{i.exemplo && <span className="integ-exemplo">EXEMPLO</span>}</td>
                       <td>{nomeTipo(i.tipo)}</td>
                       <td><span className="integ-status" style={tom(st?.[2] ?? "#64748b")}>{st?.[1] ?? i.status}</span></td>
                       <td>
                         <div className="integ-atalhos">
-                          {PAINEIS.filter(([p]) => p !== "empresa").map(([p, n]) => (
-                            <button key={p} className={`integ-atalho${i.id === selId && painel === p ? " on" : ""}`}
+                          {PAINEIS.filter(([p]) => ATALHOS_LINHA.includes(p)).map(([p, n]) => (
+                            <button key={p} className="integ-atalho"
                               onClick={(e) => { e.stopPropagation(); abrir(i.id, p); }}>{n}</button>
                           ))}
                         </div>
@@ -189,13 +235,27 @@ export default function PainelIntegracao() {
             </table>
             {!filtradas.length && <div className="integ-vazio">Nenhuma integração neste filtro.</div>}
           </div>
+          <Paginacao pag={pgOp} total={filtradas.length} setPag={setPgOp} />
           <div className="integ-legenda">
             {STATUS.map(([id, n, c]) => (
               <span key={id} className="integ-status" style={tom(c)}>{n}: {filtradas.filter((i) => i.status === id).length}</span>
             ))}
           </div>
         </div>
+      )}
 
+      {visao === "geral" && (<>
+        <div className="integ-filtros">
+          <input placeholder="Filtrar por empresa…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <select value={ano} onChange={(e) => setAno(e.target.value)} aria-label="Ano">
+            <option value="">Todos os anos</option>
+            {anos.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+          <select value={tipo} onChange={(e) => setTipo(e.target.value)} aria-label="Tipo">
+            <option value="">Todos os tipos</option>
+            {TIPOS.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+          </select>
+        </div>
         <div className="integ-card">
           <h2>Visão geral</h2>
           <div className="integ-grid2">
@@ -228,11 +288,13 @@ export default function PainelIntegracao() {
                 ))}</tr>
               </thead>
               <tbody>
-                {filtradas.map((i) => {
+                {fatia(filtradas, pgMat).map((i) => {
                   const mapa = new Map((itensPor.get(i.id) ?? []).map((x) => [x.item_chave, x]));
                   return (
                     <tr key={i.id}>
-                      <td className="integ-emp" title={i.empresa}>{i.empresa.replace("[EXEMPLO] ", "")}</td>
+                      <td className="integ-emp" title={i.empresa}>
+                        <button className="integ-link" onClick={() => abrir(i.id, "ii")}>{i.empresa.replace("[EXEMPLO] ", "")}</button>
+                      </td>
                       {colunas.map((c, k) => {
                         const it = mapa.get(c.chave);
                         const ini = k === 0 || colunas[k - 1].departamento !== c.departamento;
@@ -249,6 +311,7 @@ export default function PainelIntegracao() {
               </tbody>
             </table>
           </div>
+          <Paginacao pag={pgMat} total={filtradas.length} setPag={setPgMat} />
           <div className="integ-legenda">
             <span className="integ-status" style={tom("#16a34a")}>ok</span>
             <span className="integ-status" style={tom("#f59e0b")}>pendente</span>
@@ -268,9 +331,9 @@ export default function PainelIntegracao() {
                 ))}
               </tr></thead>
               <tbody>
-                {ranking(linhasNota, ordRank.chave, ordRank.desc).map((l, k) => (
+                {fatia(rankOrd, pgRank).map((l, k) => (
                   <tr key={l.id} className="click" onClick={() => abrir(l.id, "ii")}>
-                    <td>{k + 1}</td><td className="integ-emp">{l.empresa}</td>
+                    <td>{pgRank * POR_PAG + k + 1}</td><td className="integ-emp">{l.empresa}</td>
                     <td><b style={{ color: corNota(l.geral) }}>{l.geral ?? "—"}</b></td>
                     {DEPARTAMENTOS.map((d) => <td key={d} style={{ color: corNota(l.notas[d]) }}>{l.notas[d] ?? "—"}</td>)}
                   </tr>
@@ -278,26 +341,28 @@ export default function PainelIntegracao() {
               </tbody>
             </table>
           </div>
+          <Paginacao pag={pgRank} total={rankOrd.length} setPag={setPgRank} />
         </div>
-      </div>
+      </>)}
 
-      {/* ===================== MICRO ===================== */}
-      <div style={{ minWidth: 0 }}>
-        {!sel ? (
-          <div className="integ-card"><div className="integ-vazio">Clique numa integração à esquerda para abrir o painel da empresa e editar.</div></div>
-        ) : (
-          <Micro key={sel.id} sel={sel} itens={itensPor.get(sel.id) ?? []} crm={crm.filter((c) => c.integracao_id === sel.id)}
-            painel={painel} setPainel={setPainel} acao={acao} msg={msg} setMsg={setMsg}
-            fechar={() => setSelId(null)} />
-        )}
-      </div>
+      {/* ===================== MICRO (modal) ===================== */}
+      {sel && (
+        <div className="integ-modal-fundo" onMouseDown={(e) => { if (e.target === e.currentTarget) fecharModal(); }}>
+          <div className="integ-modal" role="dialog" aria-modal="true" aria-label={`Painel de ${sel.empresa}`}>
+            <Micro key={sel.id} sel={sel} itens={itensPor.get(sel.id) ?? []} crm={crm.filter((c) => c.integracao_id === sel.id)}
+              painel={painel} setPainel={setPainel} acao={acao} msg={msg} setMsg={setMsg} erro={erro}
+              fechar={fecharModal} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, fechar }: {
+function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, erro, fechar }: {
   sel: Integracao; itens: Item[]; crm: Crm[]; painel: Painel; setPainel: (p: Painel) => void;
-  acao: (b: Record<string, unknown>, ok?: string) => Promise<unknown>; msg: string | null; setMsg: (m: string | null) => void; fechar: () => void;
+  acao: (b: Record<string, unknown>, ok?: string) => Promise<unknown>; msg: string | null; setMsg: (m: string | null) => void;
+  erro: string | null; fechar: () => void;
 }) {
   const [emp, setEmp] = useState<Record<string, unknown>>(sel.empresa_dados ?? {});
   const [cab, setCab] = useState({ empresa: sel.empresa, tipo: sel.tipo, status: sel.status, data_ref: sel.data_ref });
@@ -330,21 +395,26 @@ function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, fechar }
   );
 
   return (
-    <div className="integ-card">
-      <h2>
-        <span>{sel.empresa}{sel.exemplo && <span className="integ-exemplo">EXEMPLO</span>}</span>
-        <span style={{ display: "flex", gap: 6 }}>
-          <button className="integ-btn perigo" onClick={() => { if (window.confirm(`Excluir a integração "${sel.empresa}"?`)) { acao({ acao: "excluir", id: sel.id }, "Integração excluída."); fechar(); } }}>Excluir</button>
-          <button className="integ-btn" onClick={fechar}>Fechar</button>
-        </span>
-      </h2>
-      <div className="integ-paineis">
-        {PAINEIS.map(([p, n]) => (
-          <button key={p} className={`integ-aba${painel === p ? " on" : ""}`} onClick={() => { setPainel(p); setMsg(null); }}>
-            {p === "empresa" ? "Painel Empresa" : p === "ii" ? "I.I. Integração Interna" : p === "ie" ? "I.E. Integração Externa" : p === "fin" ? "$ Serviços" : n}
-          </button>
-        ))}
+    <>
+      <div className="integ-modal-cab">
+        <h2>
+          <span className="integ-modal-tit">{sel.empresa}{sel.exemplo && <span className="integ-exemplo">EXEMPLO</span>}
+            <small> · {nomeTipo(sel.tipo)} · {mesAno(sel.data_ref)}</small></span>
+          <span style={{ display: "flex", gap: 6 }}>
+            <button className="integ-btn perigo" onClick={() => { if (window.confirm(`Excluir a integração "${sel.empresa}"?`)) { acao({ acao: "excluir", id: sel.id }, "Integração excluída."); fechar(); } }}>Excluir</button>
+            <button className="integ-btn integ-x" onClick={fechar} aria-label="Fechar" title="Fechar (Esc)">✕</button>
+          </span>
+        </h2>
+        <div className="integ-paineis">
+          {PAINEIS.map(([p, n]) => (
+            <button key={p} className={`integ-aba${painel === p ? " on" : ""}`} onClick={() => { setPainel(p); setMsg(null); }}>
+              {p === "empresa" ? "Painel Empresa" : p === "ii" ? "I.I. Integração Interna" : p === "ie" ? "I.E. Integração Externa" : p === "fin" ? "$ Serviços" : n}
+            </button>
+          ))}
+        </div>
       </div>
+      <div className="integ-modal-corpo">
+      {erro && <div className="integ-msg erro">{erro}</div>}
       {msg && <div className="integ-msg">{msg}</div>}
 
       {painel === "empresa" && (
@@ -368,16 +438,32 @@ function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, fechar }
             ))}
             {campo("comercial", "Tratativa comercial (responsável)", true)}
           </div>
+          <h3>Perfil</h3>
+          <div className="integ-form">{campo("perfil", "Perfil do cliente", true, true)}</div>
+          <div className="integ-ajuda">Senhas e procurações ficam nas abas próprias acima.</div>
+          <div style={{ marginTop: 12, textAlign: "right" }}>
+            <button className="integ-btn prim" disabled={salvando} onClick={() => salvar({ ...cab, empresa_dados: emp })}>Salvar painel empresa</button>
+          </div>
+        </>
+      )}
+
+      {painel === "senhas" && (
+        <>
           <h3>Senhas de acesso</h3>
           <div className="integ-ajuda">Por segurança, <b>não digite senhas aqui</b>. Anote só onde elas estão guardadas (ex.: &quot;no cofre de senhas X, pasta do cliente&quot;) e quem tem acesso.</div>
           <div className="integ-form">{campo("senhas_obs", "Onde estão guardadas", true, true)}</div>
-          <h3>Procurações e perfil</h3>
-          <div className="integ-form">
-            {campo("procuracoes", "Procurações (uma por linha)", true, true)}
-            {campo("perfil", "Perfil do cliente", true, true)}
-          </div>
           <div style={{ marginTop: 12, textAlign: "right" }}>
-            <button className="integ-btn prim" disabled={salvando} onClick={() => salvar({ ...cab, empresa_dados: emp })}>Salvar painel empresa</button>
+            <button className="integ-btn prim" disabled={salvando} onClick={() => salvar({ empresa_dados: emp })}>Salvar</button>
+          </div>
+        </>
+      )}
+
+      {painel === "proc" && (
+        <>
+          <h3>Procurações</h3>
+          <div className="integ-form">{campo("procuracoes", "Procurações (uma por linha)", true, true)}</div>
+          <div style={{ marginTop: 12, textAlign: "right" }}>
+            <button className="integ-btn prim" disabled={salvando} onClick={() => salvar({ empresa_dados: emp })}>Salvar</button>
           </div>
         </>
       )}
@@ -479,6 +565,7 @@ function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, fechar }
           </div>
         </>
       )}
-    </div>
+      </div>
+    </>
   );
 }
