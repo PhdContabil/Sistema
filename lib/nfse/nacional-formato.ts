@@ -128,14 +128,17 @@ export function montarDps(n: NotaNac, c: ConfigNacional, dhEmi: string): { id: s
   const email = t.email && t.email.length <= 80 ? `<email>${txt(t.email, 80)}</email>` : "";
   const info = n.infoCompl.trim() ? `<infoCompl><xInfComp>${txt(n.infoCompl, 2000)}</xInfComp></infoCompl>` : "";
 
+  // Layout da Reforma Tributária (RTC): já exigido na produção restrita; na produção, ligar com NFSE_LAYOUT_RTC=1.
+  const rtc = c.ambiente === 2 || process.env.NFSE_LAYOUT_RTC === "1";
   const xml = `<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infDPS Id="${id}">`
     + `<tpAmb>${c.ambiente}</tpAmb><dhEmi>${dhEmi}</dhEmi><verAplic>${txt(c.verAplic, 20)}</verAplic>`
     + `<serie>${Number(serie)}</serie><nDPS>${n.nDPS}</nDPS><dCompet>${n.dCompet}</dCompet>`
-    + `<tpEmit>1</tpEmit><cLocEmi>${c.cLocEmi}</cLocEmi>`
+    + `<tpEmit>1</tpEmit>${rtc ? "<finNFSe>0</finNFSe>" : ""}<cLocEmi>${c.cLocEmi}</cLocEmi>`
     + `<prest><CNPJ>${c.cnpj}</CNPJ>${c.im ? `<IM>${c.im}</IM>` : ""}<regTrib><opSimpNac>${c.opSimpNac}</opSimpNac>${c.opSimpNac === 3 ? "<regApTribSN>1</regApTribSN>" : ""}<regEspTrib>0</regEspTrib></regTrib></prest>`
     + (doc ? `<toma>${tomaDoc}${im}<xNome>${txt(t.razao_social, 300)}</xNome>${end}${email}</toma>` : "")
+    + (rtc ? "<indDest>0</indDest>" : "")
     + `<serv><locPrest><cLocPrestacao>${c.cLocEmi}</cLocPrestacao></locPrest>`
-    + `<cServ><cTribNac>${c.cTribNac}</cTribNac>${dig(c.cTribMun).length === 3 && dig(c.cTribMun) !== "000" ? `<cTribMun>${dig(c.cTribMun)}</cTribMun>` : ""}<xDescServ>${txt(n.descricao, 2000)}</xDescServ>${dig(c.cNBS).length === 9 ? `<cNBS>${dig(c.cNBS)}</cNBS>` : ""}</cServ>${info}</serv>`
+    + `<cServ><cTribNac>${c.cTribNac}</cTribNac>${dig(c.cTribMun).length === 3 && dig(c.cTribMun) !== "000" ? `<cTribMun>${dig(c.cTribMun)}</cTribMun>` : ""}<xDescServ>${txt(n.descricao, 2000)}</xDescServ>${!rtc && dig(c.cNBS).length === 9 ? `<cNBS>${dig(c.cNBS)}</cNBS>` : ""}</cServ>${info}</serv>`
     + `<valores><vServPrest><vServ>${n.valor.toFixed(2)}</vServ></vServPrest>`
     + `<trib><tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>1</tpRetISSQN></tribMun>`
     + (c.opSimpNac === 3 ? `<totTrib><pTotTribSN>${c.pTotTribSN.toFixed(2)}</pTotTribSN></totTrib>` : `<totTrib><indTotTrib>0</indTotTrib></totTrib>`) + `</trib></valores>`
