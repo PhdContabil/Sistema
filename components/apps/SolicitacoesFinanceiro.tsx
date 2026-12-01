@@ -20,7 +20,13 @@ interface Solic {
   categoria: string; item: string; descricao: string | null; valor: number | null; link: string | null;
   status: string; n_comentarios?: number; n_anexos?: number;
   itens?: { item: string; quantidade: number; valor: number | null; link: string | null; descricao: string | null }[];
+  reembolso?: Reemb | null;
 }
+type Reemb = { forma: "pix" | "conta"; pix_tipo?: string; pix_chave?: string; banco?: string; agencia?: string; conta?: string; titular?: string; documento?: string };
+const REEMB_VAZIO: Reemb = { forma: "pix", pix_tipo: "cpf", pix_chave: "", banco: "", agencia: "", conta: "", titular: "", documento: "" };
+const textoReemb = (d: Reemb) => d.forma === "conta"
+  ? `${d.banco} · agência ${d.agencia} · conta ${d.conta}`
+  : `Pix (${({ cpf: "CPF", email: "e-mail", telefone: "celular", aleatoria: "chave aleatória" } as Record<string, string>)[d.pix_tipo ?? ""] ?? d.pix_tipo}): ${d.pix_chave}`;
 interface Anexo { id: number; nome: string | null; tipo: string | null; criado_em: string; criado_por: string }
 interface Coment { id: number; criado_em: string; autor: string; autor_nome: string | null; texto: string }
 
@@ -88,7 +94,7 @@ const ITEM_VAZIO: ItemForm = { item: "", quantidade: "1", valor: "", link: "", d
 const num = (t: string) => { const v = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t); return Number.isFinite(v) ? v : 0; };
 
 const RASCUNHO = "fin-solic-rascunho";
-function lerRascunho(): { categoria: string; itens: ItemForm[] } | null {
+function lerRascunho(): { categoria: string; itens: ItemForm[]; reembolso?: Reemb } | null {
   try { const j = JSON.parse(localStorage.getItem(RASCUNHO) ?? "null"); return j && Array.isArray(j.itens) && j.itens.length ? j : null; } catch { return null; }
 }
 
@@ -100,12 +106,13 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
     ? (editar.itens?.length ? editar.itens : [{ item: editar.item, quantidade: 1, valor: editar.valor, link: editar.link, descricao: editar.descricao }])
         .map((x) => ({ item: x.item, quantidade: String(x.quantidade ?? 1).replace(".", ","), valor: x.valor == null ? "" : x.valor.toFixed(2).replace(".", ","), link: x.link ?? "", descricao: x.descricao ?? "" }))
     : rascunho?.itens ?? [{ ...ITEM_VAZIO }]);
+  const [reemb, setReemb] = useState<Reemb>(editar?.reembolso ?? rascunho?.reembolso ?? REEMB_VAZIO);
   const [arquivos, setArquivos] = useState<File[]>([]);
   const preenchido = itens.some((x) => x.item.trim() || x.valor.trim() || x.link.trim() || x.descricao.trim());
   useEffect(() => {
     if (editar) return;
-    try { if (preenchido) localStorage.setItem(RASCUNHO, JSON.stringify({ categoria, itens })); else localStorage.removeItem(RASCUNHO); } catch { /* sem rascunho */ }
-  }, [categoria, itens, preenchido, editar]);
+    try { if (preenchido) localStorage.setItem(RASCUNHO, JSON.stringify({ categoria, itens, reembolso: reemb })); else localStorage.removeItem(RASCUNHO); } catch { /* sem rascunho */ }
+  }, [categoria, itens, reemb, preenchido, editar]);
   useEffect(() => {
     if (!preenchido) return;
     const aviso = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
@@ -125,7 +132,7 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
     if (!itens.some((x) => x.item.trim())) { setErro("Informe o nome de pelo menos um item."); return; }
     setEnviando(true); setErro("");
     try {
-      const r = await fetch(editar ? `/api/financeiro/solicitacoes/${editar.id}` : "/api/financeiro/solicitacoes", { method: editar ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoria, itens }) });
+      const r = await fetch(editar ? `/api/financeiro/solicitacoes/${editar.id}` : "/api/financeiro/solicitacoes", { method: editar ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoria, itens, reembolso: categoria === "reembolso" ? reemb : null }) });
       const j = await r.json();
       if (!r.ok) { setErro(j.error ?? `Erro ${r.status}`); return; }
       if (editar) j.id = editar.id;
@@ -168,6 +175,35 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
           <button type="button" className="btn" onClick={() => setItens([...itens, { ...ITEM_VAZIO }])}>+ Adicionar outro item</button>
           <span style={{ fontSize: 13 }}>Total: <b>{brl(total)}</b></span>
         </div>
+        {categoria === "reembolso" && (
+          <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Para onde o Financeiro deve devolver o dinheiro</div>
+            <div style={{ display: "flex", gap: 14, fontSize: 13 }}>
+              <label style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="radio" checked={reemb.forma === "pix"} onChange={() => setReemb({ ...reemb, forma: "pix" })} /> Pix</label>
+              <label style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="radio" checked={reemb.forma === "conta"} onChange={() => setReemb({ ...reemb, forma: "conta" })} /> Conta bancária</label>
+            </div>
+            {reemb.forma === "pix" ? (
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr)", gap: 8 }}>
+                <label style={campo}>Tipo de chave
+                  <select className="search" value={reemb.pix_tipo} onChange={(e) => setReemb({ ...reemb, pix_tipo: e.target.value })}>
+                    <option value="cpf">CPF</option><option value="telefone">Celular</option><option value="email">E-mail</option><option value="aleatoria">Chave aleatória</option>
+                  </select>
+                </label>
+                <label style={campo}>Chave Pix *<input className="search" value={reemb.pix_chave} onChange={(e) => setReemb({ ...reemb, pix_chave: e.target.value })} /></label>
+              </div>
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)", gap: 8 }}>
+                <label style={campo}>Banco *<input className="search" value={reemb.banco} onChange={(e) => setReemb({ ...reemb, banco: e.target.value })} /></label>
+                <label style={campo}>Agência *<input className="search" value={reemb.agencia} onChange={(e) => setReemb({ ...reemb, agencia: e.target.value })} /></label>
+                <label style={campo}>Conta *<input className="search" value={reemb.conta} onChange={(e) => setReemb({ ...reemb, conta: e.target.value })} /></label>
+              </div>
+            )}
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr)", gap: 8 }}>
+              <label style={campo}>Nome do titular *<input className="search" value={reemb.titular} onChange={(e) => setReemb({ ...reemb, titular: e.target.value })} /></label>
+              <label style={campo}>CPF do titular<input className="search" value={reemb.documento} onChange={(e) => setReemb({ ...reemb, documento: e.target.value })} /></label>
+            </div>
+          </div>
+        )}
         <div style={campo}>Imagem, print ou comprovante<Anexador arquivos={arquivos} setArquivos={setArquivos} /></div>
         {erro && <div className="banner error">{erro}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
@@ -252,6 +288,13 @@ function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; f
             ))}
             <div style={{ textAlign: "right", color: "var(--text)", fontSize: 14 }}>Total: <b>{brl(s.valor)}</b></div>
           </div>
+          {s.reembolso && (
+            <div style={campo}>Dados para o reembolso
+              <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px", color: "var(--text)", fontSize: 14, overflowWrap: "anywhere" }}>
+                {textoReemb(s.reembolso)}<br /><span style={{ fontSize: 13, color: "var(--muted)" }}>Titular: {s.reembolso.titular}{s.reembolso.documento ? ` · ${s.reembolso.documento}` : ""}</span>
+              </div>
+            </div>
+          )}
           <div style={campo}>Anexos ({d!.anexos.length})
             {d!.anexos.length === 0 ? <span>Nenhum anexo.</span> : (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

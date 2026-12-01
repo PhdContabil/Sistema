@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, quemSou, CATEGORIAS, montarItens } from "@/lib/financeiro/solicitacoes";
+import { db, quemSou, CATEGORIAS, montarItens, montarReembolso } from "@/lib/financeiro/solicitacoes";
 
 export const dynamic = "force-dynamic";
 
@@ -25,11 +25,13 @@ export async function GET() {
 export async function POST(req: Request) {
   const q = await quemSou();
   if (!q) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
-  const b = (await req.json().catch(() => ({}))) as { categoria?: string; itens?: unknown };
+  const b = (await req.json().catch(() => ({}))) as { categoria?: string; itens?: unknown; reembolso?: unknown };
   const categoria = CATEGORIAS.some((c) => c.id === b.categoria) ? b.categoria! : "outros";
   const m = montarItens(b.itens);
   if ("erro" in m) return NextResponse.json({ error: m.erro }, { status: 400 });
-  const { data, error } = await db().from("fin_solicitacoes").insert({ criado_por: q.email, criado_por_nome: q.nome, categoria, ...m.campos }).select("id").single();
+  const rb = montarReembolso(categoria, b.reembolso);
+  if ("erro" in rb) return NextResponse.json({ error: rb.erro }, { status: 400 });
+  const { data, error } = await db().from("fin_solicitacoes").insert({ criado_por: q.email, criado_por_nome: q.nome, categoria, ...m.campos, reembolso: rb.dados }).select("id").single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true, id: data.id });
 }

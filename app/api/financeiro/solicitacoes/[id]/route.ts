@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db, quemSou, podeVer, podeEditar, montarItens, CATEGORIAS, STATUS_SOLIC, BUCKET, type Solicitacao } from "@/lib/financeiro/solicitacoes";
+import { db, quemSou, podeVer, podeEditar, montarItens, montarReembolso, CATEGORIAS, STATUS_SOLIC, BUCKET, type Solicitacao } from "@/lib/financeiro/solicitacoes";
 
 export const dynamic = "force-dynamic";
 
@@ -47,11 +47,13 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
   const s = await carregar(Number(params.id));
   if (!s || !podeVer(q, s)) return NextResponse.json({ error: "Solicitação não encontrada." }, { status: 404 });
   if (!podeEditar(q, s)) return NextResponse.json({ error: "Só dá para editar enquanto a solicitação está Aberta." }, { status: 403 });
-  const b = (await req.json().catch(() => ({}))) as { categoria?: string; itens?: unknown };
+  const b = (await req.json().catch(() => ({}))) as { categoria?: string; itens?: unknown; reembolso?: unknown };
   const m = montarItens(b.itens);
   if ("erro" in m) return NextResponse.json({ error: m.erro }, { status: 400 });
   const categoria = CATEGORIAS.some((c) => c.id === b.categoria) ? b.categoria! : s.categoria;
-  const { error } = await db().from("fin_solicitacoes").update({ categoria, ...m.campos, atualizado_em: new Date().toISOString() }).eq("id", s.id);
+  const rb = montarReembolso(categoria, b.reembolso);
+  if ("erro" in rb) return NextResponse.json({ error: rb.erro }, { status: 400 });
+  const { error } = await db().from("fin_solicitacoes").update({ categoria, ...m.campos, reembolso: rb.dados, atualizado_em: new Date().toISOString() }).eq("id", s.id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   await db().from("fin_solic_comentarios").insert({ solicitacao_id: s.id, autor: q.email, autor_nome: q.nome, texto: "Solicitação editada." });
   return NextResponse.json({ ok: true });

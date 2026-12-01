@@ -47,3 +47,6 @@ alter table public.fin_solicitacoes add column if not exists itens jsonb not nul
 -- E-mail ao Financeiro ao criar.
 alter table public.fin_solicitacoes add column if not exists email_enviado_em timestamptz;
 alter table public.fin_solicitacoes add column if not exists email_de text;
+
+-- Dados para receber o reembolso (Pix ou conta), só quando categoria = reembolso.
+alter table public.fin_solicitacoes add column if not exists reembolso jsonb;
