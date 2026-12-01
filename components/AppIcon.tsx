@@ -280,6 +280,7 @@ function chaveIcone(nomeApp: string): keyof typeof APP_ICONS {
   if (n.includes("processos")) return "pastaBusca";
   if (n.includes("prazos")) return "alarme";
   if (n.includes("procurações")) return "chave";
+  if (n.includes("licenças")) return "escudo";
   if (n.includes("documentos")) return "pasta";
   if (n.includes("protocolos")) return "enviar";
   if (n.includes("consolidação")) return "camadas";
