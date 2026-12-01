@@ -131,6 +131,17 @@ export function podeAcessarModulo(nivel: NivelAcesso, moduloId: string): boolean
   return !!apps && Object.values(apps).includes("liberado");
 }
 
+/**
+ * Pode abrir a TELA do módulo (lista de apps)? Igual a podeAcessarModulo, mas também libera quando o
+ * módulo tem um submódulo aberto a todos — só para navegação: as APIs do módulo continuam usando
+ * podeAcessarModulo/podeAcessarApp, então isso não abre os outros submódulos.
+ */
+export function podeVerTelaModulo(nivel: NivelAcesso, moduloId: string): boolean {
+  if (podeAcessarModulo(nivel, moduloId)) return true;
+  return !!nivel.email && !!getModule(moduloId)?.apps.some((a) => a.livre)
+    && nivel.overridesModulos[moduloId] !== "bloqueado";
+}
+
 /** Encontra o nome do app (chave usada nos overrides) a partir do href, dentro de um módulo. */
 function nomeAppPorHref(moduloId: string, href: string): string | undefined {
   return getModule(moduloId)?.apps.find((a) => a.href === href)?.name;
@@ -157,6 +168,9 @@ export function podeAcessarApp(nivel: NivelAcesso, moduloId: string, appNome: st
   const overrideApp = nivel.overridesApps[moduloId]?.[appNome];
   if (overrideApp === "bloqueado") return false;
   if (overrideApp === "liberado") return true;
+
+  // Submódulo aberto a todos (ex.: Solicitações Financeiras).
+  if (getModule(moduloId)?.apps.find((a) => a.name === appNome)?.livre && nivel.email) return true;
 
   // Submódulo marcado como apenasTI: só a T.I. (nem Diretoria nem o setor).
   if (getModule(moduloId)?.apps.find((a) => a.name === appNome)?.apenasTI) return nivel.ti;

@@ -7,6 +7,8 @@ export interface AppItem {
   href?: string;
   /** Submódulo restrito à T.I. (só libera por override individual). */
   apenasTI?: boolean;
+  /** Aberto a qualquer pessoa da PHD (mesmo fora do setor do módulo). */
+  livre?: boolean;
 }
 
 export interface ModuleDef {
@@ -76,6 +78,7 @@ export const MODULES: ModuleDef[] = [
       { name: "Conciliação de Honorários", desc: "Honorários contratados x movimento real de cada setor.", href: "/m/financeiro/conciliacao" },
       { name: "Análise de Dissídio", desc: "Perfil das empresas por ano e simulação do reajuste anual.", href: "/m/financeiro/dissidio" },
       { name: "Emissão NFS-e PHD", desc: "Notas da PHD no Portal Nacional: emite uma a uma, gera o PDF e publica no Zen.", href: "/m/financeiro/nfse" },
+      { name: "Solicitações Financeiras", desc: "Pedidos de compra, reembolso, VT e outros para o Financeiro.", href: "/m/financeiro/solicitacoes", livre: true },
       { name: "Termo de Confissão de Dívida", desc: "Gera o contrato com as empresas e os boletos em aberto, em PDF.", href: "/m/financeiro/confissao-divida" },
       { name: "Contas a Pagar", desc: "Gestão de fornecedores e agenda de pagamentos." },
       { name: "Contas a Receber", desc: "Controle de recebimentos e inadimplência." },

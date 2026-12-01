@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/societario/supabase-server";
-import { obterNivelAcesso, podeAcessarModulo } from "@/lib/acesso";
+import { obterNivelAcesso, podeVerTelaModulo } from "@/lib/acesso";
 import { MODULES } from "@/lib/modules";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +13,6 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const user = await getCurrentUser().catch(() => null);
   const nivel = await obterNivelAcesso(user?.email);
-  const bloqueados = MODULES.filter((m) => !podeAcessarModulo(nivel, m.id)).map((m) => m.id);
+  const bloqueados = MODULES.filter((m) => !podeVerTelaModulo(nivel, m.id)).map((m) => m.id);
   return NextResponse.json({ acessoTotal: nivel.acessoTotal, bloqueados });
 }

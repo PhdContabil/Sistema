@@ -6,7 +6,7 @@ import AppIcon from "@/components/AppIcon";
 import ModuloIcon from "@/components/ModuloIcon";
 import AcessoNegado from "@/components/AcessoNegado";
 import { getCurrentUser } from "@/lib/societario/supabase-server";
-import { obterNivelAcesso, podeAcessarModulo, podeAcessarAppTecnologia, podeAcessarApp } from "@/lib/acesso";
+import { obterNivelAcesso, podeVerTelaModulo, podeAcessarAppTecnologia, podeAcessarApp } from "@/lib/acesso";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ export default async function ModuloPage({ params }: { params: { modulo: string 
 
   const user = await getCurrentUser().catch(() => null);
   const nivel = await obterNivelAcesso(user?.email);
-  const liberado = podeAcessarModulo(nivel, m.id);
+  const liberado = podeVerTelaModulo(nivel, m.id);
 
   return (
     <Workspace moduleId={m.id}>
