@@ -123,6 +123,13 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   {
+    id: "integracao", name: "Integração", initials: "IN", color: "#0e7490",
+    desc: "Onboarding de clientes: checklist por departamento, CRM, serviços e pontuação.",
+    apps: [
+      { name: "Painel de Integração", desc: "Abertura, troca, reenquadramento, reintegração, saída e prospecção — visão macro e painéis por cliente.", href: "/m/integracao/painel" },
+    ],
+  },
+  {
     id: "tecnologia", name: "Tecnologia e Inovação", initials: "TI", color: "#5a5fc4",
     desc: "Chamados, inventário, acessos e as ferramentas que sustentam o escritório.",
     apps: [
