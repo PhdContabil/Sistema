@@ -126,8 +126,7 @@ export default function PainelLicencas() {
 
   // Aba "Todas as Empresas": cada linha com a situação calculada.
   const todas: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "todas")
-    .map((e) => ({ ...e, sit: situacaoEmpresa(e, h, diasAlerta) }))
-    .filter((e) => e.sit.geral !== "pessoa_fisica"), [empresas, h, diasAlerta]);
+    .map((e) => ({ ...e, sit: situacaoEmpresa(e, h, diasAlerta) })), [empresas, h, diasAlerta]);
 
   // Aba "Serviços médicos": só VISA e C.L.I. (não tem coluna Municipal).
   const medicos: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "medicos")
@@ -269,7 +268,7 @@ export default function PainelLicencas() {
         <>
           <select className={s.select} value={filtroGeral} onChange={(e) => setFiltroGeral(e.target.value as "" | Geral)}>
             <option value="">Todas as situações</option>
-            {(["vencida", "vencendo", "sem_licenca", "pendente", "em_dia", "sem_exigencia"] as Geral[]).map((g) =>
+            {(["vencida", "vencendo", "sem_licenca", "pendente", "em_dia", "sem_exigencia", "pessoa_fisica"] as Geral[]).map((g) =>
               <option key={g} value={g}>{GERAL_ROTULO[g]}</option>)}
           </select>
           <select className={s.select} value={filtroMunicipio} onChange={(e) => setFiltroMunicipio(e.target.value)}>
@@ -382,7 +381,7 @@ export default function PainelLicencas() {
 
       {(aba === "painel" || aba === "empresas") && (
         <div className={s.kpis}>
-          {kpi("", "Empresas", total, `${contagem.sem_exigencia} sem exigência · ${contagem.pendente} a conferir`, "#475569")}
+          {kpi("", "Empresas", total, `${contagem.pessoa_fisica} pessoas físicas · ${contagem.pendente} a conferir`, "#475569")}
           {kpi("em_dia", "Em dia", contagem.em_dia, `${pct(contagem.em_dia)}% das empresas`, GERAL_TOM.em_dia)}
           {kpi("vencendo", "Vencendo", contagem.vencendo, `em até ${diasAlerta} dias`, GERAL_TOM.vencendo)}
           {kpi("vencida", "Vencidas / cassadas", contagem.vencida, "precisam ser renovadas", GERAL_TOM.vencida)}
