@@ -3,6 +3,7 @@
 // Mesmo núcleo da emissão do MEI (lib/nfse/procuracao.ts). Primeira versão:
 // só Simples (regApTribSN 1 — ISS dentro do DAS), sem retenções.
 import { ibgePorCep, cancelarNacional, NacionalError } from "@/lib/nfse/nacional";
+import { cancelarPeloEmissorWeb } from "@/lib/nfse/emissor-web";
 import { carregarEmpresa } from "@/lib/nfse/empresas";
 import type { ConfigNacional, NotaNac } from "@/lib/nfse/nacional-formato";
 import { q } from "@/lib/mei/questor-mei";
@@ -181,7 +182,14 @@ export async function cancelarNotaFiscal(id: number, motivo: number, justificati
     if (n.status !== "emitida") return { ok: false, mensagem: "Só notas emitidas podem ser canceladas." };
     const cMotivo = ([1, 2, 9].includes(motivo) ? motivo : 9) as 1 | 2 | 9;
     const { cert } = await carregarEmpresa(EMPRESA_CERT_PHD);
-    const r = await cancelarNacional({ chave: n.chave_acesso, cnpjAutor: n.cnpj, amb: n.ambiente === 1 ? 1 : 2, cMotivo, xMotivo: justificativa, cert });
+    const amb = n.ambiente === 1 ? 1 : 2;
+    let r: Awaited<ReturnType<typeof cancelarNacional>> = await cancelarNacional({ chave: n.chave_acesso, cnpjAutor: n.cnpj, amb, cMotivo, xMotivo: justificativa, cert });
+    // E0812/E0813: pela API o cancelamento exige o certificado do próprio prestador. Por procuração,
+    // cancela pelo Emissor Nacional web (PHD entra com o certificado e representa o cliente).
+    if (!r.ok && r.codigos.some((c) => c === "E0812" || c === "E0813")) {
+      const w = await cancelarPeloEmissorWeb({ chave: n.chave_acesso, cnpjPrestador: n.cnpj, amb, cMotivo, justificativa, cert });
+      r = w.ok ? { ok: true, xml: "" } : { ok: false, erro: `${w.erro} Se preferir, cancele no Emissor Nacional (representando o cliente) e use "Já cancelei no portal".`, codigos: ["WEB"] };
+    }
     if (!r.ok) {
       const dica = /procura|represent|autoriza/i.test(r.erro) ? " — Verifique a procuração eletrônica do cliente para a PHD (precisa incluir cancelamento)." : "";
       return { ok: false, mensagem: r.erro + dica };
@@ -192,4 +200,16 @@ export async function cancelarNotaFiscal(id: number, motivo: number, justificati
   } catch (e) {
     return { ok: false, mensagem: e instanceof Error ? e.message : "Falha ao cancelar." };
   }
+}
+
+/** Nota cancelada à mão no Emissor Nacional: só registra no Núcleo (não fala com o portal). */
+export async function marcarCanceladaNoPortal(id: number, justificativa: string, email: string): Promise<{ ok: boolean; mensagem: string }> {
+  const sb = db();
+  const { data: n } = await sb.from("mei_nfse").select("id,status,nnfse").eq("id", id).eq("origem", "fiscal").maybeSingle();
+  if (!n) return { ok: false, mensagem: "Nota não encontrada." };
+  if (n.status === "cancelada") return { ok: true, mensagem: "Esta nota já estava cancelada." };
+  if (n.status !== "emitida") return { ok: false, mensagem: "Só notas emitidas podem ser marcadas como canceladas." };
+  const agora = new Date().toISOString();
+  await sb.from("mei_nfse").update({ status: "cancelada", cancelada_em: agora, cancelada_por: email, cancel_motivo: `Cancelada no Emissor Nacional (manual) - ${justificativa.trim()}`.slice(0, 300), atualizado_em: agora }).eq("id", id);
+  return { ok: true, mensagem: `NFS-e nº ${n.nnfse ?? ""} marcada como cancelada no portal.` };
 }
