@@ -1,6 +1,7 @@
 // Integração (onboarding de clientes)
 //   GET            -> integrações + checklist + CRM + modelo
 //   POST { acao }  -> criar | salvar | excluir | checklist | crm_add | crm_del
+//                     | paralegal_buscar | vincular | desvincular | paralegal (leitura do Paralegal, ver lib/integracao/paralegal.ts)
 import { NextResponse } from "next/server";
 import { unstable_noStore as noStore } from "next/cache";
 import { carregarTudo, executarAcao, exigirAcessoIntegracao } from "@/lib/integracao/dados";

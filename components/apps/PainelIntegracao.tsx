@@ -15,6 +15,54 @@ interface Integracao {
   id: number; tipo: string; empresa: string; data_ref: string; status: string; exemplo: boolean;
   empresa_dados: Record<string, unknown>; servicos: Servico[]; vencimento: string | null;
   externa: Record<string, unknown>;
+  paralegal_os_id?: string | null; paralegal_codigo_empresa?: string | null; paralegal_cnpj?: string | null;
+}
+interface ResultadoPL { origem: "os" | "empresa"; os_id: string | null; codigo_empresa: string | null; cnpj: string; nome: string; titulo: string; data: string | null; tipo_sugerido: string | null }
+interface DadosPL {
+  vinculado: boolean; link?: string; avisos?: string[];
+  os?: { id: string; titulo: string; data: string | null; usuario: string } | null;
+  empresa?: Record<string, string>; origem?: Record<string, string>;
+  servicos?: { nome: string; valor: number | null }[] | null; total?: number | null;
+  contrato?: { id: string; status: string; dataEmissao: string | null; dataAssinado: string | null } | null;
+}
+const vinculada = (i: Integracao) => !!(i.paralegal_os_id || i.paralegal_codigo_empresa || i.paralegal_cnpj);
+const vinculoDe = (r: ResultadoPL) => ({ paralegal_os_id: r.os_id, paralegal_codigo_empresa: r.codigo_empresa, paralegal_cnpj: r.cnpj || null });
+
+/** Busca de OS/empresa do Paralegal (nome, CNPJ, código ou Nº da OS). Só leitura. */
+function BuscaParalegal({ onEscolher }: { onEscolher: (r: ResultadoPL) => void }) {
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState<ResultadoPL[]>([]);
+  const [avisos, setAvisos] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (q.trim().length < 2) { setRes([]); return; }
+    let cancel = false;
+    const t = setTimeout(async () => {
+      setBusy(true);
+      try {
+        const r = await fetch("/api/integracao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "paralegal_buscar", q }) });
+        const j = await r.json().catch(() => ({}));
+        if (!cancel) { setRes(r.ok ? j.itens ?? [] : []); setAvisos(r.ok ? j.avisos ?? [] : [j.error ?? "Falha na busca."]); }
+      } finally { if (!cancel) setBusy(false); }
+    }, 350);
+    return () => { cancel = true; clearTimeout(t); };
+  }, [q]);
+  return (
+    <div>
+      <input autoFocus style={{ width: "100%" }} placeholder="Buscar no Paralegal: nome, CNPJ, código Questor ou Nº da OS…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {busy && <div className="integ-ajuda">Buscando…</div>}
+      {avisos.map((a) => <div key={a} className="integ-msg erro">{a}</div>)}
+      <div style={{ maxHeight: 280, overflow: "auto", marginTop: 6 }}>
+        {res.map((r, k) => (
+          <button key={k} className="integ-check-item" style={{ width: "100%", textAlign: "left", cursor: "pointer", background: "none", border: 0, borderBottom: "1px solid var(--border, #e5e7eb)" }} onClick={() => onEscolher(r)}>
+            <span><b>{r.nome || "(sem nome)"}</b><br /><small style={{ color: "var(--muted)" }}>{r.titulo}{r.cnpj ? ` · ${r.cnpj}` : ""}{r.codigo_empresa && r.origem === "os" ? ` · cód. ${r.codigo_empresa}` : ""}{r.data ? ` · ${r.data.slice(0, 10).split("-").reverse().join("/")}` : ""}</small></span>
+            {r.tipo_sugerido && <small>{r.tipo_sugerido}</small>}
+          </button>
+        ))}
+        {!busy && q.trim().length >= 2 && !res.length && !avisos.length && <div className="integ-vazio">Nada encontrado no Paralegal.</div>}
+      </div>
+    </div>
+  );
 }
 interface Item { id: number; integracao_id: number; item_chave: string; departamento: string; rotulo: string; tipo: string; ordem: number; valor: string; origem: string; id_externo: string | null }
 interface Crm { id: number; integracao_id: number; data: string; categoria: string; descricao: string; criado_por: string | null }
@@ -169,12 +217,13 @@ export default function PainelIntegracao() {
     return ordRank.desc ? l.reverse() : l;
   }, [linhasNota, ordRank]);
 
-  async function nova() {
-    const empresa = window.prompt("Nome da empresa da nova integração:");
-    if (!empresa?.trim()) return;
-    const r = await acao({ acao: "criar", empresa, tipo: tipo || "abertura" }, "Integração criada.");
-    if (r?.id) abrir(r.id, "empresa");
+  const [novaAberta, setNovaAberta] = useState(false);
+  const [manual, setManual] = useState({ empresa: "", tipo: "prospeccao" });
+  async function criarDe(body: Record<string, unknown>) {
+    const r = await acao({ acao: "criar", ...body }, "Integração criada.");
+    if (r?.id) { setNovaAberta(false); setManual({ empresa: "", tipo: "prospeccao" }); abrir(r.id, "empresa"); }
   }
+  const nova = () => setNovaAberta(true);
 
   if (carregando) return <div className="integ-card">Carregando…</div>;
 
@@ -214,7 +263,7 @@ export default function PainelIntegracao() {
                   return (
                     <tr key={i.id} className={`click${i.id === selId ? " sel" : ""}`} onClick={() => abrir(i.id, "empresa")}>
                       <td>{mesAno(i.data_ref)}</td>
-                      <td className="integ-emp" title={i.empresa}>{i.empresa}{i.exemplo && <span className="integ-exemplo">EXEMPLO</span>}</td>
+                      <td className="integ-emp" title={i.empresa}>{i.empresa}{i.exemplo && <span className="integ-exemplo">EXEMPLO</span>}{vinculada(i) && <span className="integ-exemplo" title="Vinculada ao Paralegal">PL</span>}</td>
                       <td>{nomeTipo(i.tipo)}</td>
                       <td><span className="integ-status" style={tom(st?.[2] ?? "#64748b")}>{st?.[1] ?? i.status}</span></td>
                       <td>
@@ -316,13 +365,36 @@ export default function PainelIntegracao() {
         </div>
       </>)}
 
+      {novaAberta && (
+        <div className="integ-modal-fundo" onMouseDown={(e) => { if (e.target === e.currentTarget) setNovaAberta(false); }}>
+          <div className="integ-modal" role="dialog" aria-modal="true" aria-label="Nova integração">
+            <div className="integ-modal-cab"><h2><span className="integ-modal-tit">Nova integração</span>
+              <button className="integ-btn integ-x" onClick={() => setNovaAberta(false)} aria-label="Fechar">✕</button></h2></div>
+            <div className="integ-modal-corpo">
+              {erro && <div className="integ-msg erro">{erro}</div>}
+              <h3>Empresa / OS do Paralegal</h3>
+              <div className="integ-ajuda">Escolha a OS ou empresa: os dados cadastrais e financeiros vêm do Paralegal, sem redigitar. O tipo é sugerido pelo título da OS.</div>
+              <BuscaParalegal onEscolher={(r) => criarDe({ empresa: r.nome || r.titulo, tipo: r.tipo_sugerido ?? (tipo || "abertura"), ...vinculoDe(r) })} />
+              <h3 style={{ marginTop: 16 }}>Empresa não cadastrada (manual)</h3>
+              <div className="integ-form">
+                <label className="full">Nome da empresa<input value={manual.empresa} onChange={(e) => setManual({ ...manual, empresa: e.target.value })} /></label>
+                <label>Tipo<select value={manual.tipo} onChange={(e) => setManual({ ...manual, tipo: e.target.value })}>{TIPOS.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select></label>
+              </div>
+              <div style={{ marginTop: 8, textAlign: "right" }}>
+                <button className="integ-btn prim" disabled={!manual.empresa.trim()} onClick={() => criarDe(manual)}>Criar sem vínculo</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ===================== MICRO (modal) ===================== */}
       {sel && (
         <div className="integ-modal-fundo" onMouseDown={(e) => { if (e.target === e.currentTarget) fecharModal(); }}>
           <div className="integ-modal" role="dialog" aria-modal="true" aria-label={`Painel de ${sel.empresa}`}>
             <Micro key={sel.id} sel={sel} itens={itensPor.get(sel.id) ?? []} crm={crm.filter((c) => c.integracao_id === sel.id)}
               painel={painel} setPainel={setPainel} acao={acao} msg={msg} setMsg={setMsg} erro={erro}
-              fechar={fecharModal} />
+              fechar={fecharModal} recarregar={carregar} />
           </div>
         </div>
       )}
@@ -330,10 +402,10 @@ export default function PainelIntegracao() {
   );
 }
 
-function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, erro, fechar }: {
+function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, erro, fechar, recarregar }: {
   sel: Integracao; itens: Item[]; crm: Crm[]; painel: Painel; setPainel: (p: Painel) => void;
   acao: (b: Record<string, unknown>, ok?: string) => Promise<unknown>; msg: string | null; setMsg: (m: string | null) => void;
-  erro: string | null; fechar: () => void;
+  erro: string | null; fechar: () => void; recarregar: () => void;
 }) {
   const [emp, setEmp] = useState<Record<string, unknown>>(sel.empresa_dados ?? {});
   const [cab, setCab] = useState({ empresa: sel.empresa, tipo: sel.tipo, status: sel.status, data_ref: sel.data_ref });
@@ -345,6 +417,20 @@ function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, erro, fe
   const [ext, setExt] = useState<Record<string, unknown>>(sel.externa ?? {});
   const [novoCrm, setNovoCrm] = useState({ data: new Date().toLocaleDateString("sv-SE"), categoria: "tratativas", descricao: "" });
   const [salvando, setSalvando] = useState(false);
+  const [pl, setPl] = useState<DadosPL | null>(null);
+  const [vinculando, setVinculando] = useState(false);
+  const temVinculo = vinculada(sel);
+  useEffect(() => {
+    if (!temVinculo) { setPl({ vinculado: false }); return; }
+    let cancel = false;
+    fetch("/api/integracao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "paralegal", id: sel.id }) })
+      .then((r) => r.json()).then((j) => { if (cancel) return; setPl(j?.error ? { vinculado: true, avisos: [j.error] } : j); recarregar(); /* checklist com_contrato pode ter sido sincronizado */ })
+      .catch(() => { if (!cancel) setPl({ vinculado: true, avisos: ["Falha ao ler o Paralegal."] }); });
+    return () => { cancel = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel.id, temVinculo, sel.paralegal_os_id, sel.paralegal_codigo_empresa, sel.paralegal_cnpj]);
+  const plEmp = pl?.vinculado ? pl.empresa ?? {} : null;
+  const plServ = pl?.vinculado && pl.os ? pl.servicos ?? [] : null;
 
   const resp = (emp.responsaveis ?? {}) as Record<string, string>;
   const setE = (k: string, v: unknown) => setEmp((e) => ({ ...e, [k]: v }));
@@ -358,6 +444,20 @@ function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, erro, fe
     setSalvando(false);
   }
 
+  const campoPL = (k: string, rotulo: string, full = false, area = false) => {
+    if (!plEmp) return campo(k, rotulo, full, area);
+    const v = plEmp[k];
+    if (!v) return (
+      <label className={full ? "full" : ""}>{rotulo} <small style={{ color: "var(--muted)" }}>(não há no Paralegal — manual)</small>
+        {area ? <textarea value={str(emp[k])} onChange={(e) => setE(k, e.target.value)} /> : <input value={str(emp[k])} onChange={(e) => setE(k, e.target.value)} />}
+      </label>
+    );
+    return (
+      <label className={full ? "full" : ""} title={`Vindo do Paralegal: ${pl?.origem?.[k] ?? ""}`}>{rotulo} <small style={{ color: "var(--muted)" }}>· Paralegal</small>
+        {area ? <textarea readOnly value={v} /> : <input readOnly value={v} />}
+      </label>
+    );
+  };
   const campo = (k: string, rotulo: string, full = false, area = false) => (
     <label className={full ? "full" : ""}>{rotulo}
       {area ? <textarea value={str(emp[k])} onChange={(e) => setE(k, e.target.value)} />
@@ -372,6 +472,9 @@ function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, erro, fe
           <span className="integ-modal-tit">{sel.empresa}{sel.exemplo && <span className="integ-exemplo">EXEMPLO</span>}
             <small> · {nomeTipo(sel.tipo)} · {mesAno(sel.data_ref)}</small></span>
           <span style={{ display: "flex", gap: 6 }}>
+            {temVinculo
+              ? <button className="integ-btn" title="Remove o vínculo (os dados do Paralegal não são alterados)" onClick={() => { if (window.confirm("Desvincular do Paralegal? Os campos voltam a ser manuais.")) acao({ acao: "desvincular", id: sel.id }, "Vínculo removido."); }}>Desvincular</button>
+              : <button className="integ-btn" onClick={() => setVinculando((v) => !v)}>Vincular ao Paralegal</button>}
             <button className="integ-btn perigo" onClick={() => { if (window.confirm(`Excluir a integração "${sel.empresa}"?`)) { acao({ acao: "excluir", id: sel.id }, "Integração excluída."); fechar(); } }}>Excluir</button>
             <button className="integ-btn integ-x" onClick={fechar} aria-label="Fechar" title="Fechar (Esc)">✕</button>
           </span>
@@ -387,6 +490,20 @@ function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, erro, fe
       <div className="integ-modal-corpo">
       {erro && <div className="integ-msg erro">{erro}</div>}
       {msg && <div className="integ-msg">{msg}</div>}
+      {vinculando && !temVinculo && (
+        <div className="integ-card" style={{ marginBottom: 12 }}>
+          <h3>Vincular ao Paralegal</h3>
+          <BuscaParalegal onEscolher={async (r) => { const ok = await acao({ acao: "vincular", id: sel.id, ...vinculoDe(r) }, "Vinculada ao Paralegal."); if (ok) setVinculando(false); }} />
+        </div>
+      )}
+      {temVinculo && (
+        <div className="integ-ajuda">
+          Vinculada ao Paralegal{sel.paralegal_os_id ? ` · OS ${sel.paralegal_os_id}` : ""}{pl?.os?.titulo ? ` (${pl.os.titulo})` : ""}{sel.paralegal_codigo_empresa ? ` · empresa ${sel.paralegal_codigo_empresa}` : ""}.
+          {" "}Dados marcados &quot;Paralegal&quot; são somente leitura — <b>para corrigir, altere no Paralegal</b>{pl?.link && <> (<a href={pl.link} target="_blank" rel="noreferrer">abrir Paralegal · Controle</a>)</>}.
+          {!pl && " Carregando dados do Paralegal…"}
+          {(pl?.avisos ?? []).map((a) => <div key={a} className="integ-msg erro">{a}</div>)}
+        </div>
+      )}
 
       {painel === "empresa" && (
         <>
@@ -395,12 +512,13 @@ function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, erro, fe
             <label>Tipo<select value={cab.tipo} onChange={(e) => setCab({ ...cab, tipo: e.target.value })}>{TIPOS.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select></label>
             <label>Status<select value={cab.status} onChange={(e) => setCab({ ...cab, status: e.target.value })}>{STATUS.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select></label>
             <label>Data (mês da integração)<input type="date" value={cab.data_ref} onChange={(e) => setCab({ ...cab, data_ref: e.target.value })} /></label>
-            {campo("grupo", "Grupo empresarial")}
-            {campo("razao_social", "Razão social", true)}
-            {campo("endereco", "Endereço", true)}
-            {campo("telefone", "Telefone")}
-            {campo("indicado_por", "Indicado por")}
-            {campo("atividades", "Atividades", true, true)}
+            {campoPL("grupo", "Grupo empresarial")}
+            {campoPL("razao_social", "Razão social", true)}
+            {plEmp && campoPL("cnpj", "CNPJ/CPF")}
+            {campoPL("endereco", "Endereço", true)}
+            {campoPL("telefone", "Telefone")}
+            {campoPL("indicado_por", "Indicado por")}
+            {campoPL("atividades", "Atividades (CNAE)", true, true)}
           </div>
           <h3>Responsáveis por área</h3>
           <div className="integ-form">
@@ -464,8 +582,28 @@ function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, erro, fe
         </>
       )}
 
-      {painel === "fin" && (
+      {painel === "fin" && plServ && (
         <>
+          <h3>Serviços contratados <small style={{ color: "var(--muted)" }}>· Paralegal (OS {pl?.os?.id})</small></h3>
+          <div className="integ-ajuda">Somente leitura — vêm da OS (osfinanceiro: Serviço1–4, ValorServ1–4, ValorTT). Para corrigir, altere no Paralegal.</div>
+          {plServ.map((s, k) => (
+            <div key={k} className="integ-serv"><span>{s.nome || "(sem descrição)"}</span><span>{s.valor == null ? "—" : brl(Number(s.valor))}</span></div>
+          ))}
+          {!plServ.length && <div className="integ-vazio">A OS não tem serviços preenchidos.</div>}
+          <div className="integ-total">Total: {brl(Number(pl?.total ?? 0))}</div>
+          <div className="integ-ajuda">A OS do Paralegal não tem data de vencimento — informe abaixo (manual).</div>
+          <div className="integ-form" style={{ marginTop: 8 }}>
+            <label>Data de vencimento<input type="date" value={venc} onChange={(e) => setVenc(e.target.value)} /></label>
+          </div>
+          <div style={{ marginTop: 12, textAlign: "right" }}>
+            <button className="integ-btn prim" disabled={salvando} onClick={() => salvar({ vencimento: venc || null })}>Salvar vencimento</button>
+          </div>
+        </>
+      )}
+
+      {painel === "fin" && !plServ && (
+        <>
+          {temVinculo && pl && <div className="integ-ajuda">Vínculo sem OS (só empresa): o Paralegal não tem valores para esta empresa — serviços continuam manuais.</div>}
           <h3>Serviços contratados</h3>
           {servicos.map((s, k) => (
             <div key={s.id} className="integ-serv">
@@ -517,9 +655,11 @@ function Micro({ sel, itens, crm, painel, setPainel, acao, msg, setMsg, erro, fe
                 <div className="integ-dep-tit"><b>{NOME_DEPARTAMENTO[d]}</b><Chip nota={notas[d]} /></div>
                 {[...itens].filter((i) => i.departamento === d).sort((a, b) => a.ordem - b.ordem).map((i) => (
                   <div key={i.id} className="integ-check-item">
-                    <span>{i.rotulo}{i.origem !== "manual" && <small style={{ color: "var(--muted)" }}> · {i.origem}</small>}</span>
-                    <button className={`integ-cel ${corItem(i)}`} title="Clique para alterar"
-                      onClick={() => acao({ acao: "checklist", id: sel.id, item_id: i.id })}>{ROT_VALOR[i.valor] ?? i.valor}</button>
+                    <span>{i.rotulo}{i.origem === "paralegal" ? <small style={{ color: "var(--muted)" }}> · vindo do Paralegal</small> : i.origem !== "manual" && <small style={{ color: "var(--muted)" }}> · {i.origem}</small>}</span>
+                    {i.origem === "paralegal"
+                      ? <span className={`integ-cel ${corItem(i)}`} title="Vindo do Paralegal (ControleContrato). Para corrigir, altere no Paralegal.">{ROT_VALOR[i.valor] ?? i.valor}</span>
+                      : <button className={`integ-cel ${corItem(i)}`} title="Clique para alterar"
+                          onClick={() => acao({ acao: "checklist", id: sel.id, item_id: i.id })}>{ROT_VALOR[i.valor] ?? i.valor}</button>}
                   </div>
                 ))}
               </div>
