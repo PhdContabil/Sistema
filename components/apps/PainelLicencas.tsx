@@ -17,7 +17,8 @@ import type { ConselhoCnae, LicencaEmpresa } from "@/lib/licencas";
 import s from "./PainelPadrao.module.css";
 import l from "./PainelLicencas.module.css";
 
-type Aba = "painel" | "empresas" | "medicos" | "conselhos";
+type Aba = "painel" | "empresas" | "licencas" | "medicos" | "conselhos";
+type OrdemLic = "prox" | "longe" | "alfa";
 type Linha = LicencaEmpresa & { sit: SituacaoEmpresa };
 
 const POR_PAGINA = 50;
@@ -102,6 +103,9 @@ export default function PainelLicencas() {
   const [soAcao, setSoAcao] = useState(false);
   const [atencao, setAtencao] = useState<"vencendo" | "vencida">("vencendo");
   const [pagina, setPagina] = useState(0);
+  const [tipoLic, setTipoLic] = useState<TipoLicenca>("visa");
+  const [ordemLic, setOrdemLic] = useState<OrdemLic>("prox");
+  const [faixaLic, setFaixaLic] = useState<"" | Faixa>("");
   const [detalhe, setDetalhe] = useState<Linha | null>(null);
 
   const carregar = useCallback(async () => {
@@ -142,6 +146,40 @@ export default function PainelLicencas() {
     return c;
   }, [todas]);
 
+  // Aba "Licenças": uma licença por vez (VISA, C.L.I. ou Municipal), só as empresas onde ela se aplica.
+  const aplica = (e: Linha, t: TipoLicenca) => !["nao_se_aplica", "pessoa_fisica"].includes(e.sit[t].estado);
+  const qtdPorTipo = useMemo(() => Object.fromEntries(TIPOS.map((t) => [t.id, todas.filter((e) => aplica(e, t.id)).length])) as Record<TipoLicenca, number>, [todas]);
+  const baseLic = useMemo(() => todas.filter((e) => aplica(e, tipoLic)).map((e) => ({ e, sit: e.sit[tipoLic] })), [todas, tipoLic]);
+  const contFaixaLic = useMemo(() => {
+    const c = {} as Record<Faixa, number>;
+    FAIXAS.forEach((f) => { c[f] = 0; });
+    baseLic.forEach(({ sit }) => { c[faixaDe(sit.estado)]++; });
+    return c;
+  }, [baseLic]);
+  const listaLic = useMemo(() => {
+    const q = semAcento(busca.trim());
+    const qDig = busca.replace(/\D/g, "");
+    const chave = (d: number | null) => d == null ? null : d >= 0 ? d : 1_000_000 - d; // futuras primeiro; depois as vencidas mais recentes
+    const alfa = (a: { e: Linha }, b: { e: Linha }) => a.e.empresa.localeCompare(b.e.empresa, "pt-BR");
+    return baseLic.filter(({ e, sit }) => {
+      if (faixaLic && faixaDe(sit.estado) !== faixaLic) return false;
+      if (filtroMunicipio && e.municipio !== filtroMunicipio) return false;
+      if (!q) return true;
+      return semAcento(e.empresa).includes(q)
+        || (qDig.length >= 3 && (e.cnpj ?? "").replace(/\D/g, "").includes(qDig))
+        || String(e.cod_empresa) === busca.trim();
+    }).sort((a, b) => {
+      if (ordemLic === "alfa") return alfa(a, b);
+      const ka = chave(a.sit.dias), kb = chave(b.sit.dias);
+      if (ka == null && kb == null) return alfa(a, b);
+      if (ka == null) return 1;   // sem data sempre no fim
+      if (kb == null) return -1;
+      return (ordemLic === "prox" ? ka - kb : kb - ka) || alfa(a, b);
+    });
+  }, [baseLic, busca, faixaLic, filtroMunicipio, ordemLic]);
+  const totalPagLic = Math.max(1, Math.ceil(listaLic.length / POR_PAGINA));
+  const visiveisLic = listaLic.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
+
   const filtrar = useCallback((base: Linha[], opts: { geral?: "" | Geral; municipio?: string; soAcao?: boolean }) => {
     const q = semAcento(busca.trim());
     const qDig = busca.replace(/\D/g, "");
@@ -162,7 +200,7 @@ export default function PainelLicencas() {
     [filtrar, todas, filtroGeral, filtroMunicipio, soAcao]);
   const medicosFiltrados = useMemo(() => filtrar(medicos, {}), [filtrar, medicos]);
 
-  useEffect(() => { setPagina(0); }, [busca, filtroGeral, filtroMunicipio, soAcao, aba]);
+  useEffect(() => { setPagina(0); }, [busca, filtroGeral, filtroMunicipio, soAcao, aba, tipoLic, ordemLic, faixaLic]);
 
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
   const visiveis = filtradas.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
@@ -225,6 +263,21 @@ export default function PainelLicencas() {
   }
 
   function baixarCsv() {
+    if (aba === "licencas") {
+      const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const cab = ["Código", "Filial", "Empresa", "CNPJ", "Município", "Licença", "Situação", "Vencimento", "Dias", "Texto da planilha"];
+      const corpo = listaLic.map(({ e, sit }) => [
+        e.cod_empresa, e.filial, e.empresa, cnpjTexto(e.cnpj), e.municipio, NOME_TIPO[tipoLic],
+        ESTADO_ROTULO[sit.estado], sit.data ? dataBR(sit.data) : "", sit.dias ?? "", sit.raw,
+      ].map(esc).join(";"));
+      const blob = new Blob(["\uFEFF" + [cab.map(esc).join(";"), ...corpo].join("\r\n")], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `licencas_${tipoLic}_${hoje()}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      return;
+    }
     const cab = ["Código", "Filial", "Empresa", "CNPJ", "Município", "UF", "VISA", "C.L.I.", "Municipal", "Situação geral", "Ação", "Conselho", "Inscrição"];
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const fonte = aba === "medicos" ? medicosFiltrados : filtradas;
@@ -374,6 +427,7 @@ export default function PainelLicencas() {
         {abaBotao("empresas", "Empresas")}
         {abaBotao("medicos", "Serviços médicos")}
         {abaBotao("conselhos", "Conselhos por CNAE")}
+        {abaBotao("licencas", "Licenças")}
         <span className={s.espaco} />
         {atualizadoEm && <span className={s.custo}>Planilha carregada em {dataBR(atualizadoEm)}</span>}
         <button className={s.botao} onClick={carregar} disabled={carregando}>{Ico.atualizar} Atualizar</button>
@@ -496,6 +550,97 @@ export default function PainelLicencas() {
               <button className={s.botao} disabled={pagina === 0} onClick={() => setPagina((p) => p - 1)}>‹ Anterior</button>
               <span>{pagina + 1} / {totalPaginas}</span>
               <button className={s.botao} disabled={pagina >= totalPaginas - 1} onClick={() => setPagina((p) => p + 1)}>Próxima ›</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {aba === "licencas" && (
+        <div className={s.painel}>
+          <div className={s.barra}>
+            {TIPOS.map((t) => (
+              <button key={t.id} type="button" className={`${s.toggle} ${tipoLic === t.id ? s.on : ""}`}
+                      onClick={() => { setTipoLic(t.id); setFaixaLic(""); }}>
+                {t.rotulo} · {qtdPorTipo[t.id].toLocaleString("pt-BR")} empresas
+              </button>
+            ))}
+          </div>
+          <div className={s.barra}>
+            <label className={s.busca}>
+              {Ico.busca}
+              <input placeholder="Buscar por razão social, CNPJ ou código" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            </label>
+            <select className={s.select} value={faixaLic} onChange={(e) => setFaixaLic(e.target.value as "" | Faixa)}>
+              <option value="">Todas as situações</option>
+              {FAIXAS.filter((f) => contFaixaLic[f] > 0).map((f) => <option key={f} value={f}>{FAIXA_ROTULO[f]} ({contFaixaLic[f]})</option>)}
+            </select>
+            <select className={s.select} value={filtroMunicipio} onChange={(e) => setFiltroMunicipio(e.target.value)}>
+              <option value="">Todos os municípios</option>
+              {municipios.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+            <select className={s.select} value={ordemLic} onChange={(e) => setOrdemLic(e.target.value as OrdemLic)} title="Ordenar a lista">
+              <option value="prox">Vencimento: do mais próximo ao mais distante</option>
+              <option value="longe">Vencimento: do mais distante ao mais próximo</option>
+              <option value="alfa">Ordem alfabética</option>
+            </select>
+            <span className={s.espaco} />
+            <label className={s.custo} title="Quantos dias antes do vencimento a licença passa a aparecer como “Vencendo”">
+              Alerta:
+              <select className={s.select} value={diasAlerta} onChange={(e) => setDiasAlerta(Number(e.target.value))}>
+                {JANELAS_ALERTA.map((d) => <option key={d} value={d}>{d} dias</option>)}
+              </select>
+            </label>
+            <button className={s.botao} onClick={baixarCsv} disabled={!listaLic.length}>{Ico.csv} Exportar CSV</button>
+          </div>
+          <div className={l.nota} style={{ paddingTop: 12 }}>
+            <strong>{NOME_TIPO[tipoLic]}</strong> – {qtdPorTipo[tipoLic].toLocaleString("pt-BR")} empresas com esta licença
+            {listaLic.length !== qtdPorTipo[tipoLic] && ` · mostrando ${listaLic.length.toLocaleString("pt-BR")}`}.
+            {" "}Quem não precisa dela (“Não se aplica”) e as pessoas físicas ficam fora desta lista.
+          </div>
+          <div className={s.tabelaWrap}>
+            <table className={s.tabela}>
+              <thead>
+                <tr><th>Empresa</th><th>Município</th><th>Situação</th><th>Vencimento</th><th>Texto da planilha</th><th className={s.colAcoes}>Ver</th></tr>
+              </thead>
+              <tbody>
+                {carregando && <tr><td className={s.vazio} colSpan={6}>Carregando licenças…</td></tr>}
+                {!carregando && listaLic.length === 0 && <tr><td className={s.vazio} colSpan={6}>Nenhuma empresa com esses filtros.</td></tr>}
+                {!carregando && visiveisLic.map(({ e, sit }) => (
+                  <tr key={e.id}>
+                    <td>
+                      <div className={s.empresa}>
+                        <span className={s.avatar}>{iniciais(e.empresa)}</span>
+                        <div>
+                          <div className={s.empresaNome}>{e.empresa}</div>
+                          <div className={s.empresaSub}>{cnpjTexto(e.cnpj)} · cód. {e.cod_empresa}{e.filial > 1 && <> · filial {e.filial}</>}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><div>{e.municipio ?? "—"}</div><div className={s.dataSub}>{e.uf ?? ""}</div></td>
+                    <td><span className={s.pill} style={tom(ESTADO_TOM[sit.estado])}><i />{ESTADO_ROTULO[sit.estado]}</span></td>
+                    <td>
+                      {sit.data
+                        ? <><div>{dataBR(sit.data)}</div><div className={s.dataSub}>{prazoTexto(sit.dias)}</div></>
+                        : <span className={s.dataSub}>—</span>}
+                    </td>
+                    <td><span className={s.dataSub}>{sit.raw || "—"}{tipoLic === "municipal" && "viaCli" in sit && sit.viaCli ? " (vale a C.L.I.)" : ""}</span></td>
+                    <td className={s.colAcoes}>
+                      <button className={s.icone} title="Ver detalhes" onClick={() => setDetalhe(e)}>{Ico.olho}</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className={s.rodape}>
+            <span>
+              {listaLic.length ? `${pagina * POR_PAGINA + 1}–${Math.min((pagina + 1) * POR_PAGINA, listaLic.length)} de ` : ""}
+              {listaLic.length.toLocaleString("pt-BR")} empresa(s)
+            </span>
+            <div className={s.paginas}>
+              <button className={s.botao} disabled={pagina === 0} onClick={() => setPagina((p) => p - 1)}>‹ Anterior</button>
+              <span>{pagina + 1} / {totalPagLic}</span>
+              <button className={s.botao} disabled={pagina >= totalPagLic - 1} onClick={() => setPagina((p) => p + 1)}>Próxima ›</button>
             </div>
           </div>
         </div>
