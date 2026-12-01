@@ -92,6 +92,8 @@ export interface EmissaoProcuracao {
   idem: string;
   email: string;
   simular?: boolean;
+  /** Nº da DPS escolhido na tela (opcional). */
+  nDps?: number;
 }
 
 /** Reserva o número da DPS, assina com o certificado da PHD e envia. */
@@ -121,11 +123,14 @@ export async function emitirPorProcuracao(e: EmissaoProcuracao): Promise<Respost
   if (ja?.status === "emitida") return { ok: true, ja_emitida: true, id: ja.id, chave: ja.chave_acesso, numero: ja.nnfse, serie: ja.serie_dps, dhProc: ja.dh_proc, ambiente: ja.ambiente };
   if (ja) return { ok: false, erro: "Esta nota já está sendo emitida (ou ficou sem resposta). Confira no portal antes de tentar de novo." };
 
-  // Número da DPS único por CNPJ + série + ambiente; E0014 = número já usado → próximo.
-  for (let tentativa = 0; tentativa < 8; tentativa++) {
+  // Número da DPS único por CNPJ + série + ambiente; E0014 = número já usado (o cliente já emitiu
+  // com essa série em outro sistema) → salta 1, 2, 4, 8… à frente até achar um livre (a numeração
+  // da DPS não precisa ser seguida). nDps informado na tela: usa esse número na 1ª tentativa.
+  let pulo = 1;
+  for (let tentativa = 0; tentativa < 24; tentativa++) {
     const { data: ult } = await sb.from("mei_nfse").select("ndps").eq("cnpj", cfg.cnpj).eq("serie_dps", cfg.serie).eq("ambiente", cfg.ambiente)
       .order("ndps", { ascending: false }).limit(1);
-    const nDPS = Number(ult?.[0]?.ndps ?? 0) + 1;
+    const nDPS = tentativa === 0 && e.nDps && e.nDps > 0 ? Math.floor(e.nDps) : Number(ult?.[0]?.ndps ?? 0) + pulo;
     const { data: linha, error } = await sb.from("mei_nfse").insert({
       origem: e.origem, codigoempresa: e.codigoempresa, cnpj: cfg.cnpj, serie_dps: cfg.serie, ndps: nDPS, ambiente: cfg.ambiente, status: "emitindo", idem,
       dcompet: nota.dCompet, valor: nota.valor, tomador_doc: tomador?.cpf_cnpj ?? null, tomador_nome: tomador?.razao_social ?? null,
@@ -156,6 +161,7 @@ export async function emitirPorProcuracao(e: EmissaoProcuracao): Promise<Respost
     }
     if (r.codigos.includes("E0014")) {
       await sb.from("mei_nfse").update({ status: "numero_usado", idem: null, erro: r.erro, codigos: r.codigos, atualizado_em: agora() }).eq("id", linha.id);
+      pulo = Math.min(pulo * 2, 1_000_000);
       continue;
     }
     // E0120: o município do prestador não tem cadastro de contribuintes no Portal Nacional, então a
@@ -170,7 +176,7 @@ export async function emitirPorProcuracao(e: EmissaoProcuracao): Promise<Respost
     const dica = /procura|represent|autoriza|certificado/i.test(r.erro) ? " — Possível falta de procuração eletrônica do cliente para a PHD no Emissor Nacional." : "";
     return { ok: false, erro: r.erro + dica, codigos: r.codigos };
   }
-  return { ok: false, erro: "Não achei um número de DPS livre depois de 8 tentativas. Avise a T.I." };
+  return { ok: false, erro: "Não achei um número de DPS livre. Informe o nº da DPS (próximo do último usado pelo cliente) e tente de novo." };
 }
 
 /** Guarda o motivo de o Portal não ter entregue o DANFSe oficial (diagnóstico). */

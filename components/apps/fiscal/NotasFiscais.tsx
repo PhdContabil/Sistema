@@ -42,7 +42,7 @@ interface NotaEmitida {
 
 const hoje = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
 const novaIdem = (cod: number) => `fiscal-nfse-${cod}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-const FORM_VAZIO = { data: hoje(), valor: "", descricao: "", infoCompl: "", cTribNac: "", cTribMun: "", cNBS: "", tomadorDoc: "", tomadorNome: "" };
+const FORM_VAZIO = { data: hoje(), valor: "", descricao: "", infoCompl: "", cTribNac: "", cTribMun: "", cNBS: "", tomadorDoc: "", tomadorNome: "", nDps: "" };
 type Modo = "tabela" | "matriz";
 
 function useModo(chave: string): [Modo, (m: Modo) => void] {
@@ -166,7 +166,7 @@ export default function NotasFiscais() {
     try {
       const r = await fetch("/api/fiscal/nfse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         codigoempresa: emp.codigoempresa, data: f.data, valor, descricao: f.descricao, infoCompl: f.infoCompl,
-        cTribNac: f.cTribNac, cTribMun: f.cTribMun || undefined, cNBS: f.cNBS, tomadorDoc: doc || null, tomadorNome: f.tomadorNome || null, idem,
+        cTribNac: f.cTribNac, cTribMun: f.cTribMun || undefined, cNBS: f.cNBS, tomadorDoc: doc || null, tomadorNome: f.tomadorNome || null, nDps: Number(f.nDps) || null, idem,
       }) });
       const j = await r.json();
       if (!j.ok) { setErro(j.erro ?? j.error ?? `Erro ${r.status}`); return; }
@@ -436,10 +436,11 @@ export default function NotasFiscais() {
           {emp && podeEmitir && (
             <div>
               <Secao titulo="Serviço">
-                <div style={linha("1fr 1fr 1fr")}>
+                <div style={linha("1fr 1fr 1fr 1fr")}>
                   <Campo label="Data de competência *"><input type="date" style={st.input} value={f.data} max={hoje()} onChange={(e) => setF({ ...f, data: e.target.value })} /></Campo>
                   <Campo label="Valor (R$) *"><input style={st.input} value={f.valor} placeholder="0,00" onChange={(e) => setF({ ...f, valor: e.target.value })} /></Campo>
                   <Campo label="Cód. municipal"><input style={st.input} value={f.cTribMun} placeholder="Só se o município exigir" maxLength={3} onChange={(e) => setF({ ...f, cTribMun: e.target.value.replace(/\D/g, "") })} /></Campo>
+                  <Campo label="Nº da DPS"><input style={st.input} value={f.nDps} placeholder="Automático" maxLength={15} title="Deixe em branco: o Núcleo usa o próximo livre. Preencha se o cliente já emitiu com outro sistema." onChange={(e) => setF({ ...f, nDps: e.target.value.replace(/\D/g, "") })} /></Campo>
                 </div>
                 <div style={linha("1fr")}>
                   <Campo label="Código de tributação nacional *">
