@@ -119,7 +119,7 @@ test("relatório: vence em até 30 dias", () => {
   ];
   const r = vencimentosProximos(linhas, HOJE, 30);
   assert.deepEqual(r.map((x) => `${x.cod}:${x.licenca}:${x.data}`), [
-    "1:C.L.I.:2026-12-05", "1:VISA:2026-12-10", "3:VISA:2026-12-15", "2:CREMESP:2026-12-20", "2:C.L.I.:2026-12-30",
+    "1:C.L.I.:2026-12-05", "1:VISA:2026-12-10", "3:VISA:2026-12-15", "2:Conselho de classe:2026-12-20", "2:C.L.I.:2026-12-30",
   ]);
   const html = htmlRelatorioVencimentos(r, HOJE, 30, "https://x/y", 1);
   assert.ok(html.includes("A LTDA") && html.includes("05/12/2026") && html.includes("já estão com licença vencida"));

@@ -290,7 +290,7 @@ export interface LinhaRelatorio extends LinhaLicenca {
 export interface VencimentoProximo {
   empresa: string; cod: number; municipio: string | null; licenca: string; data: string; dias: number;
 }
-const NOME_LICENCA: Record<TipoLicenca, string> = { visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho: "CREMESP" };
+const NOME_LICENCA: Record<TipoLicenca, string> = { visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho: "Conselho de classe" };
 
 export function vencimentosProximos(linhas: LinhaRelatorio[], hoje: string, dias = 30): VencimentoProximo[] {
   const out: VencimentoProximo[] = [];

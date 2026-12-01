@@ -28,12 +28,12 @@ const TIPOS: { id: TipoLicenca; rotulo: string }[] = [
   { id: "visa", rotulo: "VISA" },
   { id: "cli", rotulo: "C.L.I." },
   { id: "municipal", rotulo: "Municipal" },
-  { id: "conselho", rotulo: "CREMESP" },
+  { id: "conselho", rotulo: "Conselho de classe" },
 ];
-const NOME_TIPO: Record<TipoLicenca, string> = { visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho: "CREMESP" };
+const NOME_TIPO: Record<TipoLicenca, string> = { visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho: "Conselho de classe" };
 
 const ROTULO_CAMPO: Record<string, string> = {
-  visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho_venc: "CREMESP (vencimento)", conselho: "Conselho",
+  visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho_venc: "Conselho de classe (vencimento)", conselho: "Conselho",
   inscricao: "Inscrição", observacoes: "Observações", municipio: "Município", uf: "UF", cnae: "CNAE", cadastro: "Cadastro",
 };
 const semAcento = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -258,7 +258,9 @@ export default function PainelLicencas() {
     const linha: Record<string, number | string> = { tipo: t.rotulo };
     FAIXAS.forEach((f) => { linha[f] = 0; });
     todas.forEach((e) => {
-      const sit = t.id === "visa" ? e.sit.visa : t.id === "cli" ? e.sit.cli : e.sit.municipal;
+      const sit = e.sit[t.id];
+      // Conselho de classe só existe para quem tem o registro: não conta quem "não se aplica".
+      if (t.id === "conselho" && sit.estado === "nao_se_aplica") return;
       linha[faixaDe(sit.estado)] = (linha[faixaDe(sit.estado)] as number) + 1;
     });
     return linha;
@@ -559,7 +561,7 @@ export default function PainelLicencas() {
                   <BarChart data={porTipo} layout="vertical" margin={{ left: 4, right: 12, top: 0, bottom: 0 }}>
                     <CartesianGrid horizontal={false} stroke="var(--border)" />
                     <XAxis type="number" tick={{ fill: "var(--muted)", fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis type="category" dataKey="tipo" width={68} tick={{ fill: "var(--text)", fontSize: 12 }} axisLine={false} tickLine={false} />
+                    <YAxis type="category" dataKey="tipo" width={118} tick={{ fill: "var(--text)", fontSize: 12 }} axisLine={false} tickLine={false} />
                     <Tooltip cursor={{ fill: "transparent" }} contentStyle={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12 }}
                              formatter={(v: number, n: string) => [v, FAIXA_ROTULO[n as Faixa] ?? n]} />
                     {FAIXAS.map((f) => <Bar key={f} dataKey={f} stackId="a" fill={FAIXA_TOM[f]} />)}
@@ -662,7 +664,7 @@ export default function PainelLicencas() {
           <div className={l.nota} style={{ paddingTop: 12 }}>
             <strong>{NOME_TIPO[tipoLic]}</strong> – {qtdPorTipo[tipoLic].toLocaleString("pt-BR")} empresas com esta licença
             {listaLic.length !== qtdPorTipo[tipoLic] && ` · mostrando ${listaLic.length.toLocaleString("pt-BR")}`}.
-            {" "}Quem não precisa dela (“Não se aplica”) fica fora desta lista.{tipoLic === "conselho" && " Aqui entram só as empresas com CREMESP (CRM-SP)."}
+            {" "}Quem não precisa dela (“Não se aplica”) fica fora desta lista.{tipoLic === "conselho" && " Aqui entram só as empresas com registro no conselho de classe que tem vencimento controlado (CREMESP)."}
           </div>
           <div className={s.tabelaWrap}>
             <table className={s.tabela}>
@@ -775,7 +777,7 @@ export default function PainelLicencas() {
                 ["VISA", detalhe.sit.visa, detalhe.visa, false],
                 ["C.L.I.", detalhe.sit.cli, detalhe.cli, false],
                 ...(detalhe.aba === "todas" ? [["Licença Municipal", detalhe.sit.municipal, detalhe.municipal, detalhe.sit.municipal.viaCli] as const] : []),
-                ...(temCremesp(detalhe.conselho) ? [["CREMESP (registro)", detalhe.sit.conselho, detalhe.conselho_venc, false] as const] : []),
+                ...(temCremesp(detalhe.conselho) ? [["Conselho de classe (registro)", detalhe.sit.conselho, detalhe.conselho_venc, false] as const] : []),
               ] as const).map(([nome, sit, raw, via]) => (
                 <div className={s.campo} key={nome}>
                   <span className={s.campoRotulo}>{nome}</span>

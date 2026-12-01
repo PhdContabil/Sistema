@@ -94,10 +94,10 @@ export async function atualizarLicenca(id: number, alt: AlteracaoLicenca, email:
     if (entrada === undefined) continue;
     // Licença em dia fica travada: só se edita o que está vencendo, vencido ou sem informação.
     if (!licencaEditavel(sitAtual[tipo].estado)) {
-      throw new ErroLicenca(`${tipo === "conselho" ? "CREMESP" : tipo === "cli" ? "C.L.I." : tipo.toUpperCase()} está em dia: a edição só é liberada quando entrar no prazo de alerta ou estiver vencida / sem informação.`, 409);
+      throw new ErroLicenca(`${tipo === "conselho" ? "Conselho de classe" : tipo === "cli" ? "C.L.I." : tipo.toUpperCase()} está em dia: a edição só é liberada quando entrar no prazo de alerta ou estiver vencida / sem informação.`, 409);
     }
     const r = validarValorLicenca(tipo, entrada);
-    if (!r.ok) throw new ErroLicenca(`${tipo === "conselho" ? "Vencimento do CREMESP" : tipo.toUpperCase()}: ${r.erro}`);
+    if (!r.ok) throw new ErroLicenca(`${tipo === "conselho" ? "Vencimento do conselho de classe" : tipo.toUpperCase()}: ${r.erro}`);
     novo[COLUNA_LICENCA[tipo]] = r.valor || null;
   }
   for (const c of CAMPOS_TEXTO) {
