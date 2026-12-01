@@ -13,6 +13,7 @@ import { problemasConfig } from "./nacional-formato";
 import { emitirNacional, consultarNfse, ibgePorCep, conferirCertificado, baixarDanfseOficial, NacionalError } from "./nacional";
 import { carregarEmpresa } from "./empresas";
 import { gerarDanfse } from "./danfse";
+import { elegivel, emPool, motivoAgrupado, proximaRodada } from "./agendador";
 import { gravarNfseNoQuestor } from "../questor";
 import { consultarCliente, uploadArquivo, importarDocumento, hasQuestorZenToken, ClienteNaoEncontradoError } from "../questor-zen";
 
@@ -269,7 +270,10 @@ export async function baixarEPublicar(id: number, opts: { aceitarProvisorio?: bo
     if (!xml) return { status: "pendente", mensagem: "A Sefin ainda não devolveu o XML da NFS-e. Tente de novo em alguns minutos." };
     await sb.from("nfse_notas").update({ nfse_xml: xml }).eq("id", id);
   }
-  const { bytes, origem } = await pdfOficialOuLocal(l, xml);
+  // Já está no Zen e o PDF existe: não pede de novo ao Portal (só falta o Questor, se faltar).
+  const { bytes, origem } = l.zen_documento_id && l.pdf_ok
+    ? { bytes: Buffer.alloc(0), origem: ((l as LinhaNfse & { pdf_origem?: string }).pdf_origem === "oficial" ? "oficial" : "local") as "oficial" | "local" }
+    : await pdfOficialOuLocal(l, xml);
   await sb.from("nfse_notas").update({ pdf_ok: true, atualizado_em: new Date().toISOString() }).eq("id", id);
   const numero = l.numero_nota ?? String(l.rps_numero);
 
@@ -291,7 +295,7 @@ export async function baixarEPublicar(id: number, opts: { aceitarProvisorio?: bo
 
   // Para o Zen só vai a nota oficial do Portal; se ela não veio, fica pendente para tentar de novo.
   if (origem !== "oficial" && !l.zen_documento_id && l.ambiente === 1) {
-    return { status: "pendente", mensagem: `NFS-e ${l.numero_nota ?? l.rps_numero}: emitida; o Portal ainda não devolveu o PDF oficial. O sistema tenta de novo sozinho a cada 10 minutos.` };
+    return { status: "pendente", mensagem: `NFS-e ${l.numero_nota ?? l.rps_numero}: emitida; o Portal ainda não devolveu o PDF oficial. O sistema tenta de novo sozinho a cada hora.` };
   }
   if (l.zen_documento_id) return { status: "ok", mensagem: `NFS-e ${numero}: PDF ok, já estava no Zen.` };
   if (l.ambiente !== 1) return { status: "ok", mensagem: `NFS-e ${numero}: PDF ok (teste — não vai para o Zen).` };
@@ -329,11 +333,17 @@ async function pdfOficialOuLocal(l: LinhaNfse, xml: string): Promise<{ bytes: Bu
       await sb.from("nfse_notas").update({ pdf_origem: "oficial", pdf_oficial_erro: null }).eq("id", l.id);
       return { bytes: r.pdf, origem: "oficial" };
     }
-    await sb.from("nfse_notas").update({ pdf_origem: "local", pdf_oficial_erro: r.motivo.slice(0, 400) }).eq("id", l.id);
+    await registrarFalhaOficial(l, r.motivo);
   } catch (e) {
-    await sb.from("nfse_notas").update({ pdf_origem: "local", pdf_oficial_erro: e instanceof Error ? e.message.slice(0, 400) : "falha" }).eq("id", l.id);
+    await registrarFalhaOficial(l, e instanceof Error ? e.message : "falha");
   }
   return { bytes: await gerarDanfse(xml, l.chave_acesso!, l.ambiente ?? 2), origem: "local" };
+}
+
+/** Guarda o motivo; não rebaixa para "local" uma nota que já teve o oficial (ex.: já publicada no Zen). */
+async function registrarFalhaOficial(l: LinhaNfse, motivo: string) {
+  const jaOficial = (l as LinhaNfse & { pdf_origem?: string }).pdf_origem === "oficial";
+  await db().from("nfse_notas").update(jaOficial ? { pdf_oficial_erro: motivo.slice(0, 400) } : { pdf_origem: "local", pdf_oficial_erro: motivo.slice(0, 400) }).eq("id", l.id);
 }
 
 /** PDF da nota para abrir/baixar na tela. */
@@ -349,27 +359,66 @@ export async function pdfDaNota(id: number): Promise<{ nome: string; bytes: Buff
  * Agendador (pg_cron a cada 10 min): tenta de novo PDF oficial, Zen e Questor
  * das notas emitidas que ainda não fecharam. Para antes do tempo da função.
  */
-export async function processarPendentesPdf(limite = 40, orcamentoMs = 35_000) {
+type LinhaPend = { id: number; zen_documento_id: string | null; pdf_ok: boolean; pdf_origem: string | null; questor_ok: boolean | null; rps_serie: string;
+  codigoempresa: number; tomador: { cpf_cnpj?: string } | null; pdf_tentativas: number | null; pdf_ultima_tentativa: string | null; emitido_em: string | null;
+  pdf_oficial_erro: string | null; zen_erro: string | null };
+
+/** Todas as emitidas em produção que ainda não fecharam (PDF, Zen ou Questor), mais antigas primeiro. */
+async function pendentesPdf(): Promise<LinhaPend[]> {
+  const todas: LinhaPend[] = [];
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await db().from("nfse_notas")
+      .select("id,zen_documento_id,pdf_ok,pdf_origem,questor_ok,rps_serie,codigoempresa,tomador,pdf_tentativas,pdf_ultima_tentativa,emitido_em,pdf_oficial_erro,zen_erro")
+      .eq("status", "emitida").eq("ambiente", 1)
+      .order("emitido_em", { ascending: true, nullsFirst: true }).order("id").range(de, de + 999);
+    if (error) throw new Error(error.message);
+    todas.push(...((data ?? []) as LinhaPend[]));
+    if ((data ?? []).length < 1000) break;
+  }
+  return todas.filter((n) => !n.pdf_ok || (!n.zen_documento_id && n.tomador?.cpf_cnpj)
+    || (!n.questor_ok && n.codigoempresa === 725 && n.rps_serie !== SERIE_AVULSA));
+}
+
+/**
+ * Agendador (pg_cron de hora em hora, encadeado): tenta de novo PDF oficial,
+ * Zen e Questor das notas que não fecharam — mais antigas primeiro, várias ao
+ * mesmo tempo, com espera crescente por nota (nunca desiste). Para antes do
+ * limite da função e devolve quantas ainda estão na vez ("restantes"); o
+ * pg_cron chama de novo até zerar.
+ */
+export async function processarPendentesPdf(orcamentoMs = 40_000, concorrencia = 4) {
   const inicio = Date.now();
-  const { data } = await db().from("nfse_notas")
-    .select("id,zen_documento_id,pdf_ok,pdf_origem,questor_ok,rps_serie,codigoempresa,tomador")
-    .eq("status", "emitida").eq("ambiente", 1)
-    .order("pdf_ultima_tentativa", { ascending: true, nullsFirst: true }).limit(200);
-  const pend = (data ?? []).filter((n) =>
-    !n.pdf_ok || (!n.zen_documento_id && (n.tomador as { cpf_cnpj?: string })?.cpf_cnpj)
-    || (!n.questor_ok && n.codigoempresa === 725 && n.rps_serie !== SERIE_AVULSA)).slice(0, limite);
-  const res = { tentadas: 0, ok: 0, pendentes: 0, erros: 0, restantes: 0 };
-  for (const n of pend) {
-    // Para com folga antes dos 60 s da função (houve 504 com uma nota lenta no fim da rodada).
-    const restante = orcamentoMs - (Date.now() - inicio);
-    if (restante < 8_000) break;
-    res.tentadas++;
+  const pend = await pendentesPdf();
+  const naVez = pend.filter((n) => elegivel(n));
+  const res = { pendentesTotal: pend.length, naVez: naVez.length, tentadas: 0, ok: 0, pendentes: 0, erros: 0, restantes: 0, emEspera: pend.length - naVez.length };
+  const fim = inicio + orcamentoMs;
+  res.tentadas = await emPool(naVez, concorrencia, fim - 12_000, async (n) => {
+    // Uma nota lenta não segura a rodada: corta no prazo (ela fica para a próxima chamada).
     const r = await Promise.race([
       baixarEPublicar(n.id).catch(() => ({ status: "erro" as const, mensagem: "" })),
-      new Promise<{ status: "pendente"; mensagem: string }>((ok) => setTimeout(() => ok({ status: "pendente", mensagem: "tempo da rodada" }), restante)),
+      new Promise<{ status: "pendente"; mensagem: string }>((ok) => setTimeout(() => ok({ status: "pendente", mensagem: "tempo da rodada" }), Math.max(1_000, fim - Date.now()))),
     ]);
     if (r.status === "ok") res.ok++; else if (r.status === "pendente") res.pendentes++; else res.erros++;
-  }
-  res.restantes = pend.length - res.tentadas;
+  });
+  res.restantes = naVez.length - res.tentadas;
   return res;
+}
+
+/** Resumo para a tela: aguardando DANFSe oficial, aguardando Zen, última rodada, próxima e motivos agrupados. */
+export async function resumoPendentesPdf(codigoempresa?: number) {
+  const pend = (await pendentesPdf()).filter((n) => codigoempresa == null || n.codigoempresa === codigoempresa);
+  const semOficial = pend.filter((n) => !n.zen_documento_id && n.pdf_origem !== "oficial");
+  const aguardaZen = pend.filter((n) => !n.zen_documento_id && n.pdf_origem === "oficial" && n.tomador?.cpf_cnpj);
+  const motivos: Record<string, number> = {};
+  for (const n of [...semOficial, ...aguardaZen]) {
+    const m = motivoAgrupado(n.pdf_origem === "oficial" ? null : n.pdf_oficial_erro, n.zen_erro);
+    motivos[m] = (motivos[m] ?? 0) + 1;
+  }
+  const ultima = pend.map((n) => n.pdf_ultima_tentativa).filter(Boolean).sort().pop() ?? null;
+  const maisAntiga = semOficial.map((n) => n.emitido_em).filter(Boolean).sort()[0] ?? null;
+  return {
+    aguardandoOficial: semOficial.length, aguardandoZen: aguardaZen.length, emEspera: pend.filter((n) => !elegivel(n)).length,
+    ultimaTentativa: ultima, proximaRodada: proximaRodada().toISOString(), maisAntiga,
+    motivos: Object.entries(motivos).sort((a, b) => b[1] - a[1]).map(([motivo, qtd]) => ({ motivo, qtd })),
+  };
 }

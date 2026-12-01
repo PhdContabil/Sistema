@@ -10,6 +10,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { getCurrentUser } from "@/lib/societario/supabase-server";
 import { obterNivelAcesso, podeAcessarApp } from "@/lib/acesso";
 import { proximoValor } from "./pontuacao";
+import { buscarParalegal, dadosParalegal } from "./paralegal";
+import { soDigitos } from "./paralegal-mapa";
 
 export const MODULO_ID = "integracao";
 export const APP_NOME = "Painel de Integração";
@@ -53,17 +55,39 @@ export async function carregarTudo() {
 const texto = (v: unknown, max = 4000) => (typeof v === "string" ? v.slice(0, max) : null);
 const dataOk = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 
+/** Campos de vínculo com o Paralegal vindos do corpo (ver migration 20261203). */
+function vinculo(body: Record<string, unknown>) {
+  const os = texto(body.paralegal_os_id, 40)?.trim() || null;
+  const cod = texto(body.paralegal_codigo_empresa, 40)?.trim() || null;
+  const cnpj = soDigitos(body.paralegal_cnpj) || null;
+  return { paralegal_os_id: os, paralegal_codigo_empresa: cod, paralegal_cnpj: cnpj };
+}
+
+/** Reflete o status do contrato do Paralegal no item com_contrato (origem = 'paralegal'). */
+async function sincronizarContrato(c: SupabaseClient, id: number, status: string | null) {
+  const atual = await c.from("integ_checklist").select("id,valor,origem").eq("integracao_id", id).eq("item_chave", "com_contrato").maybeSingle();
+  if (atual.error || !atual.data) return;
+  if (status) {
+    if (atual.data.valor !== status || atual.data.origem !== "paralegal")
+      await c.from("integ_checklist").update({ valor: status, origem: "paralegal", atualizado_em: new Date().toISOString(), atualizado_por: "paralegal" }).eq("id", atual.data.id);
+  } else if (atual.data.origem === "paralegal") {
+    await c.from("integ_checklist").update({ origem: "manual" }).eq("id", atual.data.id);
+  }
+}
+
 export async function executarAcao(body: Record<string, unknown>, email: string) {
   const c = db();
   const acao = body.acao;
   const id = Number(body.id);
+
+  if (acao === "paralegal_buscar") return buscarParalegal(texto(body.q, 100) ?? "");
 
   if (acao === "criar") {
     const empresa = texto(body.empresa, 200)?.trim();
     if (!empresa) throw new Error("Informe a empresa.");
     const tipo = TIPOS.includes(body.tipo as never) ? body.tipo : "abertura";
     const { data, error } = await c.from("integ_integracao").insert({
-      empresa, tipo, data_ref: dataOk(body.data_ref) ?? new Date().toISOString().slice(0, 10),
+      empresa, tipo, ...vinculo(body), data_ref: dataOk(body.data_ref) ?? new Date().toISOString().slice(0, 10),
       criado_por: email, atualizado_por: email,
     }).select("id").single();
     if (error) throw new Error(error.message);
@@ -95,6 +119,30 @@ export async function executarAcao(body: Record<string, unknown>, email: string)
     return { ok: true };
   }
 
+  if (acao === "vincular") {
+    const v = vinculo(body);
+    if (!v.paralegal_os_id && !v.paralegal_codigo_empresa && !v.paralegal_cnpj) throw new Error("Escolha a OS/empresa do Paralegal.");
+    const { error } = await c.from("integ_integracao").update({ ...v, atualizado_em: new Date().toISOString(), atualizado_por: email }).eq("id", id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  }
+
+  if (acao === "desvincular") {
+    const { error } = await c.from("integ_integracao").update({ paralegal_os_id: null, paralegal_codigo_empresa: null, paralegal_cnpj: null, atualizado_em: new Date().toISOString(), atualizado_por: email }).eq("id", id);
+    if (error) throw new Error(error.message);
+    await sincronizarContrato(c, id, null);
+    return { ok: true };
+  }
+
+  if (acao === "paralegal") {
+    const r = await c.from("integ_integracao").select("paralegal_os_id,paralegal_codigo_empresa,paralegal_cnpj").eq("id", id).single();
+    if (r.error) throw new Error(r.error.message);
+    if (!r.data.paralegal_os_id && !r.data.paralegal_codigo_empresa && !r.data.paralegal_cnpj) return { vinculado: false };
+    const d = await dadosParalegal(r.data);
+    await sincronizarContrato(c, id, d.contrato?.status ?? null);
+    return { vinculado: true, ...d };
+  }
+
   if (acao === "excluir") {
     const { error } = await c.from("integ_integracao").delete().eq("id", id);
     if (error) throw new Error(error.message);
@@ -103,8 +151,9 @@ export async function executarAcao(body: Record<string, unknown>, email: string)
 
   if (acao === "checklist") {
     const itemId = Number(body.item_id);
-    const atual = await c.from("integ_checklist").select("tipo,valor").eq("id", itemId).eq("integracao_id", id).single();
+    const atual = await c.from("integ_checklist").select("tipo,valor,origem").eq("id", itemId).eq("integracao_id", id).single();
     if (atual.error) throw new Error(atual.error.message);
+    if (atual.data.origem === "paralegal") throw new Error("Este item vem do Paralegal. Para corrigir, altere no Paralegal.");
     const valor = typeof body.valor === "string" ? body.valor : proximoValor(atual.data.tipo, atual.data.valor);
     const { error } = await c.from("integ_checklist").update({ valor, atualizado_em: new Date().toISOString(), atualizado_por: email })
       .eq("id", itemId).eq("integracao_id", id);
