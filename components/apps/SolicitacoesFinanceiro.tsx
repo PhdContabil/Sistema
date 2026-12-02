@@ -90,6 +90,8 @@ function Modal({ titulo, fechar, children, fixo }: { titulo: string; fechar: () 
 }
 
 const campo: React.CSSProperties = { display: "grid", gap: 4, fontSize: 12, color: "var(--muted)" };
+/** Input que cabe na coluna do grid (o .search tem largura mínima própria). */
+const cabe: React.CSSProperties = { width: "100%", minWidth: 0, boxSizing: "border-box" };
 
 type ItemForm = { item: string; quantidade: string; valor: string; link: string; descricao: string };
 const ITEM_VAZIO: ItemForm = { item: "", quantidade: "1", valor: "", link: "", descricao: "" };
@@ -187,22 +189,22 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
             {reemb.forma === "pix" ? (
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr)", gap: 8 }}>
                 <label style={campo}>Tipo de chave
-                  <select className="search" value={reemb.pix_tipo} onChange={(e) => setReemb({ ...reemb, pix_tipo: e.target.value })}>
+                  <select className="search" style={cabe} value={reemb.pix_tipo} onChange={(e) => setReemb({ ...reemb, pix_tipo: e.target.value })}>
                     <option value="cpf">CPF</option><option value="telefone">Celular</option><option value="email">E-mail</option><option value="aleatoria">Chave aleatória</option>
                   </select>
                 </label>
-                <label style={campo}>Chave Pix *<input className="search" value={reemb.pix_chave} onChange={(e) => setReemb({ ...reemb, pix_chave: e.target.value })} /></label>
+                <label style={campo}>Chave Pix *<input className="search" style={cabe} value={reemb.pix_chave} onChange={(e) => setReemb({ ...reemb, pix_chave: e.target.value })} /></label>
               </div>
             ) : (
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)", gap: 8 }}>
-                <label style={campo}>Banco *<input className="search" value={reemb.banco} onChange={(e) => setReemb({ ...reemb, banco: e.target.value })} /></label>
-                <label style={campo}>Agência *<input className="search" value={reemb.agencia} onChange={(e) => setReemb({ ...reemb, agencia: e.target.value })} /></label>
-                <label style={campo}>Conta *<input className="search" value={reemb.conta} onChange={(e) => setReemb({ ...reemb, conta: e.target.value })} /></label>
+                <label style={campo}>Banco *<input className="search" style={cabe} value={reemb.banco} onChange={(e) => setReemb({ ...reemb, banco: e.target.value })} /></label>
+                <label style={campo}>Agência *<input className="search" style={cabe} value={reemb.agencia} onChange={(e) => setReemb({ ...reemb, agencia: e.target.value })} /></label>
+                <label style={campo}>Conta *<input className="search" style={cabe} value={reemb.conta} onChange={(e) => setReemb({ ...reemb, conta: e.target.value })} /></label>
               </div>
             )}
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr)", gap: 8 }}>
-              <label style={campo}>Nome do titular *<input className="search" value={reemb.titular} onChange={(e) => setReemb({ ...reemb, titular: e.target.value })} /></label>
-              <label style={campo}>CPF do titular<input className="search" value={reemb.documento} onChange={(e) => setReemb({ ...reemb, documento: e.target.value })} /></label>
+              <label style={campo}>Nome do titular *<input className="search" style={cabe} value={reemb.titular} onChange={(e) => setReemb({ ...reemb, titular: e.target.value })} /></label>
+              <label style={campo}>CPF do titular<input className="search" style={cabe} value={reemb.documento} onChange={(e) => setReemb({ ...reemb, documento: e.target.value })} /></label>
             </div>
           </div>
         )}
@@ -250,6 +252,15 @@ function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
     const emp = achados.length === 1 ? achados[0].codigoempresa : null;
     if (emp !== (f.empresa_colaborador ?? null)) setF((x) => ({ ...x, empresa_colaborador: emp }));
   }, [f.colaborador, colabs]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A empresa pagadora fica gravada assim que o Financeiro escolhe, mesmo sem gerar o recibo. */
+  async function escolherPagadora(pagadora: number) {
+    const novo = { ...f, pagadora };
+    setF(novo); setErro("");
+    if (pagadora !== 725 && pagadora !== 893) return;
+    const r = await fetch(`/api/financeiro/solicitacoes/${s.id}/recibo`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...novo, colaborador: novo.colaborador || s.criado_por_nome || s.criado_por }) });
+    if (!r.ok) setErro((await r.json().catch(() => ({}))).error ?? "Erro ao salvar a empresa pagadora.");
+    else salvo();
+  }
   async function gerar() {
     setErro("");
     if (!f.colaborador.trim()) return setErro("Informe o colaborador.");
@@ -268,31 +279,31 @@ function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
   const tag = nomeEmpresaCurto(f.empresa_colaborador);
   return (
     <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
-      <div style={{ fontSize: 13, fontWeight: 600 }}>Recibo</div>
+      <div style={{ fontSize: 13, fontWeight: 600 }}>Pagamento e recibo <span style={{ fontWeight: 400, color: "var(--muted)" }}>· só Financeiro e T.I.</span></div>
       {aviso && <div className="banner">{aviso}</div>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr)", gap: 8 }}>
         <label style={campo}>Colaborador
-          <input className="search" list="fin-colabs" value={f.colaborador} onChange={(e) => setF({ ...f, colaborador: e.target.value })} />
+          <input className="search" style={cabe} list="fin-colabs" value={f.colaborador} onChange={(e) => setF({ ...f, colaborador: e.target.value })} />
           <datalist id="fin-colabs">{colabs.map((c) => <option key={`${c.codigoempresa}-${c.nome}`} value={c.nome}>{nomeEmpresaCurto(c.codigoempresa)}</option>)}</datalist>
           <span style={{ fontSize: 12, color: tag ? "var(--text)" : "var(--muted)" }}>{tag ? `Registrado na ${tag} (${f.empresa_colaborador})` : "Não encontrado entre os funcionários da PHD Contábil/Digital"}</span>
         </label>
-        <label style={campo}>CPF<input className="search" value={f.cpf} onChange={(e) => setF({ ...f, cpf: e.target.value })} /></label>
+        <label style={campo}>CPF<input className="search" style={cabe} value={f.cpf} onChange={(e) => setF({ ...f, cpf: e.target.value })} /></label>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,0.6fr)", gap: 8 }}>
         <label style={campo}>Empresa pagadora *
-          <select className="search" value={f.pagadora || ""} onChange={(e) => setF({ ...f, pagadora: Number(e.target.value) })}>
+          <select className="search" style={cabe} value={f.pagadora || ""} onChange={(e) => void escolherPagadora(Number(e.target.value))}>
             <option value="">Selecione…</option>
             {EMPRESAS_PAGADORAS.map((e) => <option key={e.codigo} value={e.codigo}>{nomeEmpresaCurto(e.codigo)} ({e.codigo})</option>)}
           </select>
         </label>
-        <label style={campo}>Valor (R$)<input className="search" type="number" step="0.01" value={f.valor} onChange={(e) => setF({ ...f, valor: Number(e.target.value) })} /></label>
-        <label style={campo}>Data<input className="search" type="date" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} /></label>
-        <label style={campo}>Vias<input className="search" type="number" min={1} max={4} value={f.vias} onChange={(e) => setF({ ...f, vias: Number(e.target.value) })} /></label>
+        <label style={campo}>Valor (R$)<input className="search" style={cabe} type="number" step="0.01" value={f.valor} onChange={(e) => setF({ ...f, valor: Number(e.target.value) })} /></label>
+        <label style={campo}>Data<input className="search" style={cabe} type="date" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} /></label>
+        <label style={campo}>Vias<input className="search" style={cabe} type="number" min={1} max={4} value={f.vias} onChange={(e) => setF({ ...f, vias: Number(e.target.value) })} /></label>
       </div>
-      <label style={campo}>Proveniente de<input className="search" value={f.proveniente} onChange={(e) => setF({ ...f, proveniente: e.target.value })} /></label>
+      <label style={campo}>Proveniente de<input className="search" style={cabe} value={f.proveniente} onChange={(e) => setF({ ...f, proveniente: e.target.value })} /></label>
       {erro && <div className="banner error">{erro}</div>}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 12, color: "var(--muted)" }}>{r0?.em ? `Último recibo gerado em ${dth(r0.em)}` : ""}</span>
+        <span style={{ fontSize: 12, color: "var(--muted)" }}>{r0?.em ? `Atualizado em ${dth(r0.em)}` : ""}</span>
         <button type="button" className="btn primary" disabled={ocupado} onClick={() => void gerar()}>{ocupado ? "Gerando…" : "Gerar recibo (PDF)"}</button>
       </div>
     </div>
