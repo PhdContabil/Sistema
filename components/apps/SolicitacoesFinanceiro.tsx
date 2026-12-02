@@ -219,7 +219,7 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
 
 const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
 
-/** Recibo do reembolso: o Financeiro escolhe o colaborador (Questor 725/893) e a empresa pagadora e baixa o PDF. */
+/** Recibo da solicitação: o Financeiro escolhe o colaborador (Questor 725/893) e a empresa pagadora e baixa o PDF. */
 function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
   const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const r0 = s.recibo;
@@ -232,7 +232,7 @@ function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
     pagadora: r0?.pagadora ?? 0,
     valor: r0?.valor ?? Number(s.valor ?? 0),
     data: r0?.data ?? hoje,
-    proveniente: r0?.proveniente ?? `Reembolso - ${(s.itens?.length ? s.itens.map((x) => x.item) : [s.item]).join(", ")}`.slice(0, 300),
+    proveniente: r0?.proveniente ?? `${CATEGORIAS[s.categoria] ?? "Solicitação"} - ${(s.itens?.length ? s.itens.map((x) => x.item) : [s.item]).join(", ")}`.slice(0, 300),
     vias: r0?.vias ?? 1,
   });
   const [ocupado, setOcupado] = useState(false);
@@ -379,7 +379,7 @@ function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; f
               </div>
             </div>
           )}
-          {gestor && s.categoria === "reembolso" && <Recibo key={s.id} s={s} salvo={() => void carregar()} />}
+          {gestor && <Recibo key={s.id} s={s} salvo={() => void carregar()} />}
           <div style={campo}>Anexos ({d!.anexos.length})
             {d!.anexos.length === 0 ? <span>Nenhum anexo.</span> : (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
