@@ -37,6 +37,40 @@ export interface Solicitacao {
   status: string; status_por: string | null; status_em: string | null;
   /** Itens da solicitação. `item`/`valor` da linha guardam o resumo (1º item, total). */
   itens: ItemSolic[];
+  /** Só em reembolso: para onde o Financeiro paga. */
+  reembolso?: DadosReembolso | null;
+}
+
+export interface DadosReembolso {
+  forma: "pix" | "conta";
+  pix_tipo?: string; pix_chave?: string;
+  banco?: string; agencia?: string; conta?: string;
+  titular?: string; documento?: string;
+}
+
+/** Valida os dados de reembolso. Obrigatório quando a categoria é reembolso. */
+export function montarReembolso(categoria: string, r: unknown): { erro: string } | { dados: DadosReembolso | null } {
+  if (categoria !== "reembolso") return { dados: null };
+  const x = (r ?? {}) as Record<string, unknown>;
+  const t = (k: string, max = 120) => String(x[k] ?? "").trim().slice(0, max);
+  const titular = t("titular"), documento = t("documento", 30);
+  if (x.forma === "conta") {
+    const banco = t("banco"), agencia = t("agencia", 20), conta = t("conta", 30);
+    if (!banco || !agencia || !conta || !titular) return { erro: "Reembolso: preencha banco, agência, conta e o nome do titular." };
+    return { dados: { forma: "conta", banco, agencia, conta, titular, documento } };
+  }
+  const pix_chave = t("pix_chave", 140);
+  if (!pix_chave) return { erro: "Reembolso: informe a chave Pix." };
+  if (!titular) return { erro: "Reembolso: informe o nome do titular da chave Pix." };
+  return { dados: { forma: "pix", pix_tipo: t("pix_tipo", 20) || "outra", pix_chave, titular, documento } };
+}
+
+export function textoReembolso(d: DadosReembolso | null | undefined): string {
+  if (!d) return "";
+  const tit = `${d.titular ?? ""}${d.documento ? ` (${d.documento})` : ""}`;
+  return d.forma === "conta"
+    ? `Conta: ${d.banco} · ag. ${d.agencia} · conta ${d.conta} · titular ${tit}`
+    : `Pix (${d.pix_tipo}): ${d.pix_chave} · titular ${tit}`;
 }
 export interface Anexo { id: number; solicitacao_id: number; criado_em: string; criado_por: string; caminho: string; nome: string | null; tipo: string | null }
 export interface Comentario { id: number; solicitacao_id: number; criado_em: string; autor: string; autor_nome: string | null; texto: string }
@@ -148,7 +182,8 @@ export async function enviarEmailSolicitacao(id: number, siteUrl: string): Promi
     <p>Abri uma nova solicitação financeira no Núcleo Contábil. Seguem os detalhes:</p>
     <p><b>Solicitação nº:</b> ${sol.id}<br><b>Tipo:</b> ${esc(NOME_CAT[sol.categoria] ?? sol.categoria)}<br>
     <b>Solicitante:</b> ${esc(sol.criado_por_nome ?? sol.criado_por)} (${esc(sol.criado_por)})<br>
-    <b>Data:</b> ${new Date(sol.criado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</p>
+    <b>Data:</b> ${new Date(sol.criado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
+    ${sol.reembolso ? `<br><b>Dados para o reembolso:</b> ${esc(textoReembolso(sol.reembolso))}` : ""}</p>
     <table style="border-collapse:collapse;font-size:13px">
       <tr style="background:#f2f2f2"><th style="padding:6px 8px;border:1px solid #ddd">#</th><th style="padding:6px 8px;border:1px solid #ddd;text-align:left">Item</th><th style="padding:6px 8px;border:1px solid #ddd">Qtd.</th><th style="padding:6px 8px;border:1px solid #ddd">Valor unit.</th><th style="padding:6px 8px;border:1px solid #ddd">Subtotal</th></tr>
       ${linhas}
