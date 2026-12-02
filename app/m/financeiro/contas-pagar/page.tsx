@@ -18,7 +18,7 @@ export default async function Page() {
         <div className="app-ic mono" style={{ background: m.color }}>CP</div>
         <div>
           <h1>{APP_CONTAS_PAGAR}</h1>
-          <div className="desc">Cole a linha do boleto ou envie o PDF: o Núcleo preenche banco, valor e vencimento.</div>
+          <div className="desc">Contas a pagar do Questor Financeiro: consulte, lance pelo boleto e dê baixa.</div>
         </div>
       </div>
       {pode ? <ContasPagar /> : <AcessoNegado moduloNome="Financeiro" />}
