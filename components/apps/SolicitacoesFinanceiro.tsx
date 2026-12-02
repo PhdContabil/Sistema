@@ -3,6 +3,7 @@
 // Financeiro › Solicitações Financeiras: qualquer pessoa abre e acompanha as suas;
 // Financeiro (Débora, Graciele, Eloiza), T.I. e Diretoria veem todas e mudam o status.
 import { useEffect, useMemo, useState } from "react";
+import { EMPRESAS_PAGADORAS, nomeEmpresaCurto, type DadosRecibo } from "@/lib/financeiro/recibo";
 
 const CATEGORIAS: Record<string, string> = { compra: "Compra", reembolso: "Reembolso", vt: "Vale-transporte", outros: "Outros" };
 const STATUS: { id: string; nome: string; cor: string }[] = [
@@ -21,6 +22,7 @@ interface Solic {
   status: string; n_comentarios?: number; n_anexos?: number;
   itens?: { item: string; quantidade: number; valor: number | null; link: string | null; descricao: string | null }[];
   reembolso?: Reemb | null;
+  recibo?: (DadosRecibo & { por?: string; em?: string }) | null;
 }
 type Reemb = { forma: "pix" | "conta"; pix_tipo?: string; pix_chave?: string; banco?: string; agencia?: string; conta?: string; titular?: string; documento?: string };
 const REEMB_VAZIO: Reemb = { forma: "pix", pix_tipo: "cpf", pix_chave: "", banco: "", agencia: "", conta: "", titular: "", documento: "" };
@@ -215,6 +217,88 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
   );
 }
 
+const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+
+/** Recibo do reembolso: o Financeiro escolhe o colaborador (Questor 725/893) e a empresa pagadora e baixa o PDF. */
+function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
+  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const r0 = s.recibo;
+  const [colabs, setColabs] = useState<{ nome: string; codigoempresa: number }[]>([]);
+  const [aviso, setAviso] = useState("");
+  const [f, setF] = useState<DadosRecibo>({
+    colaborador: r0?.colaborador ?? s.reembolso?.titular ?? s.criado_por_nome ?? "",
+    empresa_colaborador: r0?.empresa_colaborador ?? null,
+    cpf: r0?.cpf ?? s.reembolso?.documento ?? "",
+    pagadora: r0?.pagadora ?? 0,
+    valor: r0?.valor ?? Number(s.valor ?? 0),
+    data: r0?.data ?? hoje,
+    proveniente: r0?.proveniente ?? `Reembolso - ${(s.itens?.length ? s.itens.map((x) => x.item) : [s.item]).join(", ")}`.slice(0, 300),
+    vias: r0?.vias ?? 1,
+  });
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState("");
+  useEffect(() => {
+    fetch("/api/financeiro/solicitacoes/colaboradores").then((r) => r.json()).then((j) => {
+      setColabs(j.colaboradores ?? []); if (j.error) setAviso(j.error);
+    }).catch(() => setAviso("Não foi possível buscar os colaboradores no Questor."));
+  }, []);
+  // Identificação automática: nome igual (sem acento/maiúsculas) ao de um funcionário ativo da 725 ou 893.
+  useEffect(() => {
+    if (!colabs.length) return;
+    const n = semAcento(f.colaborador);
+    const achados = colabs.filter((c) => semAcento(c.nome) === n);
+    const emp = achados.length === 1 ? achados[0].codigoempresa : null;
+    if (emp !== (f.empresa_colaborador ?? null)) setF((x) => ({ ...x, empresa_colaborador: emp }));
+  }, [f.colaborador, colabs]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function gerar() {
+    setErro("");
+    if (!f.colaborador.trim()) return setErro("Informe o colaborador.");
+    if (f.pagadora !== 725 && f.pagadora !== 893) return setErro("Escolha a empresa pagadora.");
+    if (!(f.valor > 0)) return setErro("Informe o valor do recibo.");
+    setOcupado(true);
+    try {
+      const r = await fetch(`/api/financeiro/solicitacoes/${s.id}/recibo`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ?? "Erro ao salvar o recibo.");
+      const { gerarReciboPdf } = await import("./recibo-pdf");
+      gerarReciboPdf(f);
+      salvo();
+    } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
+  }
+  const tag = nomeEmpresaCurto(f.empresa_colaborador);
+  return (
+    <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
+      <div style={{ fontSize: 13, fontWeight: 600 }}>Recibo</div>
+      {aviso && <div className="banner">{aviso}</div>}
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr)", gap: 8 }}>
+        <label style={campo}>Colaborador
+          <input className="search" list="fin-colabs" value={f.colaborador} onChange={(e) => setF({ ...f, colaborador: e.target.value })} />
+          <datalist id="fin-colabs">{colabs.map((c) => <option key={`${c.codigoempresa}-${c.nome}`} value={c.nome}>{nomeEmpresaCurto(c.codigoempresa)}</option>)}</datalist>
+          <span style={{ fontSize: 12, color: tag ? "var(--text)" : "var(--muted)" }}>{tag ? `Registrado na ${tag} (${f.empresa_colaborador})` : "Não encontrado entre os funcionários da PHD Contábil/Digital"}</span>
+        </label>
+        <label style={campo}>CPF<input className="search" value={f.cpf} onChange={(e) => setF({ ...f, cpf: e.target.value })} /></label>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,0.6fr)", gap: 8 }}>
+        <label style={campo}>Empresa pagadora *
+          <select className="search" value={f.pagadora || ""} onChange={(e) => setF({ ...f, pagadora: Number(e.target.value) })}>
+            <option value="">Selecione…</option>
+            {EMPRESAS_PAGADORAS.map((e) => <option key={e.codigo} value={e.codigo}>{nomeEmpresaCurto(e.codigo)} ({e.codigo})</option>)}
+          </select>
+        </label>
+        <label style={campo}>Valor (R$)<input className="search" type="number" step="0.01" value={f.valor} onChange={(e) => setF({ ...f, valor: Number(e.target.value) })} /></label>
+        <label style={campo}>Data<input className="search" type="date" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} /></label>
+        <label style={campo}>Vias<input className="search" type="number" min={1} max={4} value={f.vias} onChange={(e) => setF({ ...f, vias: Number(e.target.value) })} /></label>
+      </div>
+      <label style={campo}>Proveniente de<input className="search" value={f.proveniente} onChange={(e) => setF({ ...f, proveniente: e.target.value })} /></label>
+      {erro && <div className="banner error">{erro}</div>}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ fontSize: 12, color: "var(--muted)" }}>{r0?.em ? `Último recibo gerado em ${dth(r0.em)}` : ""}</span>
+        <button type="button" className="btn primary" disabled={ocupado} onClick={() => void gerar()}>{ocupado ? "Gerando…" : "Gerar recibo (PDF)"}</button>
+      </div>
+    </div>
+  );
+}
+
 function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; fechar: () => void; mudou: () => void }) {
   const [d, setD] = useState<{ solicitacao: Solic; anexos: Anexo[]; comentarios: Coment[]; podeEditar?: boolean } | null>(null);
   const [editando, setEditando] = useState(false);
@@ -295,6 +379,7 @@ function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; f
               </div>
             </div>
           )}
+          {gestor && s.categoria === "reembolso" && <Recibo key={s.id} s={s} salvo={() => void carregar()} />}
           <div style={campo}>Anexos ({d!.anexos.length})
             {d!.anexos.length === 0 ? <span>Nenhum anexo.</span> : (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

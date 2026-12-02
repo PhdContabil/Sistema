@@ -50,3 +50,6 @@ alter table public.fin_solicitacoes add column if not exists email_de text;
 
 -- Dados para receber o reembolso (Pix ou conta), só quando categoria = reembolso.
 alter table public.fin_solicitacoes add column if not exists reembolso jsonb;
+
+-- Recibo do reembolso (colaborador, CPF, empresa pagadora 725/893...), preenchido pelo Financeiro.
+alter table public.fin_solicitacoes add column if not exists recibo jsonb;
