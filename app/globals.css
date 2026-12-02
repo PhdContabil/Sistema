@@ -2721,3 +2721,64 @@ tr.fpg-alerta td { background: color-mix(in srgb, #dc2626 7%, transparent); }
 .integ-modal-corpo { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px 18px 18px; min-width: 0; }
 .integ-modal-corpo h3 { margin: 14px 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .integ-x { padding: 4px 10px; font-size: 15px; line-height: 1; }
+
+/* ===== Pessoas > Oportunidade de Emprego e Desenvolvimento (opv-) ===== */
+.opv { display: flex; flex-direction: column; gap: 14px; }
+.opv-abas { display: flex; gap: 6px; border-bottom: 1px solid var(--border); }
+.opv-abas button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; font-size: 14px; color: var(--muted); cursor: pointer; }
+.opv-abas button.on { color: var(--text); border-bottom-color: #3f9142; font-weight: 600; }
+.opv-abas button span { font-size: 11px; background: var(--surface2); border-radius: 10px; padding: 1px 7px; margin-left: 4px; }
+.opv-vazio { color: var(--muted); padding: 18px 0; }
+.opv-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.opv-card { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 18px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; box-shadow: var(--shadow); font: inherit; color: inherit; }
+.opv-card:hover { border-color: #3f9142; }
+.opv-card strong { font-size: 15px; }
+.opv-card span { font-size: 13px; color: var(--muted); }
+.opv-card em { font-style: normal; font-size: 12px; color: #3f9142; font-weight: 600; margin-top: 6px; }
+.opv-vaga { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 24px 28px; max-width: 860px; box-shadow: var(--shadow); }
+.opv-voltar { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0; margin-bottom: 10px; font-size: 13px; }
+.opv-titulo { font-size: 20px; margin: 0 0 12px; color: #3f9142; letter-spacing: .02em; }
+.opv-intro { line-height: 1.6; margin: 0 0 10px; }
+.opv-sec { margin-top: 18px; }
+.opv-sec h3 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+.opv-sec ul { margin: 0; padding-left: 20px; line-height: 1.7; }
+.opv-carac { list-style: none; padding-left: 0 !important; }
+.opv-desc { white-space: pre-wrap; line-height: 1.6; }
+.opv-part { border-top: 1px solid var(--border); padding-top: 16px; }
+.opv-botoes { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0 4px; }
+.opv-botoes button { border: 1px solid #3f9142; background: var(--surface); color: #3f9142; border-radius: var(--r-sm); padding: 10px 18px; font-weight: 600; cursor: pointer; font-size: 14px; }
+.opv-botoes button.on, .opv-botoes button:hover { background: #3f9142; color: #fff; }
+.opv-form { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.opv-form h4 { margin: 0; font-size: 15px; }
+.opv-form label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.opv-form label span { font-weight: 600; }
+.opv-form input, .opv-form textarea, .opv-barra select, .opv-resp select, .opv-anot textarea { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 8px 10px; font: inherit; font-size: 14px; background: var(--surface); color: var(--text); }
+.opv-form .opv-check { flex-direction: row; align-items: center; gap: 8px; }
+.opv-enviar { align-self: flex-start; background: #3f9142; color: #fff; border: 0; border-radius: var(--r-sm); padding: 10px 22px; font-weight: 600; cursor: pointer; }
+.opv-enviar:disabled { opacity: .6; cursor: wait; }
+.opv-nota, .opv-cinza { color: var(--muted); font-size: 12px; }
+.opv-erro { color: var(--div); font-size: 13px; margin: 0; }
+.opv-ok { background: #eaf6ec; border: 1px solid #bfe3c5; color: #1d5f2b; border-radius: var(--r-sm); padding: 14px 16px; line-height: 1.6; }
+.opv-barra { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.opv-respostas { display: flex; flex-direction: column; gap: 10px; }
+.opv-resp { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 12px 16px; }
+.opv-resp-cab { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.opv-resp-cab select { margin-left: auto; }
+.opv-tipo { font-size: 11px; font-weight: 700; border-radius: 10px; padding: 2px 9px; color: #fff; background: #2f6bde; }
+.opv-tipo.indicacao { background: #a855f7; }
+.opv-st.novo { border-color: #2f6bde; } .opv-st.em_analise { border-color: #f59e0b; } .opv-st.contatado { border-color: #16a34a; } .opv-st.encerrado { border-color: #94a3b8; }
+.opv-resp details { margin-top: 8px; }
+.opv-resp summary { cursor: pointer; font-size: 13px; color: #3f9142; font-weight: 600; }
+.opv-resp dl { margin: 10px 0; }
+.opv-resp dt { font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 8px; }
+.opv-resp dd { margin: 2px 0 0; white-space: pre-wrap; line-height: 1.5; }
+.opv-download { display: inline-block; margin: 4px 0 10px; font-size: 13px; color: #2f6bde; }
+.opv-anot { display: flex; flex-direction: column; gap: 4px; font-size: 12px; margin-bottom: 6px; }
+.opv-mini { border: 1px solid var(--border); background: var(--surface); border-radius: var(--r-sm); padding: 6px 12px; font-size: 13px; cursor: pointer; }
+.opv-mini:hover { border-color: #3f9142; }
+.opv-tab { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.opv-tab th, .opv-tab td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.opv-acoes { display: flex; gap: 6px; justify-content: flex-end; }
+.opv-sit { font-size: 11px; font-weight: 700; border-radius: 10px; padding: 2px 9px; }
+.opv-sit.aberta { background: #eaf6ec; color: #1d7a3f; } .opv-sit.fechada { background: #f1f5f9; color: #64748b; }
+.opv-edvaga { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 20px 24px; max-width: 760px; }

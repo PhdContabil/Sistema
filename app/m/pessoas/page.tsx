@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Workspace from "@/components/Workspace";
 import AgendaSemanal from "@/components/pessoas/AgendaSemanal";
+import AtalhoOportunidades from "@/components/pessoas/AtalhoOportunidades";
 import { AREAS } from "@/lib/pessoas/conteudos";
 import { TOTAL_PESSOAS } from "@/lib/pessoas/equipe";
 import AppIcon from "@/components/AppIcon";
@@ -41,6 +42,8 @@ export default function PessoasHome() {
         </span>
         <span className="destaque-go mono">ABRIR ›</span>
       </Link>
+
+      <AtalhoOportunidades cor={cor} />
 
       <AgendaSemanal />
 
