@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const { ok, status, corpo } = await criarCadastroAvulso(d, { dryRun: simulacaoMei });
+    const { ok, status, corpo } = await criarCadastroAvulso(d, { dryRun: simulacaoMei, usuario: user?.email ?? undefined });
     if (status === 404 || status === 405) {
       return NextResponse.json(
         { erro: "A API do Questor ainda não tem a rota de cadastro avulso (POST /cadastro/pessoa-financeiro). Ela precisa ser criada pelo responsável da API — ver especificação." },

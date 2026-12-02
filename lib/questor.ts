@@ -264,15 +264,23 @@ export function hasApiKey(): boolean {
 // abaixo — o resto (validação, tipos, dry-run) não muda.
 // ---------------------------------------------------------------------------
 
-async function post<T>(path: string, body: unknown, opts?: { idempotencyKey?: string }): Promise<{ ok: boolean; status: number; corpo: T }> {
+/** Quem gravou: a API transforma o X-Usuario (e-mail) no usuário do Questor. Obrigatório nas gravações. */
+function cabUsuario(body: unknown, usuario?: string): Record<string, string> {
+  const u = usuario ?? (body && typeof body === "object" && typeof (body as { usuario?: unknown }).usuario === "string" ? (body as { usuario: string }).usuario : "");
+  return u ? { "X-Usuario": u } : {};
+}
+
+async function post<T>(path: string, body: unknown, opts?: { idempotencyKey?: string; usuario?: string }): Promise<{ ok: boolean; status: number; corpo: T }> {
   if (!WRITE_KEY) {
     throw new QuestorError("QUESTOR_WRITE_KEY não configurada no servidor. Defina a variável de ambiente (chave de escrita, separada da QUESTOR_API_KEY de leitura).", 500);
   }
   const res = await fetch(`${BASE}${path}`, {
     method: "POST",
-    headers: opts?.idempotencyKey
-      ? { "Content-Type": "application/json", "X-Write-Key": WRITE_KEY, "Idempotency-Key": opts.idempotencyKey }
-      : { "Content-Type": "application/json", "X-Write-Key": WRITE_KEY },
+    headers: {
+      "Content-Type": "application/json", "X-Write-Key": WRITE_KEY,
+      ...(opts?.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {}),
+      ...cabUsuario(body, opts?.usuario),
+    },
     body: JSON.stringify(body),
     cache: "no-store",
   });
@@ -421,14 +429,14 @@ export interface RespostaCadastroEmpresa {
  */
 export async function criarCadastroEmpresa(
   dados: DadosCadastroEmpresa,
-  opts: { dryRun: boolean; confirmar: boolean; idempotencyKey?: string }
+  opts: { dryRun: boolean; confirmar: boolean; idempotencyKey?: string; usuario?: string }
 ): Promise<{ ok: boolean; status: number; corpo: RespostaCadastroEmpresa }> {
   const query = new URLSearchParams({ dry_run: String(opts.dryRun) });
   // Sem o bloco "contrato" a API não grava pessoafincliente/servicocontrato
   // (parâmetros de cobrança). O Access sempre gravava com caixa 2 e
   // vencimento dia 10 -- mantém o mesmo padrão quando o formulário não manda.
   const comContrato = { contrato: { codigocaixaconta: 2, diavcto: 10 }, ...dados };
-  return post<RespostaCadastroEmpresa>(`/cadastro/empresa?${query.toString()}`, comContrato, { idempotencyKey: opts.idempotencyKey });
+  return post<RespostaCadastroEmpresa>(`/cadastro/empresa?${query.toString()}`, comContrato, { idempotencyKey: opts.idempotencyKey, usuario: opts.usuario });
 }
 
 /** Cadastro Avulso: cliente só no financeiro (pessoa + pessoafinanceiro + endereço + contatos + contrato), sem empresa. */
@@ -451,7 +459,7 @@ export interface DadosCadastroAvulso {
 
 export async function criarCadastroAvulso(
   dados: DadosCadastroAvulso,
-  opts: { dryRun?: boolean } = {}
+  opts: { dryRun?: boolean; usuario?: string } = {}
 ): Promise<{ ok: boolean; status: number; corpo: Record<string, unknown> }> {
   // Converte o formulário do Núcleo para o PessoaFinanceiroIn da API.
   const numero = parseInt(String(dados.numero).replace(/\D/g, ""), 10);
@@ -475,7 +483,7 @@ export async function criarCadastroAvulso(
     // Mesmos parâmetros de cobrança que o Access gravava (caixa 2, vencimento dia 10).
     contrato: { codigocaixaconta: 2, diavcto: 10 },
   };
-  return post<Record<string, unknown>>(`/cadastro/pessoa-financeiro?dry_run=${opts.dryRun ? "true" : "false"}`, corpo);
+  return post<Record<string, unknown>>(`/cadastro/pessoa-financeiro?dry_run=${opts.dryRun ? "true" : "false"}`, corpo, { usuario: opts.usuario });
 }
 
 /**
@@ -671,7 +679,7 @@ async function enviar<T>(
   method: "PATCH" | "DELETE",
   path: string,
   body: unknown,
-  opts?: { idempotencyKey?: string }
+  opts?: { idempotencyKey?: string; usuario?: string }
 ): Promise<{ ok: boolean; status: number; corpo: T }> {
   if (!WRITE_KEY) {
     throw new QuestorError("QUESTOR_WRITE_KEY não configurada no servidor. Defina a variável de ambiente (chave de escrita, separada da QUESTOR_API_KEY de leitura).", 500);
@@ -682,6 +690,7 @@ async function enviar<T>(
       "Content-Type": "application/json",
       "X-Write-Key": WRITE_KEY,
       ...(opts?.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {}),
+      ...cabUsuario(body, opts?.usuario),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",

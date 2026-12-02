@@ -70,6 +70,7 @@ export async function POST(req: Request) {
       dryRun: Boolean(body.dry_run),
       confirmar: Boolean(body.confirmar),
       idempotencyKey: typeof body.idempotency_key === "string" ? body.idempotency_key : undefined,
+      usuario: user?.email ?? undefined,
     });
     if (ok && body.mei && !body.dry_run) await invalidarListaMEI(); // MEI novo aparece na hora na lista
   return NextResponse.json(simulacaoMei ? { ...corpo, simulacao_mei: true } : corpo, { status: ok ? 200 : status || 502 });
