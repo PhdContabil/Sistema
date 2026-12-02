@@ -108,7 +108,34 @@ export default function ConsultaNotas() {
     return true;
   }).sort((a, b) => (b.emissao + b.numero).localeCompare(a.emissao + a.numero)), [notas, f, perConsultado]);
 
-  const soma = (L: Nota[]) => L.reduce((a, n) => a + Number(n.valor || 0), 0);
+  /**
+   * Notas emitidas que o Portal Nacional não distribuiu: a numeração da NFS-e é
+   * sequencial por emissor (município + ambiente gerador, início da chave), então
+   * um buraco entre duas notas lidas é nota que existe mas não veio. Usa todas as
+   * notas lidas (não só as do período) e mostra os buracos vizinhos do período.
+   */
+  const faltando = useMemo(() => {
+    if (!perConsultado) return [] as { numero: number; antes?: Nota; depois?: Nota }[];
+    const noPer = (n: Nota) => { const r = perConsultado.campo === "emissao" ? n.emissao : n.competencia; return r >= perConsultado.de && r <= perConsultado.ate; };
+    const grupos = new Map<string, Nota[]>();
+    for (const n of notas) {
+      if (n.tipo !== "emitida" || !/^\d+$/.test(n.numero) || n.chave.length < 9) continue;
+      const g = n.chave.slice(0, 8);
+      grupos.set(g, [...(grupos.get(g) ?? []), n]);
+    }
+    const out: { numero: number; antes?: Nota; depois?: Nota }[] = [];
+    for (const L of grupos.values()) {
+      L.sort((a, b) => Number(a.numero) - Number(b.numero));
+      for (let i = 1; i < L.length; i++) {
+        const a = L[i - 1], b = L[i];
+        if (!noPer(a) && !noPer(b)) continue;
+        for (let k = Number(a.numero) + 1; k < Number(b.numero) && out.length < 50; k++) out.push({ numero: k, antes: a, depois: b });
+      }
+    }
+    return out;
+  }, [notas, perConsultado]);
+
+  const soma = (L: Nota[]) =>L.reduce((a, n) => a + Number(n.valor || 0), 0);
   const emi = filtradas.filter((n) => n.tipo === "emitida" && !n.cancelada), rec = filtradas.filter((n) => n.tipo === "recebida" && !n.cancelada);
   const canceladas = filtradas.filter((n) => n.cancelada);
   const selecionadas = filtradas.filter((n) => sel.has(n.chave));
@@ -202,6 +229,16 @@ export default function ConsultaNotas() {
           {erro && <p style={{ color: "var(--div)" }}>{erro}</p>}
           {perConsultado && <>
           <p style={{ ...st.mut, margin: "10px 0" }}>Período consultado: {perConsultado.campo === "emissao" ? "emissão" : "competência"} de {dt(perConsultado.de)} a {dt(perConsultado.ate)}</p>
+          {!carregando && faltando.length > 0 && (
+            <div style={{ border: "1px solid #e0a800", background: "rgba(224,168,0,0.10)", borderRadius: 8, padding: "10px 14px", margin: "0 0 12px" }}>
+              <strong>⚠ {faltando.length === 1 ? "1 nota emitida não veio" : `${faltando.length} notas emitidas não vieram`} do Portal Nacional</strong>
+              <div style={{ margin: "4px 0" }}>
+                {faltando.map((x) => `nº ${x.numero}`).join(", ")}
+                {faltando[0].antes?.emissao && faltando[0].depois?.emissao && <span style={st.mut}> · emitida(s) entre {dt(faltando[0].antes.emissao)} e {dt(faltando[faltando.length - 1].depois!.emissao)}</span>}
+              </div>
+              <div style={st.mut}>A numeração pulou: a nota existe, mas o ADN não a distribuiu para a consulta. Confira no portal da NFS-e e lance manualmente se precisar.</div>
+            </div>
+          )}
           <div style={{ ...st.grid, gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))" }}>
             {card("Emitidas", emi.length, soma(emi), "var(--ok)")}
             {card("Recebidas", rec.length, soma(rec), "var(--accent)")}
