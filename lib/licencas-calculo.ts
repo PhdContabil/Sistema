@@ -332,3 +332,12 @@ ${jaVencidas > 0 ? `<p style="margin-top:14px"><b>${jaVencidas}</b> empresa(s) j
 <p style="margin-top:14px"><a href="${esc(link)}">Abrir o Painel de Licenças</a></p>
 <p style="color:#9ca3af;font-size:12px">Mensagem automática, enviada todo dia 15.</p></div>`;
 }
+
+/**
+ * A razão social de MEI segue um padrão legal: "NOME COMPLETO + CPF" ou "8 primeiros dígitos do CNPJ + NOME".
+ * Serve de complemento à lista de MEI do Questor, que só traz os MEI já cadastrados no setor MEI.
+ */
+export function pareceMei(nome: string | null | undefined): boolean {
+  const n = (nome ?? "").trim();
+  return /^\d{2}\.\d{3}\.\d{3}\s+\S/.test(n) || /\s\d{11}$/.test(n);
+}
