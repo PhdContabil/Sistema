@@ -142,7 +142,7 @@ export default function PainelLicencas() {
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Falha ao sincronizar com o Questor.");
       setAvisoSync(j.aviso ?? (j.criadas ? `${j.criadas} empresa(s) nova(s) entraram do Questor e estão “A preencher”.` : null));
-      if (j.criadas || j.inativadas || j.reativadas) await carregar();
+      if (j.criadas || j.inativadas || j.reativadas || j.meis) await carregar();
     } catch (e) {
       setAvisoSync(e instanceof Error ? e.message : "Falha ao sincronizar com o Questor.");
     }
@@ -152,7 +152,7 @@ export default function PainelLicencas() {
   const h = hoje();
 
   // Aba "Todas as Empresas": cada linha com a situação calculada.
-  const todas: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "todas" && e.ativa_questor)
+  const todas: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "todas" && e.ativa_questor && !e.mei)
     .map((e) => ({ ...e, sit: situacaoEmpresa(e, h, diasAlerta) }))
     .filter((e) => e.sit.geral !== "pessoa_fisica"), [empresas, h, diasAlerta]);
 
