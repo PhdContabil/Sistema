@@ -10,20 +10,27 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 export function htmlDivulgacao(v: VagaPdf): string {
   const meta = [v.area ? `Área: ${esc(v.area)}` : "", v.nivel ? `Nível: ${esc(v.nivel)}` : ""].filter(Boolean).join(" &nbsp;•&nbsp; ");
-  return `<div style="font-family:Segoe UI,Arial,sans-serif;background:#f3f6fb;padding:24px">
-<div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e3e9f3">
-<div style="background:#0F2D5C;color:#fff;padding:22px 28px">
-<div style="font-size:11px;letter-spacing:.5px;opacity:.85">OPORTUNIDADE DE EMPREGO E DESENVOLVIMENTO</div>
-<div style="font-size:22px;font-weight:700;margin-top:4px">Estamos contratando!</div></div>
-<div style="padding:24px 28px;color:#1F2937;font-size:14px;line-height:1.55">
-<div style="background:#EEF3FB;border-left:5px solid #1F4E9E;border-radius:8px;padding:12px 16px;margin-bottom:18px">
-<div style="font-size:17px;font-weight:700">${esc(v.titulo)}</div>${meta ? `<div style="color:#6B7280;font-size:13px;margin-top:2px">${meta}</div>` : ""}</div>
-<p style="margin:0 0 12px">Conhece alguém com esse perfil? Ou tem interesse? Indique um profissional ou manifeste seu interesse pelo Núcleo, em <b>Pessoas › Oportunidade de Emprego e Desenvolvimento</b>.</p>
-<p style="margin:0 0 20px">Os detalhes da vaga estão no <b>PDF anexo</b>.</p>
-<p style="text-align:center;margin:0 0 8px"><a href="${LINK_OPV}" style="display:inline-block;background:#1F4E9E;color:#fff;text-decoration:none;font-weight:700;padding:11px 26px;border-radius:22px">Participar agora ›</a></p>
-<p style="color:#6B7280;font-size:12px;font-style:italic;margin:18px 0 0">Espaço confidencial: manifestar interesse não significa remanejamento imediato ou futuro, mas ajuda a PHD a conhecer seus interesses, habilidades e objetivos de desenvolvimento profissional.</p></div>
-<div style="background:#1F4E9E;color:#fff;font-size:11px;padding:10px 28px">PHD Contábil • www.phdcontabil.com.br &nbsp;|&nbsp; Pessoas &amp; Desenvolvimento</div>
-</div></div>`;
+  const F = "font-family:Segoe UI,Arial,sans-serif";
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3F6FB" style="background:#F3F6FB"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="width:600px;max-width:600px;background:#FFFFFF;border:1px solid #E3E9F3">
+<tr><td bgcolor="#0F2D5C" style="background:#0F2D5C;padding:26px 32px;${F}">
+<div style="color:#BFD0EE;font-size:11px;letter-spacing:1px">OPORTUNIDADE DE EMPREGO E DESENVOLVIMENTO</div>
+<div style="color:#FFFFFF;font-size:26px;font-weight:bold;margin-top:6px">Estamos contratando!</div></td></tr>
+<tr><td style="padding:26px 32px 8px;${F}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td width="6" bgcolor="#1F4E9E" style="background:#1F4E9E;width:6px">&nbsp;</td>
+<td bgcolor="#EEF3FB" style="background:#EEF3FB;padding:14px 18px;${F}">
+<div style="color:#1F2937;font-size:19px;font-weight:bold">${esc(v.titulo)}</div>${meta ? `<div style="color:#6B7280;font-size:13px;margin-top:4px">${meta}</div>` : ""}</td></tr></table></td></tr>
+<tr><td style="padding:14px 32px 0;color:#1F2937;font-size:15px;line-height:23px;${F}">
+<p style="margin:0 0 12px"><b>Conhece alguém com esse perfil? Ou tem interesse?</b></p>
+<p style="margin:0 0 12px">Indique um profissional ou manifeste seu interesse pelo Núcleo, em <b>Pessoas › Oportunidade de Emprego e Desenvolvimento</b>.</p>
+<p style="margin:0">Os detalhes da vaga estão no <b>PDF anexo</b>.</p></td></tr>
+<tr><td align="center" style="padding:26px 32px">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#1F4E9E" style="background:#1F4E9E;border-radius:24px;padding:13px 34px;${F}">
+<a href="${LINK_OPV}" style="color:#FFFFFF;text-decoration:none;font-weight:bold;font-size:15px">Participar agora &rsaquo;</a></td></tr></table></td></tr>
+<tr><td style="padding:0 32px 26px;color:#6B7280;font-size:12px;line-height:18px;font-style:italic;${F}">Espaço confidencial: manifestar interesse não significa remanejamento imediato ou futuro, mas ajuda a PHD a conhecer seus interesses, habilidades e objetivos de desenvolvimento profissional.</td></tr>
+<tr><td bgcolor="#1F4E9E" style="background:#1F4E9E;padding:12px 32px;color:#FFFFFF;font-size:11px;${F}">PHD Contábil &bull; <a href="https://www.phdcontabil.com.br" style="color:#FFFFFF;text-decoration:none">www.phdcontabil.com.br</a> &nbsp;|&nbsp; Pessoas &amp; Desenvolvimento</td></tr>
+</table></td></tr></table>`;
 }
 
 /** Envia o e-mail com o PDF anexo. Só para a vaga aberta. */

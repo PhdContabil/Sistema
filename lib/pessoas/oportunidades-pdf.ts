@@ -23,12 +23,21 @@ export function nomeArquivoVaga(titulo: string): string {
 /** Pontuação dos bullets como no modelo: ";" nos itens e "." no último. */
 function pontuar(itens: string[]): string[] {
   return itens.map((t, i) => {
-    const s = t.trim().replace(/[;.,]+$/, "");
+    const s = t.trim().replace(/^[-–—•*·]+\s*/, "").replace(/\s{2,}/g, " ").replace(/[;.,]+$/, "");
     return s + (i === itens.length - 1 ? "." : ";");
   });
 }
 
+/** Sempre 1 página: se o conteúdo não couber, reduz fontes e espaços até caber. */
 export function gerarPdfVaga(v: VagaPdf): Buffer {
+  for (let k = 1; k >= 0.6; k -= 0.04) {
+    const r = desenhar(v, k);
+    if (r.cabe) return r.buf;
+  }
+  return desenhar(v, 0.6).buf;
+}
+
+function desenhar(v: VagaPdf, k: number): { cabe: boolean; buf: Buffer } {
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   const Y = (y: number) => H - y;
@@ -61,19 +70,19 @@ export function gerarPdfVaga(v: VagaPdf): Buffer {
 
   const secao = (t: string, itens: string[], y0: number, x = 40, w = W - 80): number => {
     let yy = y0;
-    doc.setTextColor(AZ); doc.setFont("helvetica", "bold"); doc.setFontSize(11.5);
+    doc.setTextColor(AZ); doc.setFont("helvetica", "bold"); doc.setFontSize(11.5 * k);
     doc.text(t.toUpperCase(), x, Y(yy));
     doc.setDrawColor(AZ); doc.setLineWidth(1.2); doc.line(x, Y(yy - 5), x + 28, Y(yy - 5));
-    yy -= 26;
-    doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
+    yy -= 26 * k;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(10.5 * k);
     for (const it of pontuar(itens)) {
       const ls = doc.splitTextToSize(it, w - 16) as string[];
-      doc.setFillColor(AZ); doc.circle(x + 4, Y(yy + 3.5), 2.4, "F");
+      doc.setFillColor(AZ); doc.circle(x + 4, Y(yy + 3.5 * k), 2.4 * k, "F");
       doc.setTextColor(TX);
-      for (const l of ls) { doc.text(l, x + 14, Y(yy)); yy -= 16; }
-      yy -= 6;
+      for (const l of ls) { doc.text(l, x + 14, Y(yy)); yy -= 16 * k; }
+      yy -= 6 * k;
     }
-    return yy - 22;
+    return yy - 22 * k;
   };
 
   const atr = v.atribuicoes ?? [], con = v.conhecimentos ?? [], hab = v.habilidades ?? [];
@@ -88,8 +97,7 @@ export function gerarPdfVaga(v: VagaPdf): Buffer {
   else if (hab.length) y = secao("Habilidades e atitudes", hab, y);
   y -= 5;
 
-  // se a chamada + texto não couberem acima do rodapé, vão para uma nova página
-  if (y - 135 < 40) { doc.addPage(); y = H - 50; }
+  const cabe = y - 135 >= 36;
 
   // chamada
   doc.setFillColor(AZE); doc.roundedRect(40, Y(y), W - 80, 95, 12, 12, "F");
@@ -108,13 +116,11 @@ export function gerarPdfVaga(v: VagaPdf): Buffer {
   doc.text("a conhecer seus interesses, habilidades e objetivos de desenvolvimento profissional.", 40, Y(y - 127));
 
   // rodapé (em todas as páginas)
-  const n = doc.getNumberOfPages();
-  for (let p = 1; p <= n; p++) {
-    doc.setPage(p);
+  {
     doc.setFillColor(AZ); doc.rect(0, H - 28, W, 28, "F");
     doc.setTextColor("#FFFFFF"); doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
     doc.text("PHD Contábil  •  www.phdcontabil.com.br", 40, Y(10));
     doc.text("Pessoas & Desenvolvimento", W - 40, Y(10), { align: "right" });
   }
-  return Buffer.from(doc.output("arraybuffer"));
+  return { cabe, buf: Buffer.from(doc.output("arraybuffer")) };
 }
