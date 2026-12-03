@@ -250,7 +250,8 @@ function nomePdf(numeroNota: string, razao: string) {
   return `NFSe_${numeroNota}_${s}.pdf`;
 }
 
-type LinhaZen = LinhaNfse & { pdf_origem?: string | null; zen_xml_documento_id?: string | null; zen_lock_em?: string | null; pdf_tentativas?: number | null };
+const ENVIANDO = /^ENVIANDO /;
+type LinhaZen = LinhaNfse & { zen_xml_erro?: string | null; pdf_origem?: string | null; zen_xml_documento_id?: string | null; zen_lock_em?: string | null; pdf_tentativas?: number | null };
 
 /** Trava curta por nota (tela + agendador ao mesmo tempo não duplicam no Zen). */
 async function travarZen(id: number): Promise<boolean> {
@@ -268,8 +269,7 @@ const soltarZen = (id: number) => db().from("nfse_notas").update({ zen_lock_em: 
  * Questor. Pode rodar de novo: o que já foi feito não se repete (nada duplica
  * no Zen; PDF já enviado não é substituído — só sobe o XML que faltar).
  */
-export async function baixarEPublicar(id: number, opts: { aceitarProvisorio?: boolean } = {}): Promise<{ status: "ok" | "pendente" | "erro"; mensagem: string }> {
-  void opts;
+export async function baixarEPublicar(id: number, opts: { aceitarProvisorio?: boolean; forcar?: boolean } = {}): Promise<{ status: "ok" | "pendente" | "erro"; mensagem: string }> {
   const sb = db();
   const l = (await obter(id)) as LinhaZen;
   await sb.from("nfse_notas").update({ pdf_tentativas: (l.pdf_tentativas ?? 0) + 1, pdf_ultima_tentativa: new Date().toISOString() }).eq("id", id);
@@ -346,7 +346,17 @@ export async function baixarEPublicar(id: number, opts: { aceitarProvisorio?: bo
     }
 
     // 2) XML oficial da nota (segundo documento).
+    // Uma rodada anterior pode ter sido cortada DEPOIS de o Zen aceitar o XML e ANTES de gravarmos
+    // o id (a função para ao responder): nesse caso não reenvia, para não duplicar no Zen.
+    if (!atual.zen_xml_documento_id && ENVIANDO.test(atual.zen_xml_erro ?? "") && !opts.forcar) {
+      await sb.from("nfse_notas").update({ zen_xml_erro: "Envio do XML interrompido: confira no Zen se chegou. Se não chegou, use Reenviar." }).eq("id", id);
+      return { status: "erro", mensagem: `NFS-e ${numero}: o envio do XML foi interrompido; confira no Zen antes de reenviar.` };
+    }
+    if (!atual.zen_xml_documento_id && /^Envio do XML interrompido/.test(atual.zen_xml_erro ?? "") && !opts.forcar) {
+      return { status: "erro", mensagem: `NFS-e ${numero}: confira no Zen se o XML chegou antes de reenviar.` };
+    }
     if (!atual.zen_xml_documento_id) {
+      await sb.from("nfse_notas").update({ zen_xml_erro: `ENVIANDO ${new Date().toISOString()}` }).eq("id", id);
       try {
         const arquivo = await uploadArquivo(`NFSe_${numero}.xml`, Buffer.from(xml, "utf8"), "application/xml");
         const doc = await importarDocumento({
@@ -356,7 +366,9 @@ export async function baixarEPublicar(id: number, opts: { aceitarProvisorio?: bo
         await sb.from("nfse_notas").update({ zen_xml_documento_id: doc, zen_xml_erro: null }).eq("id", id);
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Falha no Zen.";
-        await sb.from("nfse_notas").update({ zen_xml_erro: msg.slice(0, 400) }).eq("id", id);
+        // Tempo esgotado: o Zen pode ter aceitado mesmo assim; não reenvia sozinho.
+        const incerto = /tempo|timeout|abort/i.test(msg);
+        await sb.from("nfse_notas").update({ zen_xml_erro: incerto ? "Envio do XML interrompido: confira no Zen se chegou. Se não chegou, use Reenviar." : msg.slice(0, 400) }).eq("id", id);
         return { status: "erro", mensagem: `NFS-e ${numero}: PDF no Zen, mas o XML não subiu: ${msg}` };
       }
     }

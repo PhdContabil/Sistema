@@ -97,6 +97,8 @@ export interface PedidoNotaFiscal {
   simular?: boolean;
   /** Nº da DPS escolhido na tela (opcional; vazio = automático). */
   nDps?: number | null;
+  /** IBGE (7 dígitos) do local da prestação, se diferente do município do prestador. */
+  cLocPrestacao?: string | null;
 }
 
 export async function emitirNotaFiscal(p: PedidoNotaFiscal, email: string): Promise<RespostaProcuracao> {
@@ -126,7 +128,9 @@ export async function emitirNotaFiscal(p: PedidoNotaFiscal, email: string): Prom
       cTribNac, cTribMun: cTribMun && cTribMun !== "000" ? cTribMun : undefined, cNBS,
       opSimpNac: 3, pTotTribSN: emp.simples.aliquota ?? 0, verAplic: "NucleoFiscal1",
     };
-    const nota: Omit<NotaNac, "nDPS"> = { dCompet: p.data, valor, descricao: p.descricao.trim(), infoCompl: String(p.infoCompl ?? "").trim(), tomador: tomador ?? ({} as NotaNac["tomador"]) };
+    const locPrest = dig(p.cLocPrestacao ?? "");
+    if (locPrest && locPrest.length !== 7) throw new NacionalError("Local da prestação: escolha o município na lista.");
+    const nota: Omit<NotaNac, "nDPS"> = { dCompet: p.data, valor, descricao: p.descricao.trim(), infoCompl: String(p.infoCompl ?? "").trim(), tomador: tomador ?? ({} as NotaNac["tomador"]), cLocPrestacao: locPrest || undefined };
     return await emitirPorProcuracao({ origem: "fiscal", codigoempresa: emp.codigoempresa, nome: emp.nome, cfg, nota, tomador, idem: p.idem, email, simular: p.simular, nDps: Number(p.nDps) > 0 ? Number(p.nDps) : undefined });
   } catch (e) {
     return { ok: false, erro: e instanceof Error ? e.message : "Falha ao preparar a nota." };

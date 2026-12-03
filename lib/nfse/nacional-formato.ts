@@ -53,6 +53,8 @@ export interface NotaNac {
   descricao: string;
   infoCompl: string;
   tomador: TomadorNac;
+  /** IBGE (7 dígitos) do local da prestação, quando não é o município do prestador. Vazio = cLocEmi. */
+  cLocPrestacao?: string;
 }
 
 /** Texto TSString: Latin-1 visível, sem controle, espaços colapsados, cortado e escapado. */
@@ -137,7 +139,7 @@ export function montarDps(n: NotaNac, c: ConfigNacional, dhEmi: string): { id: s
     + `<prest><CNPJ>${c.cnpj}</CNPJ>${c.im ? `<IM>${c.im}</IM>` : ""}<regTrib><opSimpNac>${c.opSimpNac}</opSimpNac>${c.opSimpNac === 3 ? "<regApTribSN>1</regApTribSN>" : ""}<regEspTrib>0</regEspTrib></regTrib></prest>`
     + (doc ? `<toma>${tomaDoc}${im}<xNome>${txt(t.razao_social, 300)}</xNome>${end}${email}</toma>` : "")
     + (rtc ? "<indDest>0</indDest>" : "")
-    + `<serv><locPrest><cLocPrestacao>${c.cLocEmi}</cLocPrestacao></locPrest>`
+    + `<serv><locPrest><cLocPrestacao>${dig(n.cLocPrestacao ?? "").length === 7 ? dig(n.cLocPrestacao!) : c.cLocEmi}</cLocPrestacao></locPrest>`
     + `<cServ><cTribNac>${c.cTribNac}</cTribNac>${dig(c.cTribMun).length === 3 && dig(c.cTribMun) !== "000" ? `<cTribMun>${dig(c.cTribMun)}</cTribMun>` : ""}<xDescServ>${txt(n.descricao, 2000)}</xDescServ>${!rtc && dig(c.cNBS).length === 9 ? `<cNBS>${dig(c.cNBS)}</cNBS>` : ""}</cServ>${info}</serv>`
     + `<valores><vServPrest><vServ>${n.valor.toFixed(2)}</vServ></vServPrest>`
     + `<trib><tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>1</tpRetISSQN></tribMun>`
