@@ -42,6 +42,8 @@ const PUBLIC_PATHS = [
   "/api/paralegal/pastas-fila",
   // Mesma fila para o Cliente Mensal do Sistema MEI (token próprio)
   "/api/mei/pastas-fila",
+  // Robô local do ISS SP (autentica pelo token do robô, Bearer)
+  "/api/fiscal/iss-sp/agente",
   // Instalador e arquivos do robô local do Sistema MEI (sem segredos; o .bat baixa daqui)
   "/robo/",
   // Termo de empréstimo de equipamento: assinatura por link (token secreto), sem login
