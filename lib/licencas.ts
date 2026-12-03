@@ -4,7 +4,7 @@
 import { db, soDigitos } from "./serpro/servidor";
 import { getEmpresas, hasApiKey } from "./questor";
 import {
-  JANELA_MAXIMA_EDICAO, htmlRelatorioVencimentos, licencaEditavel, situacaoEmpresa, validarValorLicenca, vencimentosProximos,
+  JANELA_MAXIMA_EDICAO, htmlRelatorioVencimentos, licencaEditavel, pareceMei, situacaoEmpresa, validarValorLicenca, vencimentosProximos,
   type TipoLicenca,
 } from "./licencas-calculo";
 import { enviarEmail } from "./pessoas/notificar";
@@ -176,16 +176,17 @@ export async function sincronizarQuestor(email: string, forcar = false): Promise
   // Resposta pequena demais = provável falha do Questor: não mexe em nada (evita "inativar" a carteira inteira).
   if (ativas.length < 50) return { ...vazio, aviso: "O Questor devolveu uma carteira pequena demais; nada foi alterado." };
 
-  // MEI não entra no controle do Paralegal. Quem é MEI vem da lista oficial do Questor (a mesma do setor MEI).
+  // MEI não entra no controle do Paralegal. É MEI quem está na lista do Questor (a mesma do setor MEI) ou tem razão social
+  // no padrão de MEI ("NOME + CPF" / "8 dígitos do CNPJ + NOME"), porque a lista só traz os já cadastrados no setor MEI.
   // Se ela não puder ser lida, não mexe em nada: melhor não criar nada do que trazer MEI por engano.
   const meis = await codigosMei();
   if (!meis) return { ...vazio, aviso: "Não consegui ler a lista de MEI do Questor; nada foi alterado." };
   ultimaSync = Date.now();
 
   const cli = db();
-  const existentes: { id: number; cod_empresa: number; ativa_questor: boolean; mei: boolean; ordem: number; empresa: string; filial: number }[] = [];
+  const existentes: { id: number; cod_empresa: number; ativa_questor: boolean; mei: boolean; mei_manual: boolean; ordem: number; empresa: string; filial: number }[] = [];
   for (let de = 0; ; de += 1000) {
-    const { data, error } = await cli.from("licencas_empresas").select("id, cod_empresa, ativa_questor, mei, ordem, empresa, filial")
+    const { data, error } = await cli.from("licencas_empresas").select("id, cod_empresa, ativa_questor, mei, mei_manual, ordem, empresa, filial")
       .eq("aba", "todas").range(de, de + 999);
     if (error) throw new Error(error.message);
     existentes.push(...(data as typeof existentes));
@@ -204,7 +205,7 @@ export async function sincronizarQuestor(email: string, forcar = false): Promise
 
   // 1) Empresas ativas no Questor que ainda não estão no controle (só pessoa jurídica: CNPJ de 14 dígitos).
   let ordem = existentes.reduce((m, e) => Math.max(m, e.ordem), 0);
-  const novas = ativas.filter((e) => !codigosNoControle.has(e.codigoempresa) && !meis.has(e.codigoempresa) && soDigitos(e.cnpj).length === 14)
+  const novas = ativas.filter((e) => !codigosNoControle.has(e.codigoempresa) && !meis.has(e.codigoempresa) && !pareceMei(e.nome) && soDigitos(e.cnpj).length === 14)
     .sort((a, b) => a.codigoempresa - b.codigoempresa);
   if (novas.length) {
     const { data: criadas, error } = await cli.from("licencas_empresas").insert(novas.map((e) => ({
@@ -231,8 +232,8 @@ export async function sincronizarQuestor(email: string, forcar = false): Promise
   }
 
   // 3) MEI sai do controle (sem apagar nada: só fica marcado e some das telas e do relatório).
-  const idsMei = existentes.filter((e) => !e.mei && meis.has(e.cod_empresa)).map((e) => e.id);
-  const idsNaoMei = existentes.filter((e) => e.mei && !meis.has(e.cod_empresa)).map((e) => e.id);
+  const idsMei = existentes.filter((e) => !e.mei && (meis.has(e.cod_empresa) || pareceMei(e.empresa))).map((e) => e.id);
+  const idsNaoMei = existentes.filter((e) => e.mei && !e.mei_manual && !meis.has(e.cod_empresa) && !pareceMei(e.empresa)).map((e) => e.id);
   if (idsMei.length) {
     const { error } = await cli.from("licencas_empresas").update({ mei: true, a_preencher: false }).in("id", idsMei);
     if (error) throw new Error(error.message);
