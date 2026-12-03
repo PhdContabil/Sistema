@@ -290,7 +290,7 @@ export interface LinhaRelatorio extends LinhaLicenca {
 export interface VencimentoProximo {
   empresa: string; cod: number; municipio: string | null; licenca: string; data: string; dias: number;
 }
-const NOME_LICENCA: Record<TipoLicenca, string> = { visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho: "CREMESP" };
+const NOME_LICENCA: Record<TipoLicenca, string> = { visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho: "Conselho de classe" };
 
 export function vencimentosProximos(linhas: LinhaRelatorio[], hoje: string, dias = 30): VencimentoProximo[] {
   const out: VencimentoProximo[] = [];
@@ -331,4 +331,13 @@ ${corpo}
 ${jaVencidas > 0 ? `<p style="margin-top:14px"><b>${jaVencidas}</b> empresa(s) já estão com licença vencida ou cassada.</p>` : ""}
 <p style="margin-top:14px"><a href="${esc(link)}">Abrir o Painel de Licenças</a></p>
 <p style="color:#9ca3af;font-size:12px">Mensagem automática, enviada todo dia 15.</p></div>`;
+}
+
+/**
+ * A razão social de MEI segue um padrão legal: "NOME COMPLETO + CPF" ou "8 primeiros dígitos do CNPJ + NOME".
+ * Serve de complemento à lista de MEI do Questor, que só traz os MEI já cadastrados no setor MEI.
+ */
+export function pareceMei(nome: string | null | undefined): boolean {
+  const n = (nome ?? "").trim();
+  return /^\d{2}\.\d{3}\.\d{3}\s+\S/.test(n) || /\s\d{11}$/.test(n);
 }

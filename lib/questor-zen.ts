@@ -287,13 +287,13 @@ export async function consultarCliente(cnpj: string): Promise<ClienteQuestor> {
  * um caminho de arquivo local — não existe filesystem persistente na
  * Vercel).
  */
-export async function uploadArquivo(nomeArquivo: string, bytes: Uint8Array | Buffer, tipo = "application/pdf"): Promise<string> {
+export async function uploadArquivo(nomeArquivo: string, bytes: Uint8Array | Buffer, tipo = "application/pdf", timeoutMs = TIMEOUT_PADRAO_MS): Promise<string> {
   const url = `${montarUrlBaseApi()}/upload/${encodeURIComponent(nomeArquivo)}`;
   const formData = new FormData();
   const blob = new Blob([new Uint8Array(bytes)], { type: tipo });
   formData.append("file", blob, nomeArquivo);
 
-  const resposta = await requisitar("POST", url, "Upload Arquivos", TIMEOUT_PADRAO_MS, {
+  const resposta = await requisitar("POST", url, "Upload Arquivos", timeoutMs, {
     body: formData,
   });
   const codigoArquivo = await checarResposta(resposta, "Upload Arquivos");
@@ -328,6 +328,22 @@ export interface ImportarDocumentoParams {
   dataVencimento?: string;
   dataCompetencia?: string;
   valor?: string;
+  /** Timeout do POST (padrão 90 s). Dentro de função de 60 s, passe um valor menor que o tempo restante. */
+  timeoutMs?: number;
+}
+
+/**
+ * POST /pegardocsedocqnet ("Consultar Documentos" da pasta Edoc) — documentos
+ * publicados no período, opcionalmente de uma categoria. Somente leitura.
+ * Datas no formato AAAA-MM-DD. O formato da resposta não vem documentado.
+ */
+export async function consultarDocumentos(dataInicio: string, dataFinal: string, idCategoria?: string, timeoutMs = TIMEOUT_PADRAO_MS): Promise<unknown> {
+  const url = `${montarUrlBaseApi()}/pegardocsedocqnet`;
+  const resposta = await requisitar("POST", url, "Consultar Documentos", timeoutMs, {
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ DataInicio: dataInicio, DataFinal: dataFinal, ...(idCategoria ? { IdCategoria: idCategoria } : {}) }),
+  });
+  return checarResposta(resposta, "Consultar Documentos");
 }
 
 /**
@@ -355,7 +371,7 @@ export async function importarDocumento(params: ImportarDocumentoParams): Promis
     },
   };
 
-  const resposta = await requisitar("POST", url, "Importar Documentos para o ZEN", TIMEOUT_DOCUMENTOS_MS, {
+  const resposta = await requisitar("POST", url, "Importar Documentos para o ZEN", params.timeoutMs ?? TIMEOUT_DOCUMENTOS_MS, {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(corpo),
   });

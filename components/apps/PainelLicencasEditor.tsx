@@ -14,7 +14,7 @@ const CAMPOS: Campo[] = [
   { tipo: "visa", rotulo: "VISA — vencimento", coluna: "visa" },
   { tipo: "cli", rotulo: "C.L.I. — vencimento", coluna: "cli" },
   { tipo: "municipal", rotulo: "Licença Municipal — vencimento", coluna: "municipal" },
-  { tipo: "conselho", rotulo: "CREMESP — vencimento do registro", coluna: "conselho_venc" },
+  { tipo: "conselho", rotulo: "Conselho de classe — vencimento do registro", coluna: "conselho_venc" },
 ];
 
 const DATA = "__data__";
@@ -151,7 +151,7 @@ export default function PainelLicencasEditor({
       <label className={s.campo}><span className={s.campoRotulo}>Observações</span>
         <textarea className={l.entrada} value={txt.observacoes} onChange={(e) => setTxt((t) => ({ ...t, observacoes: e.target.value }))} /></label>
       {txt.conselho.trim() && !mostraConselho && (
-        <div className={l.nota} style={{ padding: 0 }}>O vencimento do conselho só é controlado para empresas com CREMESP (CRM-SP).</div>
+        <div className={l.nota} style={{ padding: 0 }}>O vencimento do conselho só é controlado para empresas com registro no CREMESP (CRM-SP).</div>
       )}
 
       <div className={s.lateralPe} style={{ padding: 0, border: 0 }}>

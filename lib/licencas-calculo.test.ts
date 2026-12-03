@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test lib/licencas-calculo.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cnpjValido, interpretar, isoParaBR, parseDataBR, prazoTexto, situacaoEmpresa, temCremesp, validarValorLicenca, licencaEditavel, vencimentosProximos, htmlRelatorioVencimentos } from "./licencas-calculo.ts";
+import { cnpjValido, interpretar, isoParaBR, parseDataBR, prazoTexto, situacaoEmpresa, temCremesp, validarValorLicenca, licencaEditavel, vencimentosProximos, htmlRelatorioVencimentos, pareceMei } from "./licencas-calculo.ts";
 
 const HOJE = "2026-12-01";
 
@@ -119,9 +119,18 @@ test("relatório: vence em até 30 dias", () => {
   ];
   const r = vencimentosProximos(linhas, HOJE, 30);
   assert.deepEqual(r.map((x) => `${x.cod}:${x.licenca}:${x.data}`), [
-    "1:C.L.I.:2026-12-05", "1:VISA:2026-12-10", "3:VISA:2026-12-15", "2:CREMESP:2026-12-20", "2:C.L.I.:2026-12-30",
+    "1:C.L.I.:2026-12-05", "1:VISA:2026-12-10", "3:VISA:2026-12-15", "2:Conselho de classe:2026-12-20", "2:C.L.I.:2026-12-30",
   ]);
   const html = htmlRelatorioVencimentos(r, HOJE, 30, "https://x/y", 1);
   assert.ok(html.includes("A LTDA") && html.includes("05/12/2026") && html.includes("já estão com licença vencida"));
   assert.ok(htmlRelatorioVencimentos([], HOJE, 30, "https://x/y", 0).includes("Nenhuma licença vence"));
+});
+
+test("pareceMei: razão social no padrão de MEI", () => {
+  assert.equal(pareceMei("JANAINA CELINA ALMEIDA 11827819693"), true);
+  assert.equal(pareceMei("68.070.414 CHRISTIAN BESSA FRANCA"), true);
+  assert.equal(pareceMei("DEPIL CLASS - ESTETICA FEMININA S/S LTDA"), false);
+  assert.equal(pareceMei("MARIA CLARA DA SILVA"), false);
+  assert.equal(pareceMei("LOJA 1234 LTDA"), false);
+  assert.equal(pareceMei(null), false);
 });
