@@ -3,6 +3,9 @@ import { db } from "@/lib/nfse/procuracao";
 import { baixarPdfGuardado } from "@/lib/fiscal/iss-sp";
 
 export const dynamic = "force-dynamic";
+// A Prefeitura de SP derruba conexões vindas de fora do Brasil (ECONNRESET
+// na região padrão, EUA): estas rotas rodam em São Paulo.
+export const preferredRegion = "gru1";
 
 /** GET ?id= — PDF do DAMSP guardado. */
 export async function GET(req: Request) {
