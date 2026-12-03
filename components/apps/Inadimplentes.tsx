@@ -79,6 +79,10 @@ export default function Inadimplentes() {
   const [ordem, setOrdem] = useState<Ordem>("valor");
   const [aberto, setAberto] = useState<number | null>(null);
   const [tipoDoc, setTipoDoc] = useState<Doc>("todos");
+  const [grupos, setGrupos] = useState<Record<string, string[]>>({});
+  const [gruposEm, setGruposEm] = useState<string | null>(null);
+  const [grupo, setGrupo] = useState("");
+  const [avisoGrupos, setAvisoGrupos] = useState("");
   const [carta, setCarta] = useState<{ razao: string; qtd: number; original: number; atualizado: number } | null>(null);
 
   async function carregar() {
@@ -90,7 +94,21 @@ export default function Inadimplentes() {
       setClientes(j.clientes ?? []); setEm(j.atualizado_em);
     } catch (e) { setErro((e as Error).message); } finally { setCarregando(false); }
   }
-  useEffect(() => { void carregar(); }, []);
+  async function carregarGrupos() {
+    try {
+      const r = await fetch("/api/financeiro/inadimplentes/grupos", { cache: "no-store" });
+      const j = await r.json();
+      if (r.ok) { setGrupos(j.grupos ?? {}); setGruposEm(j.importado_em ?? null); }
+    } catch { /* sem grupos: segue sem o filtro */ }
+  }
+  async function importarGrupos(arq: File) {
+    setAvisoGrupos("Importando…");
+    const r = await fetch("/api/financeiro/inadimplentes/grupos", { method: "POST", body: await arq.text() });
+    const j = await r.json().catch(() => ({}));
+    setAvisoGrupos(r.ok ? `Grupos atualizados: ${j.grupos} grupos, ${j.linhas} vínculos.` : (j.error ?? "Erro ao importar."));
+    if (r.ok) void carregarGrupos();
+  }
+  useEffect(() => { void carregar(); void carregarGrupos(); }, []);
 
   // Só títulos vencidos; a faixa vale pelo título mais atrasado do cliente.
   const linhas = useMemo(() => clientes.map((c) => {
@@ -103,8 +121,16 @@ export default function Inadimplentes() {
 
   const porDoc = useMemo(() => linhas.filter((c) => {
     const n = c.cnpj.replace(/\D/g, "").length;
-    return tipoDoc === "todos" || (tipoDoc === "cnpj" ? n === 14 : n === 11);
-  }), [linhas, tipoDoc]);
+    return (tipoDoc === "todos" || (tipoDoc === "cnpj" ? n === 14 : n === 11))
+      && (!grupo || (grupos[c.cnpj.replace(/\D/g, "")] ?? []).includes(grupo));
+  }), [linhas, tipoDoc, grupo, grupos]);
+
+  // Grupos com inadimplentes (para a lista de grupos), do maior para o menor.
+  const listaGrupos = useMemo(() => {
+    const cont: Record<string, number> = {};
+    for (const c of linhas) for (const g of grupos[c.cnpj.replace(/\D/g, "")] ?? []) cont[g] = (cont[g] ?? 0) + 1;
+    return Object.entries(cont).sort((a, z) => z[1] - a[1] || a[0].localeCompare(z[0], "pt-BR"));
+  }, [linhas, grupos]);
 
   const porFaixa = useMemo(() => Object.fromEntries(FAIXAS.map((f) => {
     const l = porDoc.filter((c) => c.maior >= f.de && c.maior <= f.ate);
@@ -165,10 +191,18 @@ export default function Inadimplentes() {
           <option value="cnpj">Só CNPJ</option>
           <option value="cpf">Só CPF</option>
         </select>
+        <select className="search" style={{ flex: "0 1 260px", minWidth: 0 }} value={grupo} onChange={(e) => setGrupo(e.target.value)} title={gruposEm ? `Grupos do Zen importados em ${new Date(gruposEm).toLocaleDateString("pt-BR")}` : "Grupos do Zen ainda não importados"}>
+          <option value="">Todos os grupos</option>
+          {listaGrupos.map(([g, n]) => <option key={g} value={g}>{g} ({n})</option>)}
+        </select>
         <input className="search" style={{ flex: "1 1 240px", minWidth: 0 }} placeholder="Buscar por nome, CNPJ ou código da empresa" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <button className="btn" disabled={carregando} onClick={() => void carregar()}>{carregando ? "Atualizando…" : "Atualizar"}</button>
         <button className="btn" disabled={!visiveis.length} onClick={exportar}>Exportar (Excel/CSV)</button>
+        <label className="btn" style={{ cursor: "pointer" }} title="Planilha CSV com CNPJ/CPF;Grupo (exportada do CRM do Zen)">Atualizar grupos do Zen
+          <input type="file" accept=".csv,.txt" style={{ display: "none" }} onChange={(e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) void importarGrupos(a); }} />
+        </label>
       </div>
+      {avisoGrupos && <div className="banner">{avisoGrupos}</div>}
       {erro && <div className="banner error">{erro}</div>}
       <div style={{ overflowX: "auto", border: "1px solid var(--border)", borderRadius: 10 }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
@@ -186,7 +220,8 @@ export default function Inadimplentes() {
             {visiveis.map((c) => (
               <Fragment key={c.codigocliente}>
                 <tr onClick={() => setAberto(aberto === c.codigocliente ? null : c.codigocliente)} style={{ cursor: "pointer", borderBottom: "1px solid var(--border)" }}>
-                  <td style={{ padding: "7px 10px", minWidth: 220 }}>{aberto === c.codigocliente ? "▾ " : "▸ "}<b>{c.razao}</b>{c.codigoempresa ? <span style={{ color: "var(--muted)" }}> · {c.codigoempresa}</span> : null}</td>
+                  <td style={{ padding: "7px 10px", minWidth: 220 }}>{aberto === c.codigocliente ? "▾ " : "▸ "}<b>{c.razao}</b>{c.codigoempresa ? <span style={{ color: "var(--muted)" }}> · {c.codigoempresa}</span> : null}
+                    {(grupos[c.cnpj.replace(/\D/g, "")] ?? []).length > 0 && <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>{(grupos[c.cnpj.replace(/\D/g, "")] ?? []).join(" · ")}</div>}</td>
                   <td style={{ padding: "7px 10px", whiteSpace: "nowrap", color: "var(--muted)" }}>{doc(c.cnpj)}</td>
                   <td style={{ padding: "7px 10px", textAlign: "right" }}>{c.tit.length}</td>
                   <td style={{ padding: "7px 10px", textAlign: "right", whiteSpace: "nowrap", color: corAtraso(c.maior), fontWeight: 600 }}>{c.maior} dias</td>
