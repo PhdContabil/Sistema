@@ -78,7 +78,7 @@ function VagasAbertas({ vagas }: { vagas: Vaga[] }) {
           <span>Área: {v.area || "—"}</span>
           <span>Nível: {v.nivel || "—"}</span>
           <span><b>{v.total_respostas ?? 0}</b> {(v.total_respostas ?? 0) === 1 ? "resposta" : "respostas"}</span>
-          <em>Ver vaga ›</em>
+          <em>{v.confidencial === false ? "Ver vaga / compartilhar no LinkedIn ›" : "Ver vaga ›"}</em>
         </button>
       ))}
     </div>
@@ -91,6 +91,30 @@ function Lista({ titulo, itens }: { titulo: string; itens: string[] }) {
     <section className="opv-sec">
       <h3>{titulo}</h3>
       <ul>{itens.map((i) => <li key={i}>{i}</li>)}</ul>
+    </section>
+  );
+}
+
+function CompartilharLinkedin({ vaga }: { vaga: Vaga }) {
+  const [copiado, setCopiado] = useState(false);
+  const texto = `A PHD Contábil está contratando: ${vaga.titulo}.\nInteressados: junior@phdcontabil.com.br | (11) 98787-0111\n#vagas #contabilidade #oportunidade`;
+  const arte = (f: "png" | "pdf") => `/api/pessoas/oportunidades/vagas/${vaga.id}/arte?formato=${f}`;
+  async function copiar() {
+    await navigator.clipboard.writeText(texto).catch(() => null);
+    setCopiado(true); setTimeout(() => setCopiado(false), 2000);
+  }
+  return (
+    <section className="opv-sec">
+      <h3>Compartilhar no LinkedIn</h3>
+      <p className="opv-desc">
+        1) Baixe a imagem da vaga. 2) Abra o LinkedIn (o texto já vai pronto) e <b>anexe a imagem baixada</b> ao post — o LinkedIn não permite anexar imagem por link.
+      </p>
+      <div className="opv-botoes">
+        <a className="opv-mini" href={arte("png")} download>Baixar imagem (PNG)</a>
+        <a className="opv-mini" href={arte("pdf")} download>Baixar PDF</a>
+        <a className="opv-mini" href={`https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(texto)}`} target="_blank" rel="noopener noreferrer">Abrir LinkedIn</a>
+        <button type="button" className="opv-mini" onClick={copiar}>{copiado ? "Texto copiado!" : "Copiar texto"}</button>
+      </div>
     </section>
   );
 }
@@ -118,6 +142,7 @@ function DetalheVaga({ vaga, voltar }: { vaga: Vaga; voltar: () => void }) {
       <Lista titulo="Atribuições do cargo" itens={vaga.atribuicoes} />
       <Lista titulo="Conhecimentos necessários" itens={vaga.conhecimentos} />
       <Lista titulo="Habilidades e atitudes" itens={vaga.habilidades} />
+      {vaga.confidencial === false && <CompartilharLinkedin vaga={vaga} />}
 
       <section className="opv-sec opv-part">
         <h3>Sua participação</h3>

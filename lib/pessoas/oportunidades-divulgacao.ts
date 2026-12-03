@@ -2,7 +2,7 @@
 // (PDF anexo) para geral@. Envia uma única vez (divulgada_em); reenvio só manual.
 import { supabaseAdmin } from "@/lib/societario/supabase";
 import { enviarEmail } from "./notificar";
-import { gerarPdfVaga, LINK_OPV, nomeArquivoVaga, type VagaPdf } from "./oportunidades-pdf";
+import { CONTATO_EMAIL, CONTATO_FONE, gerarPdfVaga, nomeArquivoVaga, type VagaPdf } from "./oportunidades-pdf";
 
 export const EMAIL_DIVULGACAO = "geral@phdcontabil.com.br";
 
@@ -22,12 +22,12 @@ export function htmlDivulgacao(v: VagaPdf): string {
 <td bgcolor="#EEF3FB" style="background:#EEF3FB;padding:14px 18px;${F}">
 <div style="color:#1F2937;font-size:19px;font-weight:bold">${esc(v.titulo)}</div>${meta ? `<div style="color:#6B7280;font-size:13px;margin-top:4px">${meta}</div>` : ""}</td></tr></table></td></tr>
 <tr><td style="padding:14px 32px 0;color:#1F2937;font-size:15px;line-height:23px;${F}">
-<p style="margin:0 0 12px"><b>Conhece alguém com esse perfil? Ou tem interesse?</b></p>
-<p style="margin:0 0 12px">Indique um profissional ou manifeste seu interesse pelo Núcleo, em <b>Pessoas › Oportunidade de Emprego e Desenvolvimento</b>.</p>
 <p style="margin:0">Os detalhes da vaga estão no <b>PDF anexo</b>.</p></td></tr>
-<tr><td align="center" style="padding:26px 32px">
-<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#1F4E9E" style="background:#1F4E9E;border-radius:24px;padding:13px 34px;${F}">
-<a href="${LINK_OPV}" style="color:#FFFFFF;text-decoration:none;font-weight:bold;font-size:15px">Participar agora &rsaquo;</a></td></tr></table></td></tr>
+<tr><td style="padding:22px 32px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F7F9FD" style="background:#F7F9FD;border:1px solid #1F4E9E"><tr><td style="padding:16px 20px;${F}">
+<div style="color:#0F2D5C;font-size:16px;font-weight:bold;margin-bottom:10px">Interessou? Indique alguém ou fale com a gente:</div>
+<div style="color:#1F2937;font-size:14px;line-height:22px"><span style="color:#6B7280">E-mail:</span> <a href="mailto:${CONTATO_EMAIL}" style="color:#1F4E9E;font-weight:bold;text-decoration:none">${CONTATO_EMAIL}</a><br>
+<span style="color:#6B7280">WhatsApp:</span> <b>${CONTATO_FONE}</b></div></td></tr></table></td></tr>
 <tr><td style="padding:0 32px 26px;color:#6B7280;font-size:12px;line-height:18px;font-style:italic;${F}">Espaço confidencial: manifestar interesse não significa remanejamento imediato ou futuro, mas ajuda a PHD a conhecer seus interesses, habilidades e objetivos de desenvolvimento profissional.</td></tr>
 <tr><td bgcolor="#1F4E9E" style="background:#1F4E9E;padding:12px 32px;color:#FFFFFF;font-size:11px;${F}">PHD Contábil &bull; <a href="https://www.phdcontabil.com.br" style="color:#FFFFFF;text-decoration:none">www.phdcontabil.com.br</a> &nbsp;|&nbsp; Pessoas &amp; Desenvolvimento</td></tr>
 </table></td></tr></table>`;

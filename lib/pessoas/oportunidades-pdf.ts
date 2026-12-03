@@ -4,7 +4,8 @@
 import { jsPDF } from "jspdf";
 import { LOGO_BRANCO_H, LOGO_BRANCO_PNG_B64, LOGO_BRANCO_W } from "./oportunidades-logo";
 
-export const LINK_OPV = "https://system-contabilidade.vercel.app/m/pessoas/oportunidades";
+export const CONTATO_EMAIL = "junior@phdcontabil.com.br";
+export const CONTATO_FONE = "(11) 98787-0111";
 
 export interface VagaPdf {
   titulo: string; area?: string | null; nivel?: string | null;
@@ -97,23 +98,36 @@ function desenhar(v: VagaPdf, k: number): { cabe: boolean; buf: Buffer } {
   else if (hab.length) y = secao("Habilidades e atitudes", hab, y);
   y -= 5;
 
-  const cabe = y - 135 >= 36;
+  const cabe = y - 100 >= 36;
 
-  // chamada
-  doc.setFillColor(AZE); doc.roundedRect(40, Y(y), W - 80, 95, 12, 12, "F");
-  doc.setTextColor("#FFFFFF"); doc.setFont("helvetica", "bold"); doc.setFontSize(15);
-  doc.text("Conhece alguém com esse perfil? Ou tem interesse?", 60, Y(y - 30));
-  doc.setFont("helvetica", "normal"); doc.setFontSize(10.5);
-  doc.text("Indique um profissional ou manifeste seu interesse pelo Núcleo:", 60, Y(y - 50));
-  doc.text("Pessoas  ›  Oportunidade de Emprego e Desenvolvimento", 60, Y(y - 65));
-  const bx = W - 220;
-  doc.setFillColor("#FFFFFF"); doc.roundedRect(bx, Y(y - 50), 155, 28, 14, 14, "F");
-  doc.setTextColor(AZE); doc.setFont("helvetica", "bold"); doc.setFontSize(10.5);
-  doc.text("Participar agora  ›", bx + 77.5, Y(y - 68), { align: "center" });
-  doc.link(bx, Y(y - 50), 155, 28, { url: LINK_OPV });
+  // contato (bloco claro, borda azul fina)
+  const bh = 62;
+  doc.setFillColor("#F7F9FD"); doc.setDrawColor(AZ); doc.setLineWidth(0.8);
+  doc.roundedRect(40, Y(y), W - 80, bh, 10, 10, "FD");
+  doc.setTextColor(AZE); doc.setFont("helvetica", "bold"); doc.setFontSize(12.5);
+  doc.text("Interessou? Indique alguém ou fale com a gente:", 58, Y(y - 22));
+  // ícone e-mail (envelope)
+  const iy = y - 34, ix = 58;
+  doc.setDrawColor(AZ); doc.setLineWidth(1);
+  doc.rect(ix, Y(iy), 14, 10, "S");
+  doc.line(ix, Y(iy), ix + 7, Y(iy - 6)); doc.line(ix + 14, Y(iy), ix + 7, Y(iy - 6));
+  doc.setTextColor(CI); doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
+  doc.text("E-mail", ix + 20, Y(iy - 3));
+  doc.setTextColor(TX); doc.setFont("helvetica", "bold"); doc.setFontSize(11);
+  doc.text(CONTATO_EMAIL, ix + 20, Y(iy - 15));
+  doc.link(ix, Y(iy), 200, 22, { url: `mailto:${CONTATO_EMAIL}` });
+  // ícone telefone (aparelho)
+  const fx = 320;
+  doc.roundedRect(fx + 3, Y(iy), 8, 13, 1.5, 1.5, "S");
+  doc.line(fx + 5.5, Y(iy - 11), fx + 8.5, Y(iy - 11));
+  doc.setTextColor(CI); doc.setFont("helvetica", "normal"); doc.setFontSize(8.5);
+  doc.text("WhatsApp", fx + 20, Y(iy - 3));
+  doc.setTextColor(TX); doc.setFont("helvetica", "bold"); doc.setFontSize(11);
+  doc.text(CONTATO_FONE, fx + 20, Y(iy - 15));
+  doc.link(fx, Y(iy), 150, 22, { url: "https://wa.me/5511987870111" });
   doc.setTextColor(CI); doc.setFont("helvetica", "italic"); doc.setFontSize(9);
-  doc.text("Espaço confidencial: manifestar interesse não significa remanejamento imediato ou futuro, mas ajuda a PHD", 40, Y(y - 115));
-  doc.text("a conhecer seus interesses, habilidades e objetivos de desenvolvimento profissional.", 40, Y(y - 127));
+  doc.text("Espaço confidencial: manifestar interesse não significa remanejamento imediato ou futuro, mas ajuda a PHD", 40, Y(y - bh - 16));
+  doc.text("a conhecer seus interesses, habilidades e objetivos de desenvolvimento profissional.", 40, Y(y - bh - 28));
 
   // rodapé (em todas as páginas)
   {
