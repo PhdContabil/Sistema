@@ -84,7 +84,7 @@ export default function IssSp() {
     setErro(""); setMsg("Procurando o robô do Núcleo neste PC…");
     const st0 = await fetch(`${ROBO_URL}/iss-sp`).then((r) => r.json()).catch(() => null);
     if (!st0) { setMsg(""); setErro("O robô do Núcleo não está rodando neste PC. Instale/abra o robô (o mesmo da emissão de NFS-e) e tente de novo."); return; }
-    if (!confirm("Este PC passa a ser o robô do ISS SP: precisa ficar ligado à noite (00h–06h) com o robô do Núcleo aberto. Se outro PC era o robô, ele deixa de ser. Continuar?")) { setMsg(""); return; }
+    if (!confirm("Este PC passa a ser o robô do ISS SP: precisa estar ligado no dia 6 de cada mês (a partir de 00h) com o robô do Núcleo aberto. Se outro PC era o robô, ele deixa de ser. Continuar?")) { setMsg(""); return; }
     const r = await post({ acao: "ativar_agente", maquina: navigator.platform + " · " + new Date().toLocaleDateString("pt-BR") });
     if (!r.ok || !r.j.token) { setMsg(""); setErro(r.j.error ?? "Falha ao gerar o token."); return; }
     const a = await fetch(`${ROBO_URL}/iss-sp/ativar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: r.j.token }) }).then(async (x) => ({ ok: x.ok, j: await x.json().catch(() => ({})) })).catch(() => ({ ok: false, j: { erro: "sem resposta" } }));
@@ -198,7 +198,7 @@ export default function IssSp() {
         })} />
         {!empresas.length && <p style={st.mut}>Nenhuma empresa cadastrada. Clique em “+ Cadastrar empresa” e informe a Senha Web da Prefeitura.</p>}
         <p style={{ ...st.mut, fontSize: 12, marginBottom: 0 }}>
-          O robô local (PC da PHD, com o robô do Núcleo aberto) roda toda noite (00h–06h) para a competência anterior: emite as guias pendentes ainda no prazo (emitidas + retidas, que a Prefeitura junta numa guia só), guarda o PDF e envia ao Zen e ao Tareffa.
+          O robô local (PC da PHD, com o robô do Núcleo aberto) roda todo dia 6, a partir de 00h, para a competência anterior: emite as guias pendentes ainda no prazo (emitidas + retidas, que a Prefeitura junta numa guia só), guarda o PDF e envia ao Zen e ao Tareffa.
         </p>
       </div>
 

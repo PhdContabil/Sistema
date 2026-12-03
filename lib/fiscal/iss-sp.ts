@@ -185,6 +185,10 @@ export async function solicitar(cod: number, competencia: string, emitir: boolea
   if (error) throw new Error(error.message);
 }
 
+/** Dia do mês da rodada automática (Brasília). */
+export const DIA_AGENDADO = 6;
+export const diaAgendado = (hoje = hojeBrasilia()) => Number(hoje.slice(8, 10)) === DIA_AGENDADO;
+
 export interface Trabalho {
   codigoempresa: number; nome: string; usuario: string; senha: string; competencia: string;
   /** Emitir mesmo fora da regra (botão "Emitir guia"). */
@@ -197,16 +201,16 @@ export interface Trabalho {
 }
 
 /**
- * Próximo trabalho: primeiro os pedidos da tela; de madrugada (00h–06h em
- * Brasília) as empresas ativas que ainda não rodaram hoje. Reserva por 5 min.
+ * Próximo trabalho: primeiro os pedidos da tela; no dia AGENDADO (dia 6 de
+ * cada mês, a partir de 00h em Brasília) as empresas ativas que ainda não
+ * rodaram nesse dia, uma atrás da outra até acabar. Reserva por 5 min.
  */
 export async function proximoTrabalho(): Promise<Trabalho | null> {
   const agora = new Date(), livre = `reservado_ate.is.null,reservado_ate.lt.${agora.toISOString()}`;
   const sel = "codigoempresa,nome,usuario,senha_enc,emitir_auto,solicitado_em,solicitado_comp,solicitado_emitir";
   let { data } = await db().from("iss_sp_empresas").select(sel).not("solicitado_em", "is", null).or(livre).order("solicitado_em").limit(1);
   let pedido = true;
-  const horaBR = (agora.getUTCHours() + 21) % 24;
-  if (!data?.length && horaBR < 6) {
+  if (!data?.length && diaAgendado()) {
     pedido = false;
     const inicioHoje = new Date(`${hojeBrasilia()}T03:00:00Z`).toISOString();
     ({ data } = await db().from("iss_sp_empresas").select(sel).eq("ativo", true)
