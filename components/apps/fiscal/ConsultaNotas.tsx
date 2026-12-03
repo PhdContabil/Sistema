@@ -43,6 +43,7 @@ export default function ConsultaNotas() {
   const [busca, setBusca] = useState("");
   const [buscaEmp, setBuscaEmp] = useState("");
   const [gerir, setGerir] = useState(false);
+  const [abertoEmp, setAbertoEmp] = useState(false);
   const [emp, setEmp] = useState<EmpresaCons | null>(null);
   const [notas, setNotas] = useState<Nota[]>([]);
   const [carregando, setCarregando] = useState("");
@@ -216,14 +217,28 @@ export default function ConsultaNotas() {
     <div>
       <div style={st.card}>
         <div style={{ display: "flex", alignItems: "flex-end", gap: 10, flexWrap: "wrap" }}>
-          <Campo label="Buscar empresa"><input style={{ ...st.input, width: 220 }} placeholder="Nome, código ou CNPJ" value={buscaEmp} onChange={(e) => setBuscaEmp(e.target.value)} /></Campo>
-          <Campo label={`Empresa (${empFiltradas.length} de ${empresas.length})`}>
-            <select style={{ ...st.input, minWidth: 340 }} disabled={!!carregando} value={emp?.codigoempresa ?? ""}
-              onChange={(e) => { const x = empresas.find((y) => y.codigoempresa === Number(e.target.value)); if (x) escolher(x); }}>
-              <option value="">Selecione…</option>
-              {emp && !empFiltradas.some((x) => x.codigoempresa === emp.codigoempresa) && <option value={emp.codigoempresa}>{emp.codigoempresa} - {emp.nome}</option>}
-              {empFiltradas.map((e) => <option key={e.codigoempresa} value={e.codigoempresa}>{e.codigoempresa} - {e.nome} · {fmtDoc(e.cnpj)}</option>)}
-            </select>
+          <Campo label={`Empresa (${empresas.length} cadastradas)`}>
+            <div style={{ position: "relative" }}>
+              <input style={{ ...st.input, width: 460, maxWidth: "100%" }} disabled={!!carregando}
+                placeholder={emp ? `${emp.codigoempresa} - ${emp.nome}` : "Digite nome, código ou CNPJ"}
+                value={abertoEmp ? buscaEmp : (emp ? `${emp.codigoempresa} - ${emp.nome}` : "")}
+                onFocus={() => { setBuscaEmp(""); setAbertoEmp(true); }}
+                onBlur={() => setTimeout(() => setAbertoEmp(false), 150)}
+                onChange={(e) => setBuscaEmp(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && empFiltradas[0]) { escolher(empFiltradas[0]); setAbertoEmp(false); (e.target as HTMLInputElement).blur(); } if (e.key === "Escape") (e.target as HTMLInputElement).blur(); }} />
+              {abertoEmp && (
+                <div style={{ position: "absolute", top: "100%", left: 0, zIndex: 20, width: 460, maxWidth: "90vw", maxHeight: 300, overflowY: "auto", background: "var(--card, #fff)", border: "1px solid var(--border)", borderRadius: 8, boxShadow: "0 6px 20px rgba(0,0,0,.15)", marginTop: 4 }}>
+                  {empFiltradas.length === 0 && <div style={{ padding: "8px 12px", ...st.mut }}>Nenhuma empresa encontrada.</div>}
+                  {empFiltradas.map((e) => (
+                    <div key={e.codigoempresa} onMouseDown={(ev) => { ev.preventDefault(); escolher(e); setAbertoEmp(false); (document.activeElement as HTMLElement)?.blur(); }}
+                      style={{ padding: "7px 12px", cursor: "pointer", fontSize: 13, background: emp?.codigoempresa === e.codigoempresa ? "rgba(0,0,0,.06)" : undefined }}
+                      onMouseEnter={(ev) => (ev.currentTarget.style.background = "rgba(0,0,0,.08)")} onMouseLeave={(ev) => (ev.currentTarget.style.background = emp?.codigoempresa === e.codigoempresa ? "rgba(0,0,0,.06)" : "")}>
+                      <b>{e.codigoempresa}</b> - {e.nome} <span style={st.mut}>· {fmtDoc(e.cnpj)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </Campo>
           <span style={{ flex: 1 }} />
           <button style={st.btn} onClick={() => setGerir(!gerir)}>{gerir ? "Fechar lista" : `Gerenciar empresas (${empresas.length})`}</button>
