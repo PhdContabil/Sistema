@@ -20,6 +20,54 @@ const FAIXAS = [
   { id: "mais", nome: "Mais de 180", de: 181, ate: Infinity },
 ] as const;
 type Ordem = "valor" | "atraso" | "nome" | "qtd";
+type Doc = "todos" | "cnpj" | "cpf";
+
+const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const DISTRATO = "*Informamos que, na ausência de retorno e da regularização do pagamento, realizaremos o distrato de nossa prestação de serviços. Tal medida se faz necessária, uma vez que não podemos manter a empresa vinculada sem a devida prestação dos serviços e sem o recebimento por eles.*";
+
+/** Carta de cobrança (modelo do Financeiro), formatada para WhatsApp/e-mail (*negrito*). */
+function textoCarta(razao: string, qtd: number, total: number, distrato: boolean): string {
+  const h = new Date(Date.now() - 3 * 3600e3);
+  return [
+    `Taboão da Serra, ${h.getUTCDate()} de ${MESES[h.getUTCMonth()]} de ${h.getUTCFullYear()}`,
+    "*CARTA DE COBRANÇA*", "",
+    "        *COMUNICADO*",
+    `*${razao}*`, "",
+    `Prezado cliente, vimos por meio desta, reiterar que constam em nossos cadastros *${String(qtd).padStart(2, "0")} Boletos em aberto*, referente a empresa - *Valor total da dívida : ${brl(total)}*`, "",
+    "Desta feita, por encontrar-se na condição de devedora reincidente dos honorários contábeis, para darmos continuidade solicitamos regular quitação. ", "",
+    "Cumpre esclarecer por oportuno que, a não realização dos serviços contábeis, poderá ensejar na cobrança de multas pelo não pagamento do imposto \"SIMPLES\", GPS, FGTS, Declarações de Imposto de Renda, entre outros, envio da folha de pagamento e impostos mensais, a emissão de tais documentos depende do desbloqueio do serviço prestado. ", "",
+    "*Caso os pagamentos já tenham sido efetuados, juntamente com nosso pedido de desculpas, pedimos a gentileza de nos enviar cópias dos recibos de pagamento por e-mail, a fim de regularizarmos as pendências*", "", "",
+    "Colocamo-nos a disposição para maiores esclarecimentos.", "", "",
+    "Atenciosamente.", "Débora",
+    ...(distrato ? ["", "", DISTRATO] : []),
+  ].join("\n");
+}
+
+function Carta({ razao, qtd, original, atualizado, fechar }: { razao: string; qtd: number; original: number; atualizado: number; fechar: () => void }) {
+  const [distrato, setDistrato] = useState(true);
+  const [comJuros, setComJuros] = useState(false);
+  const [texto, setTexto] = useState("");
+  const [copiado, setCopiado] = useState(false);
+  useEffect(() => { setTexto(textoCarta(razao, qtd, comJuros ? atualizado : original, distrato)); setCopiado(false); }, [razao, qtd, original, atualizado, distrato, comJuros]);
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.5)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 16px", overflowY: "auto" }}>
+      <div style={{ background: "var(--surface, var(--bg))", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 12, width: "100%", maxWidth: 680, padding: 20, display: "grid", gap: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 18 }}>Carta de cobrança</h2>
+          <button className="btn" onClick={fechar}>Fechar</button>
+        </div>
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13 }}>
+          <label style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={distrato} onChange={(e) => setDistrato(e.target.checked)} /> Incluir aviso de distrato</label>
+          <label style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={comJuros} onChange={(e) => setComJuros(e.target.checked)} /> Valor com juros e multa ({brl(atualizado)})</label>
+        </div>
+        <textarea className="search" style={{ width: "100%", boxSizing: "border-box", minHeight: 380, fontFamily: "inherit", fontSize: 13, lineHeight: 1.45 }} value={texto} onChange={(e) => setTexto(e.target.value)} />
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button className="btn primary" onClick={() => { void navigator.clipboard.writeText(texto).then(() => setCopiado(true)); }}>{copiado ? "Copiado ✓" : "Copiar texto"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Inadimplentes() {
   const [clientes, setClientes] = useState<Cliente[]>([]);
@@ -30,6 +78,8 @@ export default function Inadimplentes() {
   const [faixa, setFaixa] = useState<(typeof FAIXAS)[number]["id"]>("todas");
   const [ordem, setOrdem] = useState<Ordem>("valor");
   const [aberto, setAberto] = useState<number | null>(null);
+  const [tipoDoc, setTipoDoc] = useState<Doc>("todos");
+  const [carta, setCarta] = useState<{ razao: string; qtd: number; original: number; atualizado: number } | null>(null);
 
   async function carregar() {
     setCarregando(true); setErro("");
@@ -51,19 +101,24 @@ export default function Inadimplentes() {
     };
   }).filter((c) => c.tit.length), [clientes]);
 
+  const porDoc = useMemo(() => linhas.filter((c) => {
+    const n = c.cnpj.replace(/\D/g, "").length;
+    return tipoDoc === "todos" || (tipoDoc === "cnpj" ? n === 14 : n === 11);
+  }), [linhas, tipoDoc]);
+
   const porFaixa = useMemo(() => Object.fromEntries(FAIXAS.map((f) => {
-    const l = linhas.filter((c) => c.maior >= f.de && c.maior <= f.ate);
+    const l = porDoc.filter((c) => c.maior >= f.de && c.maior <= f.ate);
     return [f.id, { qtd: l.length, valor: l.reduce((s, c) => s + c.atualizado, 0) }];
-  })), [linhas]);
+  })), [porDoc]);
 
   const visiveis = useMemo(() => {
     const f = FAIXAS.find((x) => x.id === faixa)!;
     const b = semAcento(busca.trim()), bd = busca.replace(/\D/g, "");
-    return linhas
+    return porDoc
       .filter((c) => c.maior >= f.de && c.maior <= f.ate)
       .filter((c) => !b || semAcento(c.razao).includes(b) || (bd.length >= 3 && (c.cnpj.includes(bd) || String(c.codigoempresa ?? "").startsWith(bd))))
       .sort((a, z) => ordem === "nome" ? a.razao.localeCompare(z.razao, "pt-BR") : ordem === "atraso" ? z.maior - a.maior : ordem === "qtd" ? z.tit.length - a.tit.length : z.atualizado - a.atualizado);
-  }, [linhas, faixa, busca, ordem]);
+  }, [porDoc, faixa, busca, ordem]);
 
   const tot = useMemo(() => ({
     clientes: visiveis.length, titulos: visiveis.reduce((s, c) => s + c.tit.length, 0),
@@ -105,6 +160,11 @@ export default function Inadimplentes() {
         ))}
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <select className="search" style={{ flex: "0 0 auto" }} value={tipoDoc} onChange={(e) => setTipoDoc(e.target.value as Doc)}>
+          <option value="todos">CNPJ e CPF</option>
+          <option value="cnpj">Só CNPJ</option>
+          <option value="cpf">Só CPF</option>
+        </select>
         <input className="search" style={{ flex: "1 1 240px", minWidth: 0 }} placeholder="Buscar por nome, CNPJ ou código da empresa" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <button className="btn" disabled={carregando} onClick={() => void carregar()}>{carregando ? "Atualizando…" : "Atualizar"}</button>
         <button className="btn" disabled={!visiveis.length} onClick={exportar}>Exportar (Excel/CSV)</button>
@@ -154,7 +214,8 @@ export default function Inadimplentes() {
                           ))}
                         </tbody>
                       </table>
-                      <div style={{ marginTop: 8 }}>
+                      <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        {c.tit.length >= 2 && <button type="button" className="btn" onClick={() => setCarta({ razao: c.razao, qtd: c.tit.length, original: c.original, atualizado: c.atualizado })}>Carta de cobrança</button>}
                         {c.codigoempresa
                           ? <a className="btn" href={`/m/financeiro/confissao-divida?codigoempresa=${c.codigoempresa}`}>Termo de Confissão de Dívida →</a>
                           : <span style={{ fontSize: 12, color: "var(--muted)" }}>Cliente sem empresa vinculada no Questor: escolha manualmente no Termo de Confissão.</span>}
@@ -169,6 +230,7 @@ export default function Inadimplentes() {
           </tbody>
         </table>
       </div>
+      {carta && <Carta {...carta} fechar={() => setCarta(null)} />}
       <div style={{ fontSize: 12, color: "var(--muted)" }}>
         Fonte: Questor Financeiro (relatório Inadimplentes e Contas a Receber), juros e multa calculados até hoje{em ? ` · atualizado às ${new Date(em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}.
       </div>
