@@ -3,6 +3,7 @@
 // pendentes, guarda o PDF), rodada noturna em lotes e envio ao Zen
 // (Tributário › Retenções Municipais) e ao Tareffa.
 import crypto from "node:crypto";
+import { jsPDF } from "jspdf";
 import { db } from "@/lib/nfse/procuracao";
 import { cifrar, decifrar } from "@/lib/nfse/empresas";
 import { entrar, contribuintes, listarGuias, emitirGuia, pdfDaGuia, PrefeituraSpError, type GuiaSp } from "./iss-sp-portal";
@@ -323,13 +324,28 @@ export async function enviarAoZen(id: number): Promise<string | null> {
 }
 
 /** Publica no Tareffa (baixa do serviço). Nunca lança. */
+/** Palavra-chave que o Tareffa usa para reconhecer o documento da guia de ISS SP. */
+export const CHAVE_TAREFFA_ISS = "DAMSPISS";
+
+/** PDF simples só com os dados que o Tareffa lê para identificar e dar baixa na tarefa. */
+function pdfTareffa(g: GuiaIssSp & { iss_sp_empresas: { nome: string; cnpj: string } }): Buffer {
+  const c = dig(g.iss_sp_empresas.cnpj);
+  const cnpj = c.length === 14 ? c.replace(/(d{2})(d{3})(d{3})(d{4})(d{2})/, "$1.$2.$3/$4-$5") : c;
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  doc.setFont("helvetica", "normal").setFontSize(14);
+  [CHAVE_TAREFFA_ISS, `CNPJ: ${cnpj}`, `Competencia: ${compBR(g.competencia)}`, `Valor: R$ ${(g.valor ?? 0).toFixed(2).replace(".", ",")}`,
+    `Vencimento: ${g.vencimento ? g.vencimento.split("-").reverse().join("/") : ""}`, `Guia DAMSP: ${g.numero_guia}`, `Empresa: ${g.iss_sp_empresas.nome}`]
+    .forEach((t, i) => doc.text(t, 20, 25 + i * 10));
+  return Buffer.from(doc.output("arraybuffer"));
+}
+
 export async function enviarAoTareffa(id: number): Promise<string | null> {
   try {
     if (!tareffaConfigurado()) throw new Error("Tareffa não configurado no servidor.");
     const g = await guiaComEmpresa(id);
     if (!g.pdf_path) throw new Error("Guia sem PDF.");
     const nome = `${tituloIss(g.competencia).replace("/", "-")} ${dig(g.iss_sp_empresas.cnpj)}.pdf`;
-    const r = await publicarNoTareffa(nome, await baixarPdfGuardado(g.pdf_path));
+    const r = await publicarNoTareffa(nome, pdfTareffa(g));
     await db().from("iss_sp_guias").update({ tareffa_documento_id: r.documentoId, tareffa_erro: null, tareffa_em: new Date().toISOString() }).eq("id", id);
     return null;
   } catch (e) {
