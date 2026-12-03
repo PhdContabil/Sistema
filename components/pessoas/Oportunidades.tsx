@@ -76,6 +76,7 @@ function VagasAbertas({ vagas }: { vagas: Vaga[] }) {
           <strong>{v.titulo}</strong>
           <span>Área: {v.area || "—"}</span>
           <span>Nível: {v.nivel || "—"}</span>
+          <span><b>{v.total_respostas ?? 0}</b> {(v.total_respostas ?? 0) === 1 ? "resposta" : "respostas"}</span>
           <em>Ver vaga ›</em>
         </button>
       ))}

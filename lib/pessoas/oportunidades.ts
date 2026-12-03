@@ -24,6 +24,7 @@ export interface Vaga {
   id: string; titulo: string; area: string; nivel: string; descricao: string;
   atribuicoes: string[]; conhecimentos: string[]; habilidades: string[];
   aberta: boolean; created_at: string;
+  total_respostas?: number;
 }
 export interface Resposta {
   id: string; vaga_id: string; tipo: "interesse" | "indicacao";
@@ -76,7 +77,11 @@ export async function listarVagas(todas: boolean): Promise<Vaga[]> {
   let q = supabaseAdmin().from("opv_vagas").select("*").order("created_at", { ascending: false });
   if (!todas) q = q.eq("aberta", true);
   const { data } = await q;
-  return (data ?? []) as Vaga[];
+  // Só a QUANTIDADE de respostas por vaga (pública); o conteúdo segue restrito aos gestores.
+  const { data: r } = await supabaseAdmin().from("opv_respostas").select("vaga_id");
+  const cont: Record<string, number> = {};
+  for (const x of (r ?? []) as { vaga_id: string }[]) cont[x.vaga_id] = (cont[x.vaga_id] ?? 0) + 1;
+  return ((data ?? []) as Vaga[]).map((v) => ({ ...v, total_respostas: cont[v.id] ?? 0 }));
 }
 
 export async function listarRespostas(): Promise<Resposta[]> {
