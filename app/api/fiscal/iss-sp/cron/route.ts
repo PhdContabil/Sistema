@@ -8,6 +8,9 @@ import { rodada } from "@/lib/fiscal/iss-sp";
 // ~6 s cada, a fila acaba bem antes do fim da janela; as chamadas seguintes
 // encontram a fila vazia e saem na hora.
 export const dynamic = "force-dynamic";
+// A Prefeitura de SP derruba conexões vindas de fora do Brasil (ECONNRESET
+// na região padrão, EUA): estas rotas rodam em São Paulo.
+export const preferredRegion = "gru1";
 export const maxDuration = 60;
 
 function autorizado(req: Request): boolean {
