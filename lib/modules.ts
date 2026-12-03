@@ -82,6 +82,7 @@ export const MODULES: ModuleDef[] = [
       { name: "Emissão NFS-e PHD", desc: "Notas da PHD no Portal Nacional: emite uma a uma, gera o PDF e publica no Zen.", href: "/m/financeiro/nfse" },
       { name: "Solicitações Financeiras", desc: "Pedidos de compra, reembolso, VT e outros para o Financeiro.", href: "/m/financeiro/solicitacoes", livre: true },
       { name: "Termo de Confissão de Dívida", desc: "Gera o contrato com as empresas e os boletos em aberto, em PDF.", href: "/m/financeiro/confissao-divida" },
+      { name: "Controle de Inadimplentes", desc: "Clientes com honorários vencidos, com juros e multa, por faixa de atraso.", href: "/m/financeiro/inadimplentes" },
       { name: "Contas a Pagar", desc: "Faturas e boletos a pagar: lê o código de barras e mostra o que vence.", href: "/m/financeiro/contas-pagar" },
       { name: "Contas a Receber", desc: "Controle de recebimentos e inadimplência." },
       { name: "Fluxo de Caixa", desc: "Projeção de entradas e saídas por período." },
