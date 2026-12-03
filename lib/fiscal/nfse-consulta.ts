@@ -8,6 +8,7 @@ import { db, EMPRESA_CERT_PHD, registrarFalhaDanfse } from "@/lib/nfse/procuraca
 import { carregarEmpresa } from "@/lib/nfse/empresas";
 import { baixarDanfseOficial, NacionalError } from "@/lib/nfse/nacional";
 import { gerarDanfse } from "@/lib/nfse/danfse";
+import { retencoesFederais } from "@/lib/fiscal/nfse-zen-formato";
 
 type Cert = Awaited<ReturnType<typeof carregarEmpresa>>["cert"];
 const ADN = "https://adn.nfse.gov.br";
@@ -68,8 +69,24 @@ export interface NotaConsulta {
   nsu: number; chave: string; numero: string; competencia: string; emissao: string;
   prestador_doc: string; prestador_nome: string; tomador_doc: string; tomador_nome: string;
   valor: number; descricao: string; tipo: "emitida" | "recebida"; cancelada: boolean;
+  /** Retenções na fonte (R$). total = soma; liquido = valor líquido da nota. */
+  retencoes: Retencoes;
   /** XML como veio do ADN: gzip em base64. */
   xml_gz: string;
+}
+
+export interface Retencoes { iss: number; pis: number; cofins: number; csll: number; ir: number; inss: number; total: number; liquido: number }
+
+/** Retenções da nota: ISS retido (tpRetISSQN 2/3) e federais (PIS/COFINS separados da CSLL como no Zen). */
+function lerRetencoes(xml: string): Retencoes {
+  const inf = bloco(xml, "infNFSe") || xml, dps = bloco(inf, "infDPS");
+  const valDps = bloco(dps, "valores"), valNfse = bloco(inf.replace(dps, ""), "valores");
+  const tribMun = bloco(valDps, "tribMun"), tribFed = bloco(valDps, "tribFed"), pc = bloco(tribFed, "piscofins");
+  const iss = ["2", "3"].includes(tag(tribMun, "tpRetISSQN")) ? Number(tag(valNfse, "vISSQN") || 0) : 0;
+  const f = retencoesFederais({ tpRetPisCofins: tag(pc, "tpRetPisCofins"), vPis: tag(pc, "vPis"), vCofins: tag(pc, "vCofins"), vRetCSLL: tag(tribFed, "vRetCSLL") });
+  const r = { iss, pis: Number(f.pis), cofins: Number(f.cofins), csll: Number(f.csll), ir: Number(tag(tribFed, "vRetIRRF") || 0), inss: Number(tag(tribFed, "vRetCP") || 0) };
+  const total = Math.round(Object.values(r).reduce((a, v) => a + (Number.isFinite(v) ? v : 0), 0) * 100) / 100;
+  return { ...r, total, liquido: Number(tag(valNfse, "vLiq") || 0) };
 }
 
 function lerNota(xml: string, cnpj: string) {
@@ -80,6 +97,7 @@ function lerNota(xml: string, cnpj: string) {
     prestador_doc: pDoc, prestador_nome: tag(emit, "xNome"),
     tomador_doc: tag(toma, "CNPJ") || tag(toma, "CPF"), tomador_nome: tag(toma, "xNome"),
     valor: Number(tag(bloco(xml, "vServPrest"), "vServ") || tag(xml, "vLiq") || 0),
+    retencoes: lerRetencoes(xml),
     descricao: tag(xml, "xDescServ"), tipo: (pDoc === cnpj ? "emitida" : "recebida") as "emitida" | "recebida",
   };
 }
