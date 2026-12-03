@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { aConferir } from "@/lib/nfse/zen-envio";
 
 // Emissão de NFS-e da PHD (porta do app phd_nfse). Tudo pela tela:
 //   1. importar as RPS (CSV do nSQL; API do Questor quando existir);
@@ -14,12 +15,15 @@ interface Nota {
   problemas: string[]; status: string; erro: string | null; protocolo: string | null;
   numero_nota: string | null; link_pdf: string | null; pdf_ok: boolean;
   zen_documento_id: string | null; zen_erro: string | null; arquivo: string | null;
-  zen_xml_documento_id?: string | null; zen_xml_erro?: string | null;
+  zen_xml_documento_id?: string | null; zen_xml_erro?: string | null; zen_pdf_envio_em?: string | null; zen_xml_envio_em?: string | null;
   origem: string; pdf_origem?: string | null; criado_em: string; emitido_em: string | null; emitido_por: string | null; questor_ok?: boolean;
 }
 
 /** Andamento ao vivo de cada nota durante o envio (uma por vez). */
 /** Emitida que ainda falta PDF, ou PDF/XML no Zen (consumidor final não vai ao Zen). */
+/** Parte enviada ao Zen sem id confirmado: o sistema não reenvia sozinho; alguém confere no Zen. */
+const conferirZen = (n: Nota) => n.status === "emitida" && !!n.tomador.cpf_cnpj ? aConferir(n) : { pdf: false, xml: false };
+const temConferir = (n: Nota) => { const c = conferirZen(n); return c.pdf || c.xml; };
 const semZen = (n: Nota, zen: boolean) => n.status === "emitida" && (!n.pdf_ok || (zen && !!n.tomador.cpf_cnpj && (!n.zen_documento_id || !n.zen_xml_documento_id)));
 
 type Andamento = { estado: "fila" | "enviando" | "aguardando" | "ok" | "erro" | "pulada"; texto?: string };
@@ -45,9 +49,9 @@ async function lerArquivo(f: File): Promise<string> {
   catch { return new TextDecoder("windows-1252").decode(buf); }
 }
 
-async function acao(id: number, nome: string) {
+async function acao(id: number, nome: string, extra: Record<string, unknown> = {}) {
   const r = await fetch(`/api/financeiro/nfse/${id}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: nome }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: nome, ...extra }),
   });
   return r.json().catch(() => ({ error: `HTTP ${r.status}` }));
 }
@@ -275,6 +279,7 @@ export default function EmissaoNfse() {
       : filtro === "abertas" ? ["pendente", "erro", "emitindo"].includes(n.status)
       : filtro === "emitidas" ? ["emitida", "manual"].includes(n.status)
       : filtro === "sem-pdf" ? semZen(n, cfg.zen)
+      : filtro === "conferir-zen" ? temConferir(n)
       : n.status === filtro), [notas, filtro, cfg.zen, faixaLista]);
 
   const emitiveis = visiveis.filter((n) => ["pendente", "erro"].includes(n.status) && n.problemas.length === 0);
@@ -413,6 +418,15 @@ export default function EmissaoNfse() {
     carregar();
   }
 
+  async function conferir(n: Nota, p: "pdf" | "xml", nome: "zen_chegou" | "zen_reenviar") {
+    const txt = nome === "zen_chegou" ? `Confirmar que o ${p.toUpperCase()} da NFS-e ${n.numero_nota ?? n.rps_numero} JÁ ESTÁ no Zen? (nada será enviado)`
+      : `Você conferiu no Zen e o ${p.toUpperCase()} da NFS-e ${n.numero_nota ?? n.rps_numero} NÃO chegou? Ele será enviado de novo.`;
+    if (!window.confirm(txt)) return;
+    const r = await acao(n.id, nome, { parte: p });
+    setMsg({ ok: !r.error && r.status === "ok", texto: r.error ?? r.mensagem ?? "ok" });
+    carregar();
+  }
+
   async function porNota(n: Nota, nome: string) {
     if (nome === "manual" && !window.confirm(`Marcar a RPS ${n.rps_numero} como emitida manualmente no portal?`)) return;
     const r = await acao(n.id, nome);
@@ -542,6 +556,7 @@ export default function EmissaoNfse() {
           <div className="nfse-filtros">
             {[["abertas", `A emitir (${contagem((n) => ["pendente", "erro", "emitindo"].includes(n.status))})`],
               ["sem-pdf", `Sem PDF/Zen (${contagem((n) => semZen(n, cfg.zen))})`],
+              ...(contagem(temConferir) ? [["conferir-zen", `A conferir no Zen (${contagem(temConferir)})`]] : []),
               ["emitidas", `Emitidas (${contagem((n) => ["emitida", "manual"].includes(n.status))})`],
               ["ignorada", "Ignoradas"], ["todas", "Todas"]].map(([id, rot]) => (
               <button key={id} className={`btn${filtro === id ? " primary" : ""}`} onClick={() => setFiltro(id)}>{rot}</button>
@@ -645,6 +660,13 @@ export default function EmissaoNfse() {
                       {n.zen_documento_id && <span className="obs nfse-ok">no Zen com {n.pdf_origem === "oficial" ? "DANFSe oficial" : "réplica do DANFSe"}{n.zen_xml_documento_id ? " + XML" : ""}</span>}
                       {n.zen_documento_id && !n.zen_xml_documento_id && n.tomador.cpf_cnpj && <span className="obs nfse-erro">XML ainda não enviado ao Zen{n.zen_xml_erro ? `: ${n.zen_xml_erro}` : ""}</span>}
                       {n.zen_erro && !n.zen_documento_id && <span className="obs nfse-erro">Zen: {n.zen_erro}</span>}
+                      {(["pdf", "xml"] as const).filter((p) => conferirZen(n)[p]).map((p) => (
+                        <span key={p} className="obs nfse-erro">
+                          {p.toUpperCase()} a conferir no Zen (o envio não confirmou; o sistema não reenvia sozinho).{" "}
+                          <button className="btn" disabled={ocupado} onClick={() => conferir(n, p, "zen_chegou")}>Conferi: chegou, marcar como enviado</button>{" "}
+                          <button className="btn" disabled={ocupado} onClick={() => conferir(n, p, "zen_reenviar")}>Conferi no Zen: não chegou, reenviar</button>
+                        </span>
+                      ))}
                     </td>
                     <td className="c-res nfse-acoes">
                       {n.status === "emitida" && semZen(n, cfg.zen) && (
