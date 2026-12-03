@@ -1,12 +1,13 @@
 "use client";
 // Fiscal › ISS SP: empresas com Senha Web cadastrada e as guias (DAMSP) do mês.
 import { useEffect, useMemo, useState } from "react";
-import { st, Campo, Tabela, Modal, brl, dt, fmtDoc } from "../mei/ui";
+import { st, Campo, Tabela, Modal, brl, dt, fmtDoc, ROBO_URL } from "../mei/ui";
 
 interface Empresa {
   codigoempresa: number; nome: string; cnpj: string; usuario: string; ativo: boolean; emitir_auto: boolean;
-  ultima_execucao: string | null; ultima_competencia: string | null; ultimo_status: string | null; ultimo_erro: string | null;
+  ultima_execucao: string | null; ultima_competencia: string | null; ultimo_status: string | null; ultimo_erro: string | null; solicitado_em: string | null; reservado_ate: string | null;
 }
+interface Agente { maquina: string | null; ativado_por: string | null; ativado_em: string; ultimo_contato: string | null }
 interface Guia {
   id: number; codigoempresa: number; ccm: string; razao: string | null; competencia: string; numero_guia: string;
   situacao: "a_emitir" | "emitida"; valor: number | null; vencimento: string | null; emissao: string | null; pdf_path: string | null;
@@ -33,11 +34,15 @@ export default function IssSp() {
   const [cad, setCad] = useState<Cadastro | null>(null);
   const [lista, setLista] = useState<EmpresaLista[]>([]);
   const [buscaCad, setBuscaCad] = useState("");
+  const [agente, setAgente] = useState<Agente | null>(null);
 
   const carregar = () => fetch(`/api/fiscal/iss-sp?competencia=${comp}`).then((r) => r.json()).then((j) => {
-    if (j.error) setErro(j.error); else { setErro(""); setEmpresas(j.empresas ?? []); setGuias(j.guias ?? []); }
+    if (j.error) setErro(j.error); else { setErro(""); setEmpresas(j.empresas ?? []); setGuias(j.guias ?? []); setAgente(j.agente ?? null); }
   }).catch(() => setErro("Falha ao carregar."));
   useEffect(() => { carregar(); }, [comp]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Com algo na fila, atualiza sozinho até o robô local terminar.
+  const naFila = empresas.some((e) => e.solicitado_em);
+  useEffect(() => { if (!naFila) return; const t = setInterval(carregar, 8000); return () => clearInterval(t); }, [naFila, comp]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (cad?.novo && !lista.length) fetch("/api/fiscal/nfse/empresas").then((r) => r.json()).then((j) => setLista(j.empresas ?? [])).catch(() => {});
   }, [cad, lista.length]);
@@ -63,7 +68,7 @@ export default function IssSp() {
 
   async function processar(e: Empresa, emitir: boolean) {
     if (emitir && !confirm(`Emitir na Prefeitura as guias pendentes de ${e.nome} (${comp.split("-").reverse().join("/")})?`)) return;
-    setOcupado(`p-${e.codigoempresa}`); setErro(""); setMsg(`${e.nome}: entrando na Prefeitura…`);
+    setOcupado(`p-${e.codigoempresa}`); setErro("");
     const r = await post({ acao: "processar", codigoempresa: e.codigoempresa, competencia: comp, emitir });
     setMsg(`${e.nome}: ${r.j.mensagem ?? r.j.error ?? "?"}`);
     setOcupado(""); carregar();
@@ -74,6 +79,17 @@ export default function IssSp() {
     const r = await post({ acao: destino, id: g.id });
     setMsg(r.j.ok ? `Guia ${g.numero_guia} enviada ao ${nome}.` : `${nome}: ${r.j.mensagem ?? r.j.error}`);
     setOcupado(""); carregar();
+  }
+  async function ativarRobo() {
+    setErro(""); setMsg("Procurando o robô do Núcleo neste PC…");
+    const st0 = await fetch(`${ROBO_URL}/iss-sp`).then((r) => r.json()).catch(() => null);
+    if (!st0) { setMsg(""); setErro("O robô do Núcleo não está rodando neste PC. Instale/abra o robô (o mesmo da emissão de NFS-e) e tente de novo."); return; }
+    if (!confirm("Este PC passa a ser o robô do ISS SP: precisa estar ligado no dia 6 de cada mês (a partir de 00h) com o robô do Núcleo aberto. Se outro PC era o robô, ele deixa de ser. Continuar?")) { setMsg(""); return; }
+    const r = await post({ acao: "ativar_agente", maquina: navigator.platform + " · " + new Date().toLocaleDateString("pt-BR") });
+    if (!r.ok || !r.j.token) { setMsg(""); setErro(r.j.error ?? "Falha ao gerar o token."); return; }
+    const a = await fetch(`${ROBO_URL}/iss-sp/ativar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: r.j.token }) }).then(async (x) => ({ ok: x.ok, j: await x.json().catch(() => ({})) })).catch(() => ({ ok: false, j: { erro: "sem resposta" } }));
+    if (!a.ok) { setMsg(""); setErro(`O robô deste PC não aceitou: ${a.j.erro ?? "?"} (se pedir, clique em Atualizar robô na emissão de NFS-e).`); return; }
+    setMsg("Robô ativado neste PC."); carregar();
   }
   async function salvar() {
     if (!cad) return;
@@ -129,6 +145,16 @@ export default function IssSp() {
         {card("A emitir", brl(soma(aEmitir)), `${aEmitir.length} guia(s) não emitida(s)`, "#b7791f")}
         {card("No Zen", `${emitidas.filter((g) => g.zen_documento_id).length} de ${emitidas.length}`, "Tributário › Retenções Municipais", "var(--accent)")}
         {card("Robô hoje", `${rodadasHoje} de ${empresas.filter((e) => e.ativo).length}`, `${comErro} empresa(s) com erro`, comErro ? "var(--div)" : "var(--accent)")}
+        {(() => {
+          const min = agente?.ultimo_contato ? (Date.now() - new Date(agente.ultimo_contato).getTime()) / 60000 : null;
+          const on = min !== null && min < 3;
+          return <div style={{ ...st.card, marginBottom: 0, borderLeft: `4px solid ${on ? "var(--ok)" : "var(--div)"}` }}>
+            <div style={{ ...st.mut, fontSize: 12, textTransform: "uppercase" }}>Robô local (PC)</div>
+            <div style={{ fontSize: 18, fontWeight: 700, color: on ? "var(--ok)" : "var(--div)" }}>{!agente ? "Não ativado" : on ? "Ligado" : "Sem contato"}</div>
+            <div style={st.mut}>{agente ? `último contato: ${quando(agente.ultimo_contato)}` : "a Prefeitura só aceita acesso de um PC"}</div>
+            <button style={{ ...st.btn, padding: "2px 8px", fontSize: 12, marginTop: 4 }} onClick={ativarRobo}>Ativar robô neste PC</button>
+          </div>;
+        })()}
       </div>
       {erro && <p style={{ color: "var(--div)" }}>{erro}</p>}
       {msg && <p style={st.mut}>{msg}</p>}
@@ -141,6 +167,7 @@ export default function IssSp() {
             <span key="n">{e.nome}<br /><span style={st.mut}>{fmtDoc(e.cnpj)} · login {fmtDoc(e.usuario)}{!e.ativo && " · PAUSADA"}{!e.emitir_auto && " · só consulta"}</span></span>,
             <span key="r" style={{ fontSize: 13 }}>{quando(e.ultima_execucao)}<br />
               {e.ultimo_status === "erro" ? <span style={{ color: "var(--div)" }}>{e.ultimo_erro}</span>
+                : e.solicitado_em ? <span style={{ color: "var(--accent)" }}>{e.reservado_ate && new Date(e.reservado_ate) > new Date() ? "robô trabalhando…" : "na fila do robô…"}</span>
                 : e.ultimo_status === "sem_guia" ? <span style={st.mut}>sem guia</span>
                 : e.ultimo_erro ? <span style={{ color: "#b7791f" }}>{e.ultimo_erro}</span>
                 : e.ultimo_status ? <span style={{ color: "var(--ok)" }}>ok</span>
@@ -160,7 +187,7 @@ export default function IssSp() {
                 {gs.length > 1 && <span style={{ ...st.mut, fontSize: 11 }}>CCM {g.ccm}</span>}
               </div>)) : <span style={st.mut}>—</span>}</span>,
             <span key="a" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <button style={btnP} disabled={!!ocupado} onClick={() => processar(e, false)} title="Consulta as guias, baixa os PDFs e envia; emite só se a emissão automática estiver ligada">{ocupado === `p-${e.codigoempresa}` ? "Rodando…" : "Rodar agora"}</button>
+              <button style={btnP} disabled={!!ocupado} onClick={() => processar(e, false)} title="Consulta as guias, baixa os PDFs e envia; emite só se a emissão automática estiver ligada">{ocupado === `p-${e.codigoempresa}` ? "…" : "Rodar agora"}</button>
               {gs.some((g) => g.situacao === "a_emitir") && <button style={{ ...st.btnP, padding: "3px 8px" }} disabled={!!ocupado} onClick={() => processar(e, true)}>Emitir guia</button>}
               <button style={btnP} onClick={() => alternar(e, "emitir_auto")}>{e.emitir_auto ? "Só consultar" : "Emitir automático"}</button>
               <button style={btnP} onClick={() => alternar(e, "ativo")}>{e.ativo ? "Pausar" : "Ativar"}</button>
@@ -171,7 +198,7 @@ export default function IssSp() {
         })} />
         {!empresas.length && <p style={st.mut}>Nenhuma empresa cadastrada. Clique em “+ Cadastrar empresa” e informe a Senha Web da Prefeitura.</p>}
         <p style={{ ...st.mut, fontSize: 12, marginBottom: 0 }}>
-          O robô roda toda noite (00h–06h) para a competência anterior: emite as guias pendentes ainda no prazo (emitidas + retidas, que a Prefeitura junta numa guia só), guarda o PDF e envia ao Zen e ao Tareffa.
+          O robô local (PC da PHD, com o robô do Núcleo aberto) roda todo dia 6, a partir de 00h, para a competência anterior: emite as guias pendentes ainda no prazo (emitidas + retidas, que a Prefeitura junta numa guia só), guarda o PDF e envia ao Zen e ao Tareffa.
         </p>
       </div>
 
