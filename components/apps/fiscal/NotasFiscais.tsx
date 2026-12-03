@@ -42,7 +42,7 @@ interface NotaEmitida {
 
 const hoje = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
 const novaIdem = (cod: number) => `fiscal-nfse-${cod}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-const FORM_VAZIO = { data: hoje(), valor: "", descricao: "", infoCompl: "", cTribNac: "", cTribMun: "", cNBS: "", tomadorDoc: "", tomadorNome: "", nDps: "" };
+const FORM_VAZIO = { data: hoje(), valor: "", descricao: "", infoCompl: "", cTribNac: "", cTribMun: "", cNBS: "", tomadorDoc: "", tomadorNome: "", nDps: "", locUf: "", locMun: "" };
 type Modo = "tabela" | "matriz";
 
 function useModo(chave: string): [Modo, (m: Modo) => void] {
@@ -166,7 +166,7 @@ export default function NotasFiscais() {
     try {
       const r = await fetch("/api/fiscal/nfse", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         codigoempresa: emp.codigoempresa, data: f.data, valor, descricao: f.descricao, infoCompl: f.infoCompl,
-        cTribNac: f.cTribNac, cTribMun: f.cTribMun || undefined, cNBS: f.cNBS, tomadorDoc: doc || null, tomadorNome: f.tomadorNome || null, nDps: Number(f.nDps) || null, idem,
+        cTribNac: f.cTribNac, cTribMun: f.cTribMun || undefined, cNBS: f.cNBS, tomadorDoc: doc || null, tomadorNome: f.tomadorNome || null, nDps: Number(f.nDps) || null, cLocPrestacao: f.locMun || null, idem,
       }) });
       const j = await r.json();
       if (!j.ok) { setErro(j.erro ?? j.error ?? `Erro ${r.status}`); return; }
@@ -442,6 +442,7 @@ export default function NotasFiscais() {
                   <Campo label="Cód. municipal"><input style={st.input} value={f.cTribMun} placeholder="Só se o município exigir" maxLength={3} onChange={(e) => setF({ ...f, cTribMun: e.target.value.replace(/\D/g, "") })} /></Campo>
                   <Campo label="Nº da DPS"><input style={st.input} value={f.nDps} placeholder="Automático" maxLength={15} title="Deixe em branco: o Núcleo usa o próximo livre. Preencha se o cliente já emitiu com outro sistema." onChange={(e) => setF({ ...f, nDps: e.target.value.replace(/\D/g, "") })} /></Campo>
                 </div>
+                <LocalPrestacao uf={f.locUf} mun={f.locMun} mudar={(locUf, locMun) => setF((x) => ({ ...x, locUf, locMun }))} />
                 <div style={linha("1fr")}>
                   <Campo label="Código de tributação nacional *">
                     <Busca valor={f.cTribNac} rotulo={rotuloServ} opcoes={opcoesServ}
@@ -852,6 +853,35 @@ function Busca({ valor, rotulo, opcoes, escolher, placeholder }: { valor: string
 }
 
 const linha = (colunas: string): CSSProperties => ({ display: "grid", gridTemplateColumns: colunas, gap: 12, marginBottom: 10 });
+
+const UFS = ["AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT","PA","PB","PE","PI","PR","RJ","RN","RO","RR","RS","SC","SE","SP","TO"];
+
+/** Local da prestação (cLocPrestacao): em branco = município do prestador. Lista de municípios do IBGE. */
+function LocalPrestacao({ uf, mun, mudar }: { uf: string; mun: string; mudar: (uf: string, mun: string) => void }) {
+  const [lista, setLista] = useState<{ id: number; nome: string }[]>([]);
+  useEffect(() => {
+    if (!uf) { setLista([]); return; }
+    fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios`).then((r) => r.json())
+      .then((j: { id: number; nome: string }[]) => setLista(j.map((m) => ({ id: m.id, nome: m.nome })).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))))
+      .catch(() => setLista([]));
+  }, [uf]);
+  return (
+    <div style={linha("120px 1fr")}>
+      <Campo label="Local da prestação (UF)">
+        <select style={st.input} value={uf} onChange={(e) => mudar(e.target.value, "")}>
+          <option value="">Mesmo do prestador</option>
+          {UFS.map((u) => <option key={u} value={u}>{u}</option>)}
+        </select>
+      </Campo>
+      <Campo label="Município da prestação">
+        <select style={st.input} value={mun} disabled={!uf} onChange={(e) => mudar(uf, e.target.value)}>
+          <option value="">{uf ? (lista.length ? "Escolha o município" : "Carregando…") : "Mesmo município do prestador"}</option>
+          {lista.map((m) => <option key={m.id} value={String(m.id)}>{m.nome}/{uf}</option>)}
+        </select>
+      </Campo>
+    </div>
+  );
+}
 
 /** Bloco do formulário com título. */
 function Secao({ titulo, dica, children }: { titulo: string; dica?: string; children: ReactNode }) {

@@ -29,7 +29,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       case "data": await alterarData(id, b.data ?? ""); return NextResponse.json({ ok: true });
       case "verificar": return NextResponse.json(await verificarNota(id));
       case "emitir": return NextResponse.json(await emitirNota(id, email));
-      case "pdf": return NextResponse.json(await baixarEPublicar(id, { aceitarProvisorio: !!b.provisorio }));
+      case "pdf": return NextResponse.json(await baixarEPublicar(id, { aceitarProvisorio: !!b.provisorio, forcar: true }));
       case "manual": await marcarManual(id, email); return NextResponse.json({ ok: true });
       case "ignorar": await ignorar(id, false); return NextResponse.json({ ok: true });
       case "voltar": await ignorar(id, true); return NextResponse.json({ ok: true });
