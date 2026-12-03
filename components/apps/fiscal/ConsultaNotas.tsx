@@ -41,6 +41,8 @@ export default function ConsultaNotas() {
   const [lista, setLista] = useState<EmpresaLista[]>([]);
   const [cadAberto, setCadAberto] = useState(false);
   const [busca, setBusca] = useState("");
+  const [buscaEmp, setBuscaEmp] = useState("");
+  const [gerir, setGerir] = useState(false);
   const [emp, setEmp] = useState<EmpresaCons | null>(null);
   const [notas, setNotas] = useState<Nota[]>([]);
   const [carregando, setCarregando] = useState("");
@@ -207,20 +209,33 @@ export default function ConsultaNotas() {
   const opcoes = lista.filter((e) => !empresas.some((x) => x.codigoempresa === e.codigoempresa))
     .filter((e) => !tt || String(e.codigoempresa) === dd || semAcento(e.nome).includes(tt) || (dd.length >= 4 && e.cnpj.includes(dd))).slice(0, 30);
 
+  const tb = semAcento(buscaEmp.trim()), db = buscaEmp.replace(/D/g, "");
+  const empFiltradas = empresas.filter((e) => !tb || String(e.codigoempresa) === db || semAcento(e.nome).includes(tb) || (db.length >= 4 && e.cnpj.includes(db)));
+
   return (
     <div>
       <div style={st.card}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-          <h3 style={{ margin: 0, fontSize: 15, flex: 1 }}>Empresas para consulta</h3>
+        <div style={{ display: "flex", alignItems: "flex-end", gap: 10, flexWrap: "wrap" }}>
+          <Campo label="Buscar empresa"><input style={{ ...st.input, width: 220 }} placeholder="Nome, código ou CNPJ" value={buscaEmp} onChange={(e) => setBuscaEmp(e.target.value)} /></Campo>
+          <Campo label={`Empresa (${empFiltradas.length} de ${empresas.length})`}>
+            <select style={{ ...st.input, minWidth: 340 }} disabled={!!carregando} value={emp?.codigoempresa ?? ""}
+              onChange={(e) => { const x = empresas.find((y) => y.codigoempresa === Number(e.target.value)); if (x) escolher(x); }}>
+              <option value="">Selecione…</option>
+              {emp && !empFiltradas.some((x) => x.codigoempresa === emp.codigoempresa) && <option value={emp.codigoempresa}>{emp.codigoempresa} - {emp.nome}</option>}
+              {empFiltradas.map((e) => <option key={e.codigoempresa} value={e.codigoempresa}>{e.codigoempresa} - {e.nome} · {fmtDoc(e.cnpj)}</option>)}
+            </select>
+          </Campo>
+          <span style={{ flex: 1 }} />
+          <button style={st.btn} onClick={() => setGerir(!gerir)}>{gerir ? "Fechar lista" : `Gerenciar empresas (${empresas.length})`}</button>
           <button style={st.btnP} onClick={() => setCadAberto(true)}>+ Cadastrar empresa</button>
         </div>
-        <Tabela cab={["Cód.", "Empresa", "CNPJ", ""]} linhas={empresas.map((e) => [
+        {gerir && <div style={{ marginTop: 12, maxHeight: 320, overflowY: "auto" }}><Tabela cab={["Cód.", "Empresa", "CNPJ", ""]} linhas={empFiltradas.map((e) => [
           e.codigoempresa, e.nome, fmtDoc(e.cnpj),
           <span key="a" style={{ display: "flex", gap: 6, whiteSpace: "nowrap" }}>
             <button style={{ ...(emp?.codigoempresa === e.codigoempresa ? st.btnP : st.btn), padding: "4px 10px" }} disabled={!!carregando} onClick={() => escolher(e)}>{emp?.codigoempresa === e.codigoempresa ? "Selecionada" : "Selecionar"}</button>
             <button style={{ ...st.btn, padding: "4px 10px" }} onClick={() => remover(e)}>Remover</button>
           </span>,
-        ])} />
+        ])} /></div>}
       </div>
 
       {emp && (
