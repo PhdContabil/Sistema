@@ -10,10 +10,10 @@ export const BUCKET_OPV = "opv-curriculos";
 export const MAX_CURRICULO = 10 * 1024 * 1024;
 export const EXT_CURRICULO = ["pdf", "doc", "docx"];
 
-/** Além da T.I., quem gerencia vagas e vê as respostas. */
-export const GESTORES_OPV = ["junior@phdcontabil.com.br"];
+/** Únicos que gerenciam vagas e veem as respostas (confidencial: nem o resto da T.I.). */
+export const GESTORES_OPV = ["junior@phdcontabil.com.br", "gabriel.santos@phdcontabil.com.br"];
 /** Quem recebe o aviso de nova resposta. */
-export const AVISO_OPV = ["junior@phdcontabil.com.br", "tecnologia@phdcontabil.com.br"];
+export const AVISO_OPV = ["junior@phdcontabil.com.br", "gabriel.santos@phdcontabil.com.br"];
 
 export type StatusResposta = "novo" | "em_analise" | "contatado" | "encerrado";
 export const STATUS_OPV: Record<StatusResposta, string> = {
@@ -56,7 +56,7 @@ export async function quemOpv(): Promise<QuemOpv> {
   if (!email) return { email: "", nome: "", acesso: false, gestor: false };
   const nivel = await obterNivelAcesso(email);
   const acesso = podeAcessarApp(nivel, "pessoas", APP_OPV);
-  const gestor = acesso && (nivel.ti || GESTORES_OPV.includes(email));
+  const gestor = acesso && GESTORES_OPV.includes(email);
   const meta = (user?.user_metadata ?? {}) as Record<string, string>;
   return { email, nome: meta.full_name || meta.name || email.split("@")[0], acesso, gestor };
 }
