@@ -13,7 +13,11 @@ interface Nota {
   nsu: number; chave: string; numero: string; competencia: string; emissao: string;
   prestador_doc: string; prestador_nome: string; tomador_doc: string; tomador_nome: string;
   valor: number; descricao: string; tipo: "emitida" | "recebida"; cancelada: boolean; xml_gz: string;
+  retencoes?: Retencoes;
 }
+interface Retencoes { iss: number; pis: number; cofins: number; csll: number; ir: number; inss: number; total: number; liquido: number }
+const RET: [keyof Retencoes, string][] = [["iss", "ISS retido"], ["pis", "PIS"], ["cofins", "COFINS"], ["csll", "CSLL"], ["ir", "IR"], ["inss", "INSS"]];
+const temRet = (n: Nota) => (n.retencoes?.total ?? 0) > 0;
 
 const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -47,7 +51,8 @@ export default function ConsultaNotas() {
   const [per, setPer] = useState({ campo: "competencia", ...mesAnterior() });
   /** Período da última consulta (o que está na tela). */
   const [perConsultado, setPerConsultado] = useState<typeof per | null>(null);
-  const [f, setF] = useState({ tipo: "", texto: "", situacao: "validas" });
+  const [f, setF] = useState({ tipo: "", texto: "", situacao: "validas", retencao: "" });
+  const [detalhe, setDetalhe] = useState<Nota | null>(null);
 
   const carregarEmpresas = () => fetch("/api/fiscal/nfse/consulta?acao=empresas").then((r) => r.json()).then((j) => setEmpresas(j.empresas ?? [])).catch(() => setEmpresas([]));
   useEffect(() => { void carregarEmpresas(); }, []);
@@ -98,6 +103,9 @@ export default function ConsultaNotas() {
     if (f.tipo && n.tipo !== f.tipo) return false;
     if (f.situacao === "validas" && n.cancelada) return false;
     if (f.situacao === "canceladas" && !n.cancelada) return false;
+    if (f.retencao === "com" && !temRet(n)) return false;
+    if (f.retencao === "sem" && temRet(n)) return false;
+    if (f.retencao === "iss" && !(n.retencoes?.iss ?? 0)) return false;
     if (perConsultado) {
       const ref = perConsultado.campo === "emissao" ? n.emissao : n.competencia;
       if (ref < perConsultado.de || ref > perConsultado.ate) return false;
@@ -138,6 +146,9 @@ export default function ConsultaNotas() {
   const soma = (L: Nota[]) =>L.reduce((a, n) => a + Number(n.valor || 0), 0);
   const emi = filtradas.filter((n) => n.tipo === "emitida" && !n.cancelada), rec = filtradas.filter((n) => n.tipo === "recebida" && !n.cancelada);
   const canceladas = filtradas.filter((n) => n.cancelada);
+  const comRet = filtradas.filter((n) => !n.cancelada && temRet(n));
+  const issRetRec = filtradas.filter((n) => !n.cancelada && n.tipo === "recebida" && (n.retencoes?.iss ?? 0) > 0);
+  const somaRet = (L: Nota[], k: keyof Retencoes) => L.reduce((a, n) => a + Number(n.retencoes?.[k] ?? 0), 0);
   const selecionadas = filtradas.filter((n) => sel.has(n.chave));
   const todasMarcadas = filtradas.length > 0 && filtradas.every((n) => sel.has(n.chave));
   const marcar = (c: string) => setSel((s) => { const x = new Set(s); if (x.has(c)) x.delete(c); else x.add(c); return x; });
@@ -243,12 +254,16 @@ export default function ConsultaNotas() {
             {card("Emitidas", emi.length, soma(emi), "var(--ok)")}
             {card("Recebidas", rec.length, soma(rec), "var(--accent)")}
             {card("Canceladas", canceladas.length, soma(canceladas), "var(--div)")}
+            {card("Retenções (total retido)", comRet.length, somaRet(comRet, "total"), "#b7791f")}
+            {card("ISS retido nas recebidas", issRetRec.length, somaRet(issRetRec, "iss"), "#b7791f")}
           </div>
           <div style={st.bar}>
             <Campo label="Tipo"><select style={st.input} value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value })}>
               <option value="">Emitidas e recebidas</option><option value="emitida">Emitidas</option><option value="recebida">Recebidas</option></select></Campo>
             <Campo label="Situação"><select style={st.input} value={f.situacao} onChange={(e) => setF({ ...f, situacao: e.target.value })}>
               <option value="validas">Válidas</option><option value="canceladas">Canceladas</option><option value="">Todas</option></select></Campo>
+            <Campo label="Retenção"><select style={st.input} value={f.retencao} onChange={(e) => setF({ ...f, retencao: e.target.value })}>
+              <option value="">Todas</option><option value="com">Com retenção</option><option value="iss">Com ISS retido</option><option value="sem">Sem retenção</option></select></Campo>
             <Campo label="Busca" largura={220}><input style={st.input} placeholder="Nome, CNPJ, nº, descrição" value={f.texto} onChange={(e) => setF({ ...f, texto: e.target.value })} /></Campo>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
@@ -257,8 +272,8 @@ export default function ConsultaNotas() {
             <button style={st.btn} disabled={!selecionadas.length || !!ocupado} onClick={() => enviarZen(selecionadas)}>{ocupado === "zen" ? "Enviando…" : `Enviar ao Zen / Q-Drive (${selecionadas.length})`}</button>
             {msg && <span style={{ ...st.mut, fontSize: 13 }}>{msg}</span>}
           </div>
-          <Tabela cab={["", "Tipo", "Nº", "Competência", "Emissão", "Prestador", "Tomador", "Valor", ""]} linhas={[
-            [<input key="t" type="checkbox" checked={todasMarcadas} onChange={marcarTodas} title="Marcar todas da lista" />, "", "", "", "", "", "", "", ""],
+          <Tabela cab={["", "Tipo", "Nº", "Competência", "Emissão", "Prestador", "Tomador", "Valor", "Retenções", ""]} linhas={[
+            [<input key="t" type="checkbox" checked={todasMarcadas} onChange={marcarTodas} title="Marcar todas da lista" />, "", "", "", "", "", "", "", "", ""],
             ...filtradas.map((n) => [
               <input key="c" type="checkbox" checked={sel.has(n.chave)} onChange={() => marcar(n.chave)} />,
               <span key="tp" style={{ color: n.tipo === "emitida" ? "var(--ok)" : "var(--accent)" }}>{n.tipo === "emitida" ? "Emitida" : "Recebida"}</span>,
@@ -267,6 +282,9 @@ export default function ConsultaNotas() {
               <span key="p">{n.prestador_nome}<br /><span style={st.mut}>{fmtDoc(n.prestador_doc)}</span></span>,
               <span key="to">{n.tomador_nome || "—"}{n.tomador_doc && <><br /><span style={st.mut}>{fmtDoc(n.tomador_doc)}</span></>}</span>,
               <span key="v" style={n.cancelada ? { textDecoration: "line-through", opacity: 0.6 } : undefined}>{brl(n.valor)}</span>,
+              temRet(n)
+                ? <button key="r" style={{ ...st.btn, padding: "3px 8px", borderColor: "#b7791f", color: "#b7791f", whiteSpace: "nowrap" }} onClick={() => setDetalhe(n)} title="Ver retenções">{brl(n.retencoes!.total)}{(n.retencoes!.iss ?? 0) > 0 ? " · ISS" : ""} ›</button>
+                : <span key="r" style={st.mut}>—</span>,
               <span key="a" style={{ display: "flex", gap: 6, whiteSpace: "nowrap" }}>
                 <button style={{ ...st.btn, padding: "3px 8px" }} disabled={!!ocupado} onClick={() => abrirPdf(n)}>{ocupado === `pdf-${n.chave}` ? "Abrindo…" : "PDF"}</button>
                 <button style={{ ...st.btn, padding: "3px 8px" }} disabled={!!ocupado} onClick={() => exportarXml([n])}>XML</button>
@@ -277,6 +295,18 @@ export default function ConsultaNotas() {
         </div>
       )}
 
+      {detalhe && (
+        <Modal titulo={`Retenções da NFS-e nº ${detalhe.numero}`} fechar={() => setDetalhe(null)}>
+          <p style={{ ...st.mut, marginTop: 0 }}>{detalhe.prestador_nome} → {detalhe.tomador_nome || "—"} · emissão {dt(detalhe.emissao)} · competência {dt(detalhe.competencia)}</p>
+          <Tabela cab={["Tributo", "Valor retido"]} linhas={[
+            ...RET.map(([k, nome]) => [nome, <span key={k} style={Number(detalhe.retencoes?.[k] ?? 0) > 0 ? { fontWeight: 600 } : st.mut}>{brl(Number(detalhe.retencoes?.[k] ?? 0))}</span>]),
+            [<strong key="t">Total retido</strong>, <strong key="tv">{brl(detalhe.retencoes?.total ?? 0)}</strong>],
+            ["Valor do serviço", brl(detalhe.valor)],
+            ["Valor líquido", brl(detalhe.retencoes?.liquido || detalhe.valor - (detalhe.retencoes?.total ?? 0))],
+          ]} />
+          {(detalhe.retencoes?.iss ?? 0) > 0 && <p style={{ ...st.mut, marginBottom: 0 }}>{detalhe.tipo === "recebida" ? "ISS retido pela empresa como tomadora: precisa ser recolhido em guia do município." : "ISS retido pelo tomador: não entra no DAS/guia da empresa."}</p>}
+        </Modal>
+      )}
       {cadAberto && (
         <Modal titulo="Cadastrar empresa para consulta de notas" fechar={() => setCadAberto(false)}>
           <Campo label="Buscar no cadastro de empresas"><input autoFocus style={st.input} placeholder="Código, nome ou CNPJ" value={busca} onChange={(e) => setBusca(e.target.value)} /></Campo>
