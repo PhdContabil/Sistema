@@ -15,7 +15,7 @@ async function carregarLogoComoJpegDataUrl(): Promise<string | null> {
       img.onload = () => resolve();
       img.onerror = () => reject(new Error("Falha ao carregar a logo da PhD."));
     });
-    img.src = "/phd-logo-os.png"; // logo azul (a nova, prateada, some no fundo branco do PDF)
+    img.src = "/phd-logo-os.png"; // logo azul sem fundo (identidade nova do MKT)
     await carregada;
     const canvas = document.createElement("canvas");
     canvas.width = img.naturalWidth;
@@ -126,8 +126,9 @@ export async function gerarDocPdfOS(d: DadosOSPdf, publico: "geral" | "financeir
   // (249x124) pra nao distorcer. Se por algum motivo a logo nao carregar, cai
   // pro texto como era antes.
   const logoDataUrl = await carregarLogoComoJpegDataUrl();
-  const logoLargura = 76;
-  const logoAltura = logoLargura * (124 / 249);
+  // Logo nova do MKT (752x404): mesma altura da antiga, sem distorcer.
+  const logoLargura = 70;
+  const logoAltura = logoLargura * (404 / 752);
   if (logoDataUrl) {
     doc.addImage(logoDataUrl, "JPEG", margemX, y - 20, logoLargura, logoAltura);
   } else {
