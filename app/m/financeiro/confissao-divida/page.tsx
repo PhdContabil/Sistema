@@ -13,7 +13,7 @@ export const revalidate = 0;
 
 const APP = "Termo de Confissão de Dívida";
 
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams?: { codigoempresa?: string } }) {
   semCache();
   const m = getModule("financeiro")!;
 
@@ -58,7 +58,7 @@ export default async function Page() {
           <div className="desc">Gera o contrato com as empresas escolhidas e os boletos em aberto, em PDF.</div>
         </div>
       </div>
-      <ConfissaoDivida empresas={empresas} debitos={debitos} erroServidor={erro} />
+      <ConfissaoDivida empresas={empresas} debitos={debitos} erroServidor={erro} inicial={/^\d+$/.test(searchParams?.codigoempresa ?? "") ? Number(searchParams!.codigoempresa) : null} />
     </Workspace>
   );
 }

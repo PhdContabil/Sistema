@@ -155,7 +155,9 @@ export default function Inadimplentes() {
                         </tbody>
                       </table>
                       <div style={{ marginTop: 8 }}>
-                        <a className="btn" href="/m/financeiro/confissao-divida" target="_blank" rel="noreferrer">Termo de Confissão de Dívida ↗</a>
+                        {c.codigoempresa
+                          ? <a className="btn" href={`/m/financeiro/confissao-divida?codigoempresa=${c.codigoempresa}`}>Termo de Confissão de Dívida →</a>
+                          : <span style={{ fontSize: 12, color: "var(--muted)" }}>Cliente sem empresa vinculada no Questor: escolha manualmente no Termo de Confissão.</span>}
                       </div>
                     </td>
                   </tr>

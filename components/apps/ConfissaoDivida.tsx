@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { EmpresaCadastro } from "@/lib/questor";
 import { formatCNPJ } from "@/lib/conciliacao";
 import {
@@ -23,10 +23,13 @@ export default function ConfissaoDivida({
   empresas,
   debitos,
   erroServidor,
+  inicial,
 }: {
   empresas: EmpresaCadastro[];
   debitos: Record<number, DebitoEmpresa>;
   erroServidor: string | null;
+  /** Empresa já selecionada ao abrir (vindo do Controle de Inadimplentes: ?codigoempresa=). */
+  inicial?: number | null;
 }) {
   const temDebitos = Object.keys(debitos).length > 0;
   const [soDebito, setSoDebito] = useState(temDebitos);
@@ -99,6 +102,18 @@ export default function ConfissaoDivida({
     void carregarTitulos(e.codigoempresa);
     void carregarHistorico(e.codigoempresa);
   }
+
+  // Abre com a empresa já escolhida (link do Controle de Inadimplentes).
+  const jaAbriu = useRef(false);
+  useEffect(() => {
+    if (jaAbriu.current || !inicial) return;
+    jaAbriu.current = true;
+    const e = empresas.find((x) => x.codigoempresa === inicial);
+    if (!e) { setAviso(`Empresa ${inicial} não encontrada no Questor.`); return; }
+    setSoDebito(false);
+    setBusca(e.nome ?? String(e.codigoempresa));
+    alternar(e);
+  }, [inicial, empresas]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function carregarHistorico(cod: number) {
     setHistorico((h) => ({ ...h, [cod]: "carregando" }));
