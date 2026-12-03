@@ -3,27 +3,25 @@
 //   POST { acao: "salvar", ... }           -> cadastra/atualiza empresa (senha cifrada)
 //   POST { acao: "alterar", codigoempresa, ativo?, emitir_auto? }
 //   POST { acao: "remover", codigoempresa }
-//   POST { acao: "processar", codigoempresa, competencia, emitir? } -> roda o robô agora
+//   POST { acao: "processar", codigoempresa, competencia, emitir? } -> fila do robô local
+//   POST { acao: "ativar_agente", maquina }  -> token do robô local (só o PC guarda)
 //   POST { acao: "zen" | "tareffa", id }   -> (re)envia a guia
 import { NextResponse } from "next/server";
 import { exigirFiscal } from "../dare-sp/_auth";
 import {
-  listarEmpresas, listarGuiasDb, salvarEmpresa, alterarEmpresa, removerEmpresa, processarEmpresa,
+  listarEmpresas, listarGuiasDb, salvarEmpresa, alterarEmpresa, removerEmpresa, solicitar, ativarAgente, statusAgente,
   enviarAoZen, enviarAoTareffa, competenciaPadrao,
 } from "@/lib/fiscal/iss-sp";
 
 export const dynamic = "force-dynamic";
-// A Prefeitura de SP derruba conexões vindas de fora do Brasil (ECONNRESET
-// na região padrão, EUA): estas rotas rodam em São Paulo.
-export const preferredRegion = "gru1";
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
   if (!(await exigirFiscal())) return NextResponse.json({ error: "Sem acesso ao módulo Fiscal." }, { status: 403 });
   const comp = new URL(req.url).searchParams.get("competencia") || competenciaPadrao();
   try {
-    const [empresas, guias] = await Promise.all([listarEmpresas(), listarGuiasDb(comp)]);
-    return NextResponse.json({ competencia: comp, empresas, guias });
+    const [empresas, guias, agente] = await Promise.all([listarEmpresas(), listarGuiasDb(comp), statusAgente()]);
+    return NextResponse.json({ competencia: comp, empresas, guias, agente });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Falha." }, { status: 500 });
   }
@@ -46,7 +44,10 @@ export async function POST(req: Request) {
         await removerEmpresa(cod);
         return NextResponse.json({ ok: true });
       case "processar":
-        return NextResponse.json(await processarEmpresa(cod, String(b.competencia || competenciaPadrao()), { forcarEmissao: !!b.emitir }));
+        await solicitar(cod, String(b.competencia || competenciaPadrao()), !!b.emitir);
+        return NextResponse.json({ ok: true, mensagem: "Na fila do robô local (pega em até 1 minuto)." });
+      case "ativar_agente":
+        return NextResponse.json({ token: await ativarAgente(email, String(b.maquina ?? "")) });
       case "zen": {
         const m = await enviarAoZen(Number(b.id));
         return NextResponse.json({ ok: !m, mensagem: m });

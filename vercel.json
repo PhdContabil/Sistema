@@ -28,20 +28,11 @@
     {
       "path": "/api/paralegal/licencas/cron",
       "schedule": "0 11 15 * *"
-    },
-    {
-      "path": "/api/fiscal/iss-sp/cron",
-      "schedule": "*/5 3-8 * * *"
     }
   ],
   "functions": {
     "app/api/paralegal/robo-zen/**/route.ts": {
       "memory": 1024
-    },
-    "app/api/fiscal/iss-sp/**/route.ts": {
-      "regions": [
-        "gru1"
-      ]
     }
   }
 }

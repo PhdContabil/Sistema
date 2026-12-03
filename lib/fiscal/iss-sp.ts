@@ -2,6 +2,7 @@
 // Cadastro das Senhas Web, processamento por empresa (lê guias, emite as
 // pendentes, guarda o PDF), rodada noturna em lotes e envio ao Zen
 // (Tributário › Retenções Municipais) e ao Tareffa.
+import crypto from "node:crypto";
 import { db } from "@/lib/nfse/procuracao";
 import { cifrar, decifrar } from "@/lib/nfse/empresas";
 import { entrar, contribuintes, listarGuias, emitirGuia, pdfDaGuia, PrefeituraSpError, type GuiaSp } from "./iss-sp-portal";
@@ -21,7 +22,7 @@ export interface GuiaIssSp {
   situacao: "a_emitir" | "emitida"; valor: number | null; vencimento: string | null; emissao: string | null; pdf_path: string | null;
   zen_documento_id: string | null; zen_erro: string | null; tareffa_documento_id: string | null; tareffa_erro: string | null; atualizado_em: string;
 }
-const CAMPOS_EMP = "codigoempresa,nome,cnpj,usuario,ativo,emitir_auto,ultima_execucao,ultima_competencia,ultimo_status,ultimo_erro";
+const CAMPOS_EMP = "codigoempresa,nome,cnpj,usuario,ativo,emitir_auto,ultima_execucao,ultima_competencia,ultimo_status,ultimo_erro,solicitado_em,reservado_ate";
 
 /** Hoje em Brasília (AAAA-MM-DD). */
 export function hojeBrasilia(): string {
@@ -149,28 +150,119 @@ export async function processarEmpresa(cod: number, competencia = competenciaPad
   return { codigoempresa: cod, ok, guias, emitidas, mensagem };
 }
 
-/**
- * Rodada (cron): empresas ativas que ainda não rodaram hoje, em paralelo de 3,
- * até o tempo apertar. Quem chama repete enquanto `restantes` > 0.
- */
-export async function rodada(orcamentoMs = 45_000, paralelo = 3) {
-  const t0 = Date.now();
-  const inicioHoje = new Date(`${hojeBrasilia()}T03:00:00Z`).toISOString(); // 00:00 em Brasília
-  const { data, error } = await db().from("iss_sp_empresas").select("codigoempresa,ultima_execucao")
-    .eq("ativo", true).or(`ultima_execucao.is.null,ultima_execucao.lt.${inicioHoje}`).order("ultima_execucao", { ascending: true, nullsFirst: true }).limit(200);
+// ------------------------------------------------------------------ robô local
+// A Prefeitura de SP derruba conexões vindas da nuvem (Vercel, EUA e São
+// Paulo): quem fala com ela é o robô local num PC da PHD. O Núcleo só guarda a
+// fila, recebe o resultado (guias + PDFs) e envia ao Zen e ao Tareffa.
+const hash = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
+
+/** Gera o token do robô local (substitui o anterior). Só o PC fica com ele. */
+export async function ativarAgente(email: string, maquina: string): Promise<string> {
+  const token = crypto.randomBytes(32).toString("hex");
+  const { error } = await db().from("iss_sp_agente").upsert({ id: 1, token_hash: hash(token), maquina: maquina.slice(0, 80), ativado_por: email, ativado_em: new Date().toISOString(), ultimo_contato: null });
   if (error) throw new Error(error.message);
-  const fila = (data ?? []).map((r) => (r as { codigoempresa: number }).codigoempresa);
-  const feitas: ResultadoEmpresa[] = [];
-  const comp = competenciaPadrao();
-  const trabalhador = async () => {
-    while (fila.length && Date.now() - t0 < orcamentoMs) {
-      const cod = fila.shift()!;
-      feitas.push(await processarEmpresa(cod, comp));
-      await new Promise((r) => setTimeout(r, 1500)); // ritmo: não martelar a Prefeitura
-    }
+  return token;
+}
+
+export async function agenteValido(token: string | null): Promise<boolean> {
+  if (!token) return false;
+  const { data } = await db().from("iss_sp_agente").select("token_hash").eq("id", 1).maybeSingle();
+  const h = (data as { token_hash?: string } | null)?.token_hash;
+  if (!h || h.length !== 64) return false;
+  const ok = crypto.timingSafeEqual(Buffer.from(h), Buffer.from(hash(token)));
+  if (ok) await db().from("iss_sp_agente").update({ ultimo_contato: new Date().toISOString() }).eq("id", 1);
+  return ok;
+}
+
+export async function statusAgente() {
+  const { data } = await db().from("iss_sp_agente").select("maquina,ativado_por,ativado_em,ultimo_contato").eq("id", 1).maybeSingle();
+  return (data ?? null) as { maquina: string | null; ativado_por: string | null; ativado_em: string; ultimo_contato: string | null } | null;
+}
+
+/** "Rodar agora" / "Emitir guia": entra na fila; o robô local pega em até 1 minuto. */
+export async function solicitar(cod: number, competencia: string, emitir: boolean) {
+  const { error } = await db().from("iss_sp_empresas").update({ solicitado_em: new Date().toISOString(), solicitado_comp: competencia, solicitado_emitir: emitir }).eq("codigoempresa", cod);
+  if (error) throw new Error(error.message);
+}
+
+export interface Trabalho {
+  codigoempresa: number; nome: string; usuario: string; senha: string; competencia: string;
+  /** Emitir mesmo fora da regra (botão "Emitir guia"). */
+  forcarEmissao: boolean;
+  /** Regra da empresa: emite sozinho as "a emitir" ainda no prazo. */
+  emitirAuto: boolean;
+  hoje: string;
+  /** Guias que já têm PDF guardado (o robô não baixa de novo). */
+  comPdf: string[];
+}
+
+/**
+ * Próximo trabalho: primeiro os pedidos da tela; de madrugada (00h–06h em
+ * Brasília) as empresas ativas que ainda não rodaram hoje. Reserva por 5 min.
+ */
+export async function proximoTrabalho(): Promise<Trabalho | null> {
+  const agora = new Date(), livre = `reservado_ate.is.null,reservado_ate.lt.${agora.toISOString()}`;
+  const sel = "codigoempresa,nome,usuario,senha_enc,emitir_auto,solicitado_em,solicitado_comp,solicitado_emitir";
+  let { data } = await db().from("iss_sp_empresas").select(sel).not("solicitado_em", "is", null).or(livre).order("solicitado_em").limit(1);
+  let pedido = true;
+  const horaBR = (agora.getUTCHours() + 21) % 24;
+  if (!data?.length && horaBR < 6) {
+    pedido = false;
+    const inicioHoje = new Date(`${hojeBrasilia()}T03:00:00Z`).toISOString();
+    ({ data } = await db().from("iss_sp_empresas").select(sel).eq("ativo", true)
+      .or(`ultima_execucao.is.null,ultima_execucao.lt.${inicioHoje}`).or(livre)
+      .order("ultima_execucao", { ascending: true, nullsFirst: true }).limit(1));
+  }
+  const e = data?.[0] as { codigoempresa: number; nome: string; usuario: string; senha_enc: string; emitir_auto: boolean; solicitado_comp: string | null; solicitado_emitir: boolean } | undefined;
+  if (!e) return null;
+  await db().from("iss_sp_empresas").update({ reservado_ate: new Date(agora.getTime() + 5 * 60e3).toISOString() }).eq("codigoempresa", e.codigoempresa);
+  const competencia = (pedido && e.solicitado_comp) || competenciaPadrao();
+  const { data: ja } = await db().from("iss_sp_guias").select("numero_guia").eq("codigoempresa", e.codigoempresa).eq("competencia", competencia).not("pdf_path", "is", null);
+  return {
+    codigoempresa: e.codigoempresa, nome: e.nome, usuario: e.usuario, senha: decifrar(e.senha_enc).toString("utf8"), competencia,
+    forcarEmissao: pedido && e.solicitado_emitir, emitirAuto: e.emitir_auto, hoje: hojeBrasilia(),
+    comPdf: (ja ?? []).map((g) => (g as { numero_guia: string }).numero_guia),
   };
-  await Promise.all(Array.from({ length: paralelo }, trabalhador));
-  return { processadas: feitas.length, erros: feitas.filter((f) => !f.ok).length, restantes: fila.length };
+}
+
+export interface ResultadoAgente {
+  codigoempresa: number; competencia: string; ok: boolean; erro?: string;
+  /** CCMs lidos (para limpar "a emitir" que sumiram). */
+  ccms: string[];
+  guias: (GuiaSp & { emitidaAgora?: boolean; pdfBase64?: string })[];
+}
+
+/** Resultado do robô local: grava guias e PDFs, envia ao Zen e ao Tareffa e libera a empresa. */
+export async function registrarResultado(r: ResultadoAgente): Promise<ResultadoEmpresa> {
+  const cod = r.codigoempresa, avisos: string[] = [];
+  let ok = r.ok, mensagem = r.erro ?? "", emitidas = 0;
+  const guias = r.guias ?? [];
+  try {
+    if (r.ok) {
+      for (const ccm of r.ccms ?? []) await db().from("iss_sp_guias").delete().eq("ccm", ccm).eq("competencia", r.competencia).eq("situacao", "a_emitir");
+      for (const g of guias) {
+        if (g.emitidaAgora) emitidas++;
+        if (g.situacao === "a_emitir") { await gravarGuia(cod, g); continue; }
+        const extra: Partial<GuiaIssSp> = {};
+        if (g.pdfBase64) extra.pdf_path = await guardarPdf(g.ccm, g.competencia, g.numero, Buffer.from(g.pdfBase64, "base64"));
+        const id = await gravarGuia(cod, g, extra);
+        const { data: ja } = await db().from("iss_sp_guias").select("pdf_path,zen_documento_id,tareffa_documento_id").eq("id", id).single();
+        const j = ja as { pdf_path: string | null; zen_documento_id: string | null; tareffa_documento_id: string | null };
+        if (!j.pdf_path) continue;
+        if (!j.zen_documento_id) { const m = await enviarAoZen(id); if (m) avisos.push(`Zen: ${m}`); }
+        if (!j.tareffa_documento_id) { const m = await enviarAoTareffa(id); if (m) avisos.push(`Tareffa: ${m}`); }
+      }
+      mensagem = guias.length ? `${guias.length} guia(s)${emitidas ? `, ${emitidas} emitida(s) agora` : ""}${avisos.length ? ` · ${avisos[0]}` : ""}` : "Sem guia no mês.";
+    }
+  } catch (x) {
+    ok = false; mensagem = x instanceof Error ? x.message : "Falha ao gravar o resultado.";
+  }
+  await db().from("iss_sp_empresas").update({
+    ultima_execucao: new Date().toISOString(), ultima_competencia: r.competencia, reservado_ate: null,
+    solicitado_em: null, solicitado_comp: null, solicitado_emitir: false,
+    ultimo_status: ok ? (guias.length ? "com_guia" : "sem_guia") : "erro", ultimo_erro: ok ? (avisos.join(" | ") || null) : mensagem,
+  }).eq("codigoempresa", cod);
+  return { codigoempresa: cod, ok, guias: guias.length, emitidas, mensagem };
 }
 
 // ------------------------------------------------------------------ Zen
