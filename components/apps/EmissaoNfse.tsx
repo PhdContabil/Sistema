@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { aConferir } from "@/lib/nfse/zen-envio";
 
 // Emissão de NFS-e da PHD (porta do app phd_nfse). Tudo pela tela:
@@ -231,6 +231,37 @@ function ConfigEmpresa({ emp, onSalvo, onErro }: { emp: Empresa; onSalvo: (t: st
   );
 }
 
+type Filtro = "abertas" | "erro" | "sem-pdf" | "conferir-zen" | "emitidas" | "ignorada" | "todas";
+const POR_PAGINA = 50;
+
+type ResumoZen = { zenOficial: number; zenReplica: number; xmlEnviado: number; pendentes: number; semPdfNoZen: number; soFaltaXml: number; aConferir?: number;
+  consumidorFinal: number; emEspera: number; ultimaTentativa: string | null; proximaRodada: string; motivos: { motivo: string; qtd: number }[] };
+
+/** Menu "⋯" de uma linha: fecha ao clicar fora. */
+function MenuLinha({ itens, disabled }: { itens: { rot: string; fn: () => void; perigo?: boolean }[]; disabled?: boolean }) {
+  const [aberto, setAberto] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setAberto(false); };
+    document.addEventListener("mousedown", fora);
+    return () => document.removeEventListener("mousedown", fora);
+  }, [aberto]);
+  if (itens.length === 0) return null;
+  return (
+    <div className="nfse-menu" ref={ref}>
+      <button className="btn nfse-btn-sm" disabled={disabled} onClick={() => setAberto((v) => !v)} aria-label="Mais ações" title="Mais ações">⋯</button>
+      {aberto && (
+        <div className="nfse-menu-lista" role="menu">
+          {itens.map((i) => (
+            <button key={i.rot} role="menuitem" className={i.perigo ? "perigo" : ""} onClick={() => { setAberto(false); i.fn(); }}>{i.rot}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function EmissaoNfse() {
   const [notas, setNotas] = useState<Nota[]>([]);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
@@ -238,15 +269,16 @@ export default function EmissaoNfse() {
     try { return Number(window.localStorage.getItem("nfse-empresa")) || 0; } catch { return 0; }
   });
   const [zen, setZen] = useState(true);
-  const [pdfZen, setPdfZen] = useState<{ zenOficial: number; zenReplica: number; xmlEnviado: number; pendentes: number; semPdfNoZen: number; soFaltaXml: number;
-    consumidorFinal: number; emEspera: number; ultimaTentativa: string | null; proximaRodada: string; motivos: { motivo: string; qtd: number }[] } | null>(null);
+  const [pdfZen, setPdfZen] = useState<ResumoZen | null>(null);
   const [abrirCfg, setAbrirCfg] = useState(false);
   const [abrirAvulsa, setAbrirAvulsa] = useState(false);
+  const [abrirAjuda, setAbrirAjuda] = useState(false);
   const emp = empresas.find((e) => e.codigoempresa === empresa) ?? null;
-  // Mantém os nomes usados no resto da tela.
   const cfg = { credenciais: !!emp?.certOk, pTotTribSN: !!emp && emp.falta.length === 0, ambiente: emp?.ambiente === "producao" ? 1 : 2, zen };
-  const [filtro, setFiltro] = useState("abertas");
+  const [filtro, setFiltro] = useState<Filtro>("abertas");
   const [sel, setSel] = useState<Set<number>>(new Set());
+  const [expandida, setExpandida] = useState<Set<number>>(new Set());
+  const [limite, setLimite] = useState(POR_PAGINA);
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [progresso, setProgresso] = useState<string | null>(null);
@@ -274,16 +306,22 @@ export default function EmissaoNfse() {
   }, [empresa]);
   useEffect(() => { carregar(); }, [carregar]);
 
-  const visiveis = useMemo(() => notas.filter((n) => !faixaLista || (n.rps_numero >= faixaLista.de && n.rps_numero <= faixaLista.ate)).filter((n) =>
-    filtro === "todas" ? true
-      : filtro === "abertas" ? ["pendente", "erro", "emitindo"].includes(n.status)
-      : filtro === "emitidas" ? ["emitida", "manual"].includes(n.status)
-      : filtro === "sem-pdf" ? semZen(n, cfg.zen)
-      : filtro === "conferir-zen" ? temConferir(n)
-      : n.status === filtro), [notas, filtro, cfg.zen, faixaLista]);
+  const FILTROS: Record<Filtro, (n: Nota) => boolean> = useMemo(() => ({
+    abertas: (n) => ["pendente", "emitindo"].includes(n.status),
+    erro: (n) => n.status === "erro",
+    "sem-pdf": (n) => semZen(n, zen),
+    "conferir-zen": (n) => temConferir(n),
+    emitidas: (n) => ["emitida", "manual"].includes(n.status),
+    ignorada: (n) => n.status === "ignorada",
+    todas: () => true,
+  }), [zen]);
 
+  const naFaixa = useMemo(() => notas.filter((n) => !faixaLista || (n.rps_numero >= faixaLista.de && n.rps_numero <= faixaLista.ate)), [notas, faixaLista]);
+  const visiveis = useMemo(() => naFaixa.filter(FILTROS[filtro]), [naFaixa, filtro, FILTROS]);
+  const pagina = visiveis.slice(0, limite);
   const emitiveis = visiveis.filter((n) => ["pendente", "erro"].includes(n.status) && n.problemas.length === 0);
-  const contagem = (f: (n: Nota) => boolean) => notas.filter(f).length;
+  const conta = (f: Filtro) => naFaixa.filter(FILTROS[f]).length;
+  const trocarFiltro = (f: Filtro) => { setFiltro(f); setLimite(POR_PAGINA); setSel(new Set()); };
 
   async function importarCsv(f: File) {
     setOcupado(true); setMsg(null);
@@ -295,8 +333,8 @@ export default function EmissaoNfse() {
     const j = await r.json().catch(() => ({}));
     setOcupado(false);
     if (!r.ok) { setMsg({ ok: false, texto: j.error ?? "Falha ao importar." }); return; }
-    setMsg({ ok: true, texto: `${f.name}: ${j.gravadas} RPS importada(s)${j.comProblema ? `, ${j.comProblema} com problema` : ""}${j.jaEmitidas ? `, ${j.jaEmitidas} já emitida(s) (mantidas)` : ""}.` });
-    setFiltro("abertas"); carregar();
+    setMsg({ ok: true, texto: `${f.name}: ${j.gravadas} nova(s)${j.atualizadas ? `, ${j.atualizadas} atualizada(s)` : ""}${j.comProblema ? `, ${j.comProblema} com problema` : ""}${j.jaEmitidas ? `, ${j.jaEmitidas} já emitida(s)/ignorada(s) (mantidas)` : ""}.` });
+    trocarFiltro("abertas"); carregar();
   }
 
   async function buscarQuestor() {
@@ -309,9 +347,9 @@ export default function EmissaoNfse() {
     setOcupado(false);
     if (!r.ok) { setMsg({ ok: false, texto: j.error ?? "Falha ao buscar no Questor." }); return; }
     const de = Number(faixa.rps_inicio) || 0, ate = Number(faixa.rps_fim) || de;
-    if (de) { setFaixaLista({ de, ate: Math.max(de, ate) }); setFiltro("todas"); }
+    if (de) { setFaixaLista({ de, ate: Math.max(de, ate) }); setFiltro("todas"); setLimite(POR_PAGINA); }
     setSel(new Set());
-    setMsg({ ok: true, texto: `${j.gravadas} RPS vieram do Questor${j.comProblema ? `, ${j.comProblema} com problema` : ""}${j.jaEmitidas ? `; ${j.jaEmitidas} já emitida(s), mantida(s) como estão` : ""}.` });
+    setMsg({ ok: true, texto: `Questor: ${j.gravadas} nova(s)${j.atualizadas ? `, ${j.atualizadas} atualizada(s) com os dados atuais` : ""}${j.comProblema ? `, ${j.comProblema} com problema` : ""}${j.jaEmitidas ? `; ${j.jaEmitidas} já emitida(s)/ignorada(s), mantida(s)` : ""}.` });
     carregar();
   }
 
@@ -378,7 +416,7 @@ export default function EmissaoNfse() {
     await Promise.all(Array.from({ length: Math.min(paralelo, total) }, trabalhador));
     await carregar();
 
-    // Em seguida, PDF oficial + Zen + Questor das que acabaram de sair (o que não fechar, o agendador retoma a cada 10 min).
+    // Em seguida, PDF oficial + Zen + Questor das que acabaram de sair (o que não fechar, o agendador retoma).
     const emitidas = fila.filter((n) => andamentoRef.current[n.id]?.estado === "ok");
     let pdfOk = 0, pdfPend = 0, k = 0;
     const tPdf = async () => {
@@ -402,8 +440,7 @@ export default function EmissaoNfse() {
   }
 
   async function baixarPdfs() {
-    const fila = notas.filter((n) => semZen(n, cfg.zen))
-      .sort((a, b) => a.rps_numero - b.rps_numero);
+    const fila = notas.filter((n) => semZen(n, cfg.zen)).sort((a, b) => a.rps_numero - b.rps_numero);
     if (fila.length === 0) { setMsg({ ok: true, texto: "Nenhuma nota esperando PDF ou Zen." }); return; }
     setOcupado(true); setMsg(null);
     const cont = { ok: 0, pendente: 0, erro: 0 };
@@ -429,41 +466,93 @@ export default function EmissaoNfse() {
 
   async function porNota(n: Nota, nome: string) {
     if (nome === "manual" && !window.confirm(`Marcar a RPS ${n.rps_numero} como emitida manualmente no portal?`)) return;
+    setOcupado(true);
     const r = await acao(n.id, nome);
+    setOcupado(false);
     if (r.error || r.erro) setMsg({ ok: false, texto: r.error ?? r.erro });
     else if (r.mensagem) setMsg({ ok: r.status === "ok", texto: r.mensagem });
     carregar();
   }
 
+  async function mudarData(n: Nota, data: string) {
+    const r = await fetch(`/api/financeiro/nfse/${n.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "data", data }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) setMsg({ ok: false, texto: j.error ?? "Falha ao mudar a data." });
+    carregar();
+  }
+
+  const alternar = (set: React.Dispatch<React.SetStateAction<Set<number>>>, id: number) =>
+    set((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
   const todasMarcadas = emitiveis.length > 0 && emitiveis.every((n) => sel.has(n.id));
+  const podeEmitir = cfg.credenciais && cfg.pTotTribSN;
+
+  /** Ação principal (botão visível) e o resto no menu "⋯". */
+  function acoesDa(n: Nota) {
+    const principal: { rot: string; fn: () => void; dica?: string } | null =
+      n.status === "erro" && n.origem === "questor" ? { rot: "Atualizar do Questor", fn: () => porNota(n, "atualizar_questor"), dica: "Relê tomador, valor e descrição no Questor" }
+      : ["pendente", "erro"].includes(n.status) && n.problemas.length === 0 && cfg.credenciais ? { rot: "Conferir", fn: () => porNota(n, "verificar"), dica: "Confere dados, IBGE e certificado sem emitir" }
+      : n.status === "emitida" && semZen(n, cfg.zen) ? { rot: "PDF/Zen", fn: () => porNota(n, "pdf") }
+      : n.status === "ignorada" ? { rot: "Voltar", fn: () => porNota(n, "voltar") }
+      : null;
+    const menu: { rot: string; fn: () => void; perigo?: boolean }[] = [];
+    if (["pendente", "erro"].includes(n.status)) {
+      if (n.problemas.length === 0 && cfg.credenciais) menu.push({ rot: "Conferir (sem emitir)", fn: () => porNota(n, "verificar") });
+      if (n.origem === "questor") menu.push({ rot: "Atualizar do Questor", fn: () => porNota(n, "atualizar_questor") });
+      menu.push({ rot: "Marcar como emitida manualmente", fn: () => porNota(n, "manual") });
+      menu.push({ rot: "Ignorar", fn: () => porNota(n, "ignorar"), perigo: true });
+    }
+    if (n.status === "emitida") {
+      menu.push({ rot: "Abrir PDF", fn: () => window.open(`/api/financeiro/nfse/${n.id}`, "_blank", "noopener") });
+      if (semZen(n, cfg.zen)) menu.push({ rot: "Refazer PDF/Zen", fn: () => porNota(n, "pdf") });
+      for (const p of ["pdf", "xml"] as const) if (conferirZen(n)[p]) {
+        menu.push({ rot: `${p.toUpperCase()} conferido: chegou no Zen`, fn: () => conferir(n, p, "zen_chegou") });
+        menu.push({ rot: `${p.toUpperCase()} conferido: não chegou, reenviar`, fn: () => conferir(n, p, "zen_reenviar") });
+      }
+    }
+    if (n.status === "ignorada") menu.push({ rot: "Voltar para a fila", fn: () => porNota(n, "voltar") });
+    return { principal, menu: menu.filter((m) => m.rot !== principal?.rot && !(principal?.rot === "Conferir" && m.rot.startsWith("Conferir"))) };
+  }
+
+  const KPIS: [Filtro, string, string][] = [
+    ["abertas", "A emitir", ""], ["erro", "Com erro", "critico"], ["sem-pdf", "Sem PDF/Zen", "aviso"],
+    ["conferir-zen", "A conferir no Zen", "aviso"], ["emitidas", "Emitidas", "ok"],
+  ];
 
   return (
-    <>
-      <section className="bloco-edit nfse-empresa">
-        <label>
-          <span className="sub-info">Empresa emissora</span>
-          <select className="search" value={empresa} disabled={ocupado}
-                  onChange={(e) => { const v = Number(e.target.value); setEmpresa(v); setSel(new Set()); setAndamento({}); try { window.localStorage.setItem("nfse-empresa", String(v)); } catch { /* sem storage */ } }}>
-            {empresas.map((e) => <option key={e.codigoempresa} value={e.codigoempresa}>{e.nome} — {e.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5")}</option>)}
-          </select>
-        </label>
+    <div className="nfse">
+      {/* 1. Barra superior */}
+      <section className="nfse-topo">
+        <select className="search nfse-topo-empresa" value={empresa} disabled={ocupado} aria-label="Empresa emissora"
+                onChange={(e) => { const v = Number(e.target.value); setEmpresa(v); setSel(new Set()); setAndamento({}); try { window.localStorage.setItem("nfse-empresa", String(v)); } catch { /* sem storage */ } }}>
+          {empresas.map((e) => <option key={e.codigoempresa} value={e.codigoempresa}>{e.nome} — {e.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5")}</option>)}
+        </select>
         {emp && (
-          <div className="nfse-empresa-sit">
-            <span className={`badge ${cfg.ambiente === 1 ? "sit-ok" : "sit-observar"}`}>{cfg.ambiente === 1 ? "Produção" : "Teste (produção restrita)"}</span>
+          <div className="nfse-chips">
+            <span className={`badge ${cfg.ambiente === 1 ? "sit-ok" : "sit-observar"}`}>{cfg.ambiente === 1 ? "Produção" : "Teste"}</span>
             <span className={`badge ${emp.certOk ? "sit-ok" : "sit-critico"}`}>
-              {emp.certOk ? `Certificado válido até ${new Date(emp.cert_validade!).toLocaleDateString("pt-BR")}` : emp.cert_validade ? "Certificado vencido" : "Sem certificado"}
+              {emp.certOk ? `Certificado até ${new Date(emp.cert_validade!).toLocaleDateString("pt-BR")}` : emp.cert_validade ? "Certificado vencido" : "Sem certificado"}
             </span>
-            {emp.falta.length > 0 && <span className="badge sit-critico">Falta: {emp.falta.join(", ")}</span>}
+            {emp.falta.length > 0 && <span className="badge sit-critico" title={emp.falta.join(", ")}>Configuração incompleta</span>}
+            {!cfg.zen && <span className="badge sit-observar" title="Os PDFs não serão publicados no Edoc">Zen não configurado</span>}
           </div>
         )}
-        <button className="btn" onClick={() => setAbrirCfg((v) => !v)}>{abrirCfg ? "Fechar configuração" : "Configuração"}</button>
+        <div className="nfse-topo-dir">
+          <button className="btn nfse-btn-sm" onClick={() => setAbrirCfg((v) => !v)}>{abrirCfg ? "Fechar configuração" : "Configuração"}</button>
+          <button className="btn nfse-btn-sm nfse-ajuda-btn" onClick={() => setAbrirAjuda((v) => !v)} aria-label="Ajuda" title="Ajuda">?</button>
+        </div>
       </section>
+      {abrirAjuda && (
+        <div className="nfse-ajuda">
+          Busque as RPS no Questor (ou envie o CSV), marque e emita: cada nota vai ao Portal Nacional (o nº da DPS é o da RPS) e já volta com a NFS-e.
+          Antes de emitir, o tomador é relido no Questor. PDF + XML seguem para o Zen logo depois; o que não fechar, a rotina automática retoma.
+          Reimportar é seguro: notas emitidas e ignoradas não mudam. Para cancelar uma NFS-e, use o Emissor Nacional (nfse.gov.br).
+        </div>
+      )}
       {abrirCfg && emp && <ConfigEmpresa key={emp.codigoempresa} emp={emp} onSalvo={(t) => { setMsg({ ok: true, texto: t }); carregar(); }} onErro={(t) => setMsg({ ok: false, texto: t })} />}
       {emp && (!emp.certOk || emp.falta.length > 0) && !abrirCfg && (
-        <div className="banner error">A {emp.nome} ainda não pode emitir: abra <strong>Configuração</strong> para enviar o certificado A1 e completar os dados. Dá para importar e conferir as RPS enquanto isso.</div>
+        <div className="banner error">A {emp.nome} ainda não pode emitir: abra <strong>Configuração</strong> para enviar o certificado A1 e completar os dados{emp.falta.length ? ` (${emp.falta.join(", ")})` : ""}.</div>
       )}
-      {!cfg.zen && <div className="banner">Token do Zen não configurado: os PDFs não serão publicados no Edoc.</div>}
-      {msg && <div className={`banner ${msg.ok ? "" : "error"}`}>{msg.texto}</div>}
+      {msg && <div className={`banner ${msg.ok ? "" : "error"} nfse-msg`}><span>{msg.texto}</span><button className="btn icon" onClick={() => setMsg(null)} aria-label="Fechar">×</button></div>}
       {progresso && <div className="banner">{progresso}</div>}
       {barra && (
         <div className="nfse-progresso">
@@ -477,7 +566,6 @@ export default function EmissaoNfse() {
           <div className="nfse-progresso-trilho"><div className="nfse-progresso-barra" style={{ width: `${(barra.feitas / Math.max(1, barra.total)) * 100}%` }} /></div>
         </div>
       )}
-
       {pausa && (
         <div className="banner error nfse-pausa">
           <strong>Erro na RPS {pausa.nota.rps_numero} ({pausa.nota.tomador.razao_social}). O envio das próximas está esperando você decidir.</strong>
@@ -491,209 +579,234 @@ export default function EmissaoNfse() {
         </div>
       )}
 
-      <section className="bloco-edit">
-        <h3>1. Importar RPS</h3>
-        <div className="nfse-import">
-          <label className="btn">
-            Enviar CSV do nSQL
+      {/* 2. Importar */}
+      <section className="nfse-card nfse-importar">
+        <div className="nfse-importar-linha">
+          <span className="nfse-rotulo">Importar</span>
+          <input className="search nfse-in-rps" inputMode="numeric" placeholder="RPS de" value={faixa.rps_inicio} onChange={(e) => setFaixa({ ...faixa, rps_inicio: e.target.value })} />
+          <input className="search nfse-in-rps" inputMode="numeric" placeholder="até" value={faixa.rps_fim} onChange={(e) => setFaixa({ ...faixa, rps_fim: e.target.value })} />
+          <input className="search nfse-in-data" type="date" value={faixa.data_inicio} onChange={(e) => setFaixa({ ...faixa, data_inicio: e.target.value })} title="Prestação de (opcional)" />
+          <input className="search nfse-in-data" type="date" value={faixa.data_fim} onChange={(e) => setFaixa({ ...faixa, data_fim: e.target.value })} title="Prestação até (opcional)" />
+          <button className="btn primary" disabled={ocupado || !faixa.rps_inicio} onClick={buscarQuestor}>Buscar no Questor</button>
+          <span className="nfse-sep" />
+          <label className={`btn${ocupado ? " desab" : ""}`}>
+            Enviar CSV
             <input type="file" accept=".csv,text/csv" hidden disabled={ocupado}
                    onChange={(e) => { const f = e.target.files?.[0]; if (f) importarCsv(f); e.target.value = ""; }} />
           </label>
-          <span className="sub-info">ou buscar no Questor:</span>
-          <input className="search" style={{ width: 90 }} placeholder="RPS de" value={faixa.rps_inicio} onChange={(e) => setFaixa({ ...faixa, rps_inicio: e.target.value })} />
-          <input className="search" style={{ width: 90 }} placeholder="até" value={faixa.rps_fim} onChange={(e) => setFaixa({ ...faixa, rps_fim: e.target.value })} />
-          <input className="search" type="date" value={faixa.data_inicio} onChange={(e) => setFaixa({ ...faixa, data_inicio: e.target.value })} title="Prestação de" />
-          <input className="search" type="date" value={faixa.data_fim} onChange={(e) => setFaixa({ ...faixa, data_fim: e.target.value })} title="até" />
-          <button className="btn" disabled={ocupado} onClick={buscarQuestor}>Buscar no Questor</button>
+          <button className="btn" disabled={!empresa} onClick={() => setAbrirAvulsa(true)}>Nota avulsa</button>
         </div>
-        <div className="nfse-import" style={{ marginTop: 10 }}>
-          <span className="sub-info"><strong>Data de prestação / competência</strong> (opcional, exceção do mês atual):</span>
-          <input className="search" type="date" value={dataManual} max={new Date().toISOString().slice(0, 10)}
-                 onChange={(e) => setDataManual(e.target.value)} title="Vale para todas as RPS importadas agora" />
-          {dataManual && <button className="btn" onClick={() => setDataManual("")}>Usar a data do Questor</button>}
-        </div>
-        <p className="sub-info">
-          Se preencher a data, ela substitui a do Questor em todas as RPS desta importação (dá para ajustar uma a uma na lista).
-          Reimportar é seguro: RPS já emitida não é tocada.
-        </p>
+        <label className="nfse-data-manual">
+          Data de prestação manual (opcional)
+          <input className="search nfse-in-data" type="date" value={dataManual} max={new Date().toISOString().slice(0, 10)}
+                 onChange={(e) => setDataManual(e.target.value)} title="Substitui a data do Questor em todas as RPS desta importação" />
+          {dataManual && <button className="link-btn" onClick={() => setDataManual("")}>usar a do Questor</button>}
+        </label>
       </section>
 
-      <section className="bloco-edit" style={{ marginTop: 16 }}>
-        <div className="nfse-barra">
-          <h3 style={{ margin: 0 }}>Nota avulsa / consumidor final</h3>
-          <button className="btn" onClick={() => setAbrirAvulsa((v) => !v)}>{abrirAvulsa ? "Fechar" : "Nova nota avulsa"}</button>
+      {/* 3. Indicadores (são o filtro) */}
+      <section className="nfse-kpis">
+        {KPIS.filter(([id]) => id !== "conferir-zen" || conta(id) > 0).map(([id, rot, tom]) => (
+          <button key={id} className={`nfse-kpi${filtro === id ? " ativo" : ""}${tom && conta(id) ? ` ${tom}` : ""}`} onClick={() => trocarFiltro(id)}>
+            <strong>{conta(id)}</strong><span>{rot}</span>
+          </button>
+        ))}
+        <div className="nfse-kpi-extra">
+          <button className={`link-btn${filtro === "ignorada" ? " ativo" : ""}`} onClick={() => trocarFiltro("ignorada")}>Ignoradas ({conta("ignorada")})</button>
+          <button className={`link-btn${filtro === "todas" ? " ativo" : ""}`} onClick={() => trocarFiltro("todas")}>Todas</button>
         </div>
-        {abrirAvulsa && <FormAvulsa empresa={empresa} onCriada={(t) => { setMsg({ ok: true, texto: t }); setAbrirAvulsa(false); setFaixaLista(null); setFiltro("abertas"); carregar(); }} onErro={(t) => setMsg({ ok: false, texto: t })} />}
       </section>
-
       {pdfZen && (
-        <section className="bloco-edit" style={{ marginTop: 16 }}>
-          <h3 style={{ margin: "0 0 6px" }}>NFS-e no Zen — DANFSe + XML (rotina automática de hora em hora)</h3>
-          <div className="obs">
-            No Zen com DANFSe oficial: <b>{pdfZen.zenOficial}</b> · com réplica do DANFSe: <b>{pdfZen.zenReplica}</b> · XML enviado: <b>{pdfZen.xmlEnviado}</b>
-            {pdfZen.consumidorFinal > 0 && <> · consumidor final (não vai ao Zen): {pdfZen.consumidorFinal}</>}
+        <details className="nfse-agenda">
+          <summary>
+            Rotina PDF/Zen · última {pdfZen.ultimaTentativa ? dataHora(pdfZen.ultimaTentativa) : "—"} · próxima {dataHora(pdfZen.proximaRodada)}
+            {pdfZen.pendentes > 0 && <> · <b>{pdfZen.pendentes}</b> pendente(s)</>}
+          </summary>
+          <div className="nfse-agenda-corpo">
+            <div>No Zen: <b>{pdfZen.zenOficial}</b> com DANFSe oficial · <b>{pdfZen.zenReplica}</b> com réplica · XML: <b>{pdfZen.xmlEnviado}</b>{pdfZen.consumidorFinal > 0 && <> · consumidor final (não vai ao Zen): {pdfZen.consumidorFinal}</>}</div>
+            {pdfZen.pendentes > 0 && <div>Pendentes: {pdfZen.semPdfNoZen} sem PDF · {pdfZen.soFaltaXml} só falta o XML{pdfZen.emEspera > 0 && <> · {pdfZen.emEspera} em espera (tentam de novo em até 6 h)</>}</div>}
+            {pdfZen.motivos.length > 0 && <ul>{pdfZen.motivos.map((m) => <li key={m.motivo}>{m.motivo}: <b>{m.qtd}</b></li>)}</ul>}
+            <button className="btn nfse-btn-sm" disabled={ocupado} onClick={baixarPdfs}>Refazer PDF/Zen pendentes agora</button>
           </div>
-          {pdfZen.pendentes > 0 && (
-            <div className="obs">
-              Pendentes: <b>{pdfZen.pendentes}</b> ({pdfZen.semPdfNoZen} sem PDF no Zen · {pdfZen.soFaltaXml} só falta o XML)
-              {pdfZen.emEspera > 0 && <> · {pdfZen.emEspera} em espera (falharam várias vezes; tentam de novo em até 6 h)</>}
-            </div>
-          )}
-          <div className="obs">
-            Última tentativa automática: {pdfZen.ultimaTentativa ? dataHora(pdfZen.ultimaTentativa) : "—"} · Próxima: {dataHora(pdfZen.proximaRodada)}
-          </div>
-          {pdfZen.motivos.length > 0 && (
-            <ul style={{ margin: "6px 0 0 18px" }}>
-              {pdfZen.motivos.map((m) => <li key={m.motivo} className="obs">{m.motivo}: <b>{m.qtd}</b></li>)}
-            </ul>
-          )}
-          <div className="obs">A cada tentativa o sistema pede o DANFSe oficial ao Portal Nacional; se não vier, envia na hora uma réplica fiel gerada do XML oficial (leiaute da NT 008/2026). O XML oficial da nota vai junto, como segundo documento.</div>
-        </section>
+        </details>
       )}
 
-      <section className="bloco-edit" style={{ marginTop: 16 }}>
-        <div className="nfse-barra">
-          <div className="nfse-filtros">
-            {[["abertas", `A emitir (${contagem((n) => ["pendente", "erro", "emitindo"].includes(n.status))})`],
-              ["sem-pdf", `Sem PDF/Zen (${contagem((n) => semZen(n, cfg.zen))})`],
-              ...(contagem(temConferir) ? [["conferir-zen", `A conferir no Zen (${contagem(temConferir)})`]] : []),
-              ["emitidas", `Emitidas (${contagem((n) => ["emitida", "manual"].includes(n.status))})`],
-              ["ignorada", "Ignoradas"], ["todas", "Todas"]].map(([id, rot]) => (
-              <button key={id} className={`btn${filtro === id ? " primary" : ""}`} onClick={() => setFiltro(id)}>{rot}</button>
-            ))}
-          </div>
-          <div className="fp-acoes">
-            <label className="nfse-opcao" title="Quantas notas vão ao Portal ao mesmo tempo">
-              Simultâneas
-              <select className="search" value={paralelo} disabled={ocupado} onChange={(e) => setParalelo(Number(e.target.value))}>
-                {[1, 3, 5, 10].map((v) => <option key={v} value={v}>{v}</option>)}
-              </select>
-            </label>
-            <label className="nfse-opcao" title="Nota com erro fica na lista para arrumar; o envio segue com as outras">
-              <input type="checkbox" checked={pularAuto} disabled={ocupado} onChange={(e) => { setPularAuto(e.target.checked); pularErros.current = e.target.checked; }} />
-              Pular as com erro
-            </label>
-            <button className="btn primary" disabled={ocupado || sel.size === 0 || !cfg.credenciais || !cfg.pTotTribSN} onClick={emitirSelecionadas}>
-              2. Emitir selecionadas ({sel.size})
-            </button>
-            <button className="btn" disabled={ocupado || sel.size === 0} onClick={ignorarSelecionadas}>Ignorar selecionadas</button>
-            <button className="btn" disabled={ocupado} onClick={baixarPdfs}>Refazer PDF/Zen pendentes</button>
-          </div>
-        </div>
-
-        {faixaLista && (
-          <div className="banner">
-            Mostrando só as RPS <strong>{faixaLista.de}</strong>{faixaLista.ate !== faixaLista.de ? <> a <strong>{faixaLista.ate}</strong></> : null} da última busca.{" "}
-            <button className="btn" onClick={() => { setFaixaLista(null); setFiltro("abertas"); setSel(new Set()); }}>Ver todas</button>
+      {/* 4. Tabela */}
+      <section className="nfse-card nfse-lista">
+        {(sel.size > 0 || faixaLista) && (
+          <div className="nfse-acoes-barra">
+            {sel.size > 0 ? (
+              <>
+                <span className="nfse-sel-qtd">{sel.size} selecionada(s)</span>
+                <div className="nfse-emitir-grupo">
+                  <button className="btn primary" disabled={ocupado || !podeEmitir} onClick={emitirSelecionadas}>Emitir selecionadas ({sel.size})</button>
+                  <details className="nfse-opcoes">
+                    <summary className="btn" title="Opções do envio">⚙</summary>
+                    <div className="nfse-opcoes-lista">
+                      <label className="nfse-opcao" title="Quantas notas vão ao Portal ao mesmo tempo">
+                        Simultâneas
+                        <select className="search" value={paralelo} disabled={ocupado} onChange={(e) => setParalelo(Number(e.target.value))}>
+                          {[1, 3, 5, 10].map((v) => <option key={v} value={v}>{v}</option>)}
+                        </select>
+                      </label>
+                      <label className="nfse-opcao" title="Nota com erro fica na lista para arrumar; o envio segue com as outras">
+                        <input type="checkbox" checked={pularAuto} disabled={ocupado} onChange={(e) => { setPularAuto(e.target.checked); pularErros.current = e.target.checked; }} />
+                        Pular as com erro
+                      </label>
+                    </div>
+                  </details>
+                </div>
+                <button className="btn" disabled={ocupado} onClick={ignorarSelecionadas}>Ignorar</button>
+                <button className="link-btn" disabled={ocupado} onClick={() => setSel(new Set())}>Limpar seleção</button>
+              </>
+            ) : <span />}
+            {faixaLista && (
+              <span className="nfse-faixa">
+                RPS {faixaLista.de}{faixaLista.ate !== faixaLista.de ? `–${faixaLista.ate}` : ""} da última busca ·{" "}
+                <button className="link-btn" onClick={() => { setFaixaLista(null); trocarFiltro("abertas"); }}>ver todas</button>
+              </span>
+            )}
           </div>
         )}
-        <div className="table-wrap nfse-tabela-wrap" style={{ boxShadow: "none" }}>
-          <table className="grid nfse-tabela">
+        <div className="nfse-tabela-wrap">
+          <table className="nfse-tabela">
             <colgroup>
-              <col style={{ width: 34 }} /><col style={{ width: 80 }} /><col style={{ width: 128 }} /><col />
-              <col style={{ width: 96 }} /><col style={{ width: 120 }} /><col style={{ width: 175 }} /><col style={{ width: 120 }} /><col style={{ width: 118 }} />
+              <col style={{ width: 36 }} /><col style={{ width: 92 }} /><col style={{ width: 128 }} /><col />
+              <col style={{ width: 112 }} /><col style={{ width: 128 }} /><col style={{ width: 150 }} /><col style={{ width: 168 }} />
             </colgroup>
             <thead>
               <tr>
-                <th className="c-res">
-                  <input type="checkbox" checked={todasMarcadas} disabled={emitiveis.length === 0}
+                <th className="c">
+                  <input type="checkbox" checked={todasMarcadas} disabled={emitiveis.length === 0 || ocupado} aria-label="Selecionar todas"
                          onChange={() => setSel(todasMarcadas ? new Set() : new Set(emitiveis.map((n) => n.id)))} />
                 </th>
                 <th>RPS</th>
                 <th>Prestação</th>
-                <th className="col-empresa">Tomador</th>
+                <th>Tomador</th>
                 <th className="num">Valor</th>
-                <th className="c-res">Situação</th>
-                <th>Histórico</th>
+                <th>Status</th>
                 <th>NFS-e / Zen</th>
-                <th className="c-res">Ações</th>
+                <th className="dir">Ações</th>
               </tr>
             </thead>
             <tbody>
-              {visiveis.length === 0 && <tr><td colSpan={9} className="vazio">Nada aqui. Importe o CSV do nSQL para começar.</td></tr>}
-              {visiveis.map((n) => {
+              {visiveis.length === 0 && <tr><td colSpan={8} className="vazio">Nada aqui. Busque as RPS no Questor para começar.</td></tr>}
+              {pagina.map((n) => {
                 const [rot, cls] = ROTULO[n.status] ?? [n.status, "badge-soft"];
                 const marcavel = ["pendente", "erro"].includes(n.status) && n.problemas.length === 0;
+                const aberta = expandida.has(n.id);
+                const conf = conferirZen(n);
+                const temAlerta = !!(n.erro && n.status !== "emitida") || n.problemas.length > 0;
+                const { principal, menu } = acoesDa(n);
+                const and = andamento[n.id];
                 return (
-                  <tr key={n.id}>
-                    <td className="c-res">
-                      <input type="checkbox" disabled={!marcavel || ocupado} checked={sel.has(n.id)}
-                             onChange={() => setSel((s) => { const x = new Set(s); if (x.has(n.id)) x.delete(n.id); else x.add(n.id); return x; })} />
-                    </td>
-                    <td className="mono">{n.rps_serie}-{n.rps_numero}</td>
-                    <td>
-                      {["pendente", "erro", "ignorada"].includes(n.status) ? (
-                        <input className="search nfse-data" type="date" value={n.data_prestacao} disabled={ocupado}
-                               max={new Date().toISOString().slice(0, 10)}
-                               onChange={async (e) => {
-                                 const r = await fetch(`/api/financeiro/nfse/${n.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "data", data: e.target.value }) });
-                                 const j = await r.json().catch(() => ({}));
-                                 if (!r.ok || j.error) setMsg({ ok: false, texto: j.error ?? "Falha ao mudar a data." });
-                                 carregar();
-                               }} />
-                      ) : dataBR(n.data_prestacao)}
-                    </td>
-                    <td className="col-empresa">
-                      <span className="emp-nome">{n.tomador.razao_social}</span>
-                      <span className="obs">{n.tomador.cpf_cnpj} · {n.tomador.municipio}{n.tomador.email ? ` · ${n.tomador.email}` : ""}</span>
-                      {n.problemas.length > 0 && <span className="obs nfse-erro">{n.problemas.join(" · ")}</span>}
-                      {n.erro && n.status !== "emitida" && <span className="obs nfse-erro">{n.erro}</span>}
-                    </td>
-                    <td className="num">{brl(n.valor)}</td>
-                    <td className="c-res">
-                      {andamento[n.id] ? (
-                        <>
-                          <span className={`badge ${ANDAMENTO[andamento[n.id].estado][1]}`}>{ANDAMENTO[andamento[n.id].estado][0]}</span>
-                          {andamento[n.id].texto && <span className="obs">{andamento[n.id].texto}</span>}
-                        </>
-                      ) : <span className={`badge ${cls}`}>{rot}</span>}
-                    </td>
-                    <td className="nfse-hist">
-                      <span className="obs">Sincronizada {dataHora(n.criado_em)} ({n.origem === "questor" ? "Questor" : n.origem === "avulsa" ? "avulsa" : "CSV"})</span>
-                      {n.emitido_em && <span className="obs">{n.status === "manual" ? "Manual" : "Enviada ao Portal Nacional"} {dataHora(n.emitido_em)}{n.emitido_por ? ` por ${n.emitido_por.split("@")[0]}` : ""}</span>}
-                      {n.pdf_ok && <span className="obs">{n.pdf_origem === "oficial" ? "DANFSe oficial do Portal" : n.pdf_origem === "replica" ? "Réplica do DANFSe (gerada do XML oficial)" : "PDF gerado"}</span>}
-                      {n.questor_ok && <span className="obs nfse-ok">Número gravado no Questor</span>}
-                    </td>
-                    <td>
-                      {n.numero_nota ? <span>NFS-e <strong>{n.numero_nota}</strong></span> : n.protocolo ? <span className="obs">protocolo {n.protocolo}</span> : <span className="dash">–</span>}
-                      {n.status === "emitida" && <> · <a href={`/api/financeiro/nfse/${n.id}`} target="_blank" rel="noopener noreferrer">PDF</a></>}
-                      {n.zen_documento_id && <span className="obs nfse-ok">no Zen com {n.pdf_origem === "oficial" ? "DANFSe oficial" : "réplica do DANFSe"}{n.zen_xml_documento_id ? " + XML" : ""}</span>}
-                      {n.zen_documento_id && !n.zen_xml_documento_id && n.tomador.cpf_cnpj && <span className="obs nfse-erro">XML ainda não enviado ao Zen{n.zen_xml_erro ? `: ${n.zen_xml_erro}` : ""}</span>}
-                      {n.zen_erro && !n.zen_documento_id && <span className="obs nfse-erro">Zen: {n.zen_erro}</span>}
-                      {(["pdf", "xml"] as const).filter((p) => conferirZen(n)[p]).map((p) => (
-                        <span key={p} className="obs nfse-erro">
-                          {p.toUpperCase()} a conferir no Zen (o envio não confirmou; o sistema não reenvia sozinho).{" "}
-                          <button className="btn" disabled={ocupado} onClick={() => conferir(n, p, "zen_chegou")}>Conferi: chegou, marcar como enviado</button>{" "}
-                          <button className="btn" disabled={ocupado} onClick={() => conferir(n, p, "zen_reenviar")}>Conferi no Zen: não chegou, reenviar</button>
-                        </span>
-                      ))}
-                    </td>
-                    <td className="c-res nfse-acoes">
-                      {n.status === "emitida" && semZen(n, cfg.zen) && (
-                        <button className="btn" disabled={ocupado} onClick={() => porNota(n, "pdf")}>PDF/Zen</button>
-                      )}
-                      {["pendente", "erro"].includes(n.status) && (
-                        <>
-                          {n.problemas.length === 0 && cfg.credenciais && (
-                            <button className="btn" disabled={ocupado} onClick={() => porNota(n, "verificar")} title="Confere dados, IBGE e certificado sem emitir">Conferir</button>
-                          )}
-                          <button className="btn" disabled={ocupado} onClick={() => porNota(n, "manual")} title="Emitida direto no portal">Manual</button>
-                          <button className="btn" disabled={ocupado} onClick={() => porNota(n, "ignorar")} title="Não emitir">Ignorar</button>
-                        </>
-                      )}
-                      {n.status === "ignorada" && <button className="btn" onClick={() => porNota(n, "voltar")}>Voltar</button>}
-                    </td>
-                  </tr>
+                  <React.Fragment key={n.id}>
+                    <tr className={aberta ? "aberta" : ""}>
+                      <td className="c">
+                        <input type="checkbox" disabled={!marcavel || ocupado} checked={sel.has(n.id)} aria-label={`Selecionar RPS ${n.rps_numero}`}
+                               onChange={() => alternar(setSel, n.id)} />
+                      </td>
+                      <td>
+                        <button className="nfse-expandir" onClick={() => alternar(setExpandida, n.id)} aria-expanded={aberta} title="Detalhes">
+                          <span className="seta">{aberta ? "▾" : "▸"}</span><span className="mono">{n.rps_serie}-{n.rps_numero}</span>
+                        </button>
+                      </td>
+                      <td>
+                        {["pendente", "erro", "ignorada"].includes(n.status) ? (
+                          <input className="search nfse-data" type="date" value={n.data_prestacao} disabled={ocupado}
+                                 max={new Date().toISOString().slice(0, 10)} onChange={(e) => mudarData(n, e.target.value)} />
+                        ) : dataBR(n.data_prestacao)}
+                      </td>
+                      <td>
+                        <div className="nfse-tom-nome" title={n.tomador.razao_social}>{n.tomador.razao_social}</div>
+                        <div className="nfse-sub">{n.tomador.cpf_cnpj || "sem documento"}{n.tomador.municipio ? ` · ${n.tomador.municipio}` : ""}</div>
+                      </td>
+                      <td className="num">{brl(n.valor)}</td>
+                      <td>
+                        {and ? (
+                          <span className={`badge ${ANDAMENTO[and.estado][1]}`} title={and.texto}>{ANDAMENTO[and.estado][0]}</span>
+                        ) : (
+                          <span className="nfse-status">
+                            <span className={`badge ${cls}`}>{n.problemas.length && n.status === "pendente" ? "Com problema" : rot}</span>
+                            {temAlerta && (
+                              <button className="nfse-info" title={[...n.problemas, n.erro ?? ""].filter(Boolean).join(" · ")}
+                                      onClick={() => alternar(setExpandida, n.id)} aria-label="Ver erro">!</button>
+                            )}
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        {n.numero_nota ? <div><strong>{n.numero_nota}</strong></div> : <span className="dash">–</span>}
+                        {n.status === "emitida" && n.tomador.cpf_cnpj && cfg.zen && (
+                          <div className="nfse-sub">
+                            {conf.pdf || conf.xml ? <span className="nfse-tx-aviso">a conferir no Zen</span>
+                              : n.zen_documento_id && n.zen_xml_documento_id ? <span className="nfse-tx-ok">Zen ✓</span>
+                              : n.zen_erro || n.zen_xml_erro ? <span className="nfse-tx-erro" title={n.zen_erro ?? n.zen_xml_erro ?? ""}>Zen com erro</span>
+                              : <span>Zen pendente</span>}
+                          </div>
+                        )}
+                        {n.status === "manual" && <div className="nfse-sub">emitida no portal</div>}
+                      </td>
+                      <td className="dir">
+                        <div className="nfse-acoes">
+                          {principal && <button className="btn nfse-btn-sm" disabled={ocupado} onClick={principal.fn} title={principal.dica}>{principal.rot}</button>}
+                          {n.status === "emitida" && !principal && <a className="btn nfse-btn-sm" href={`/api/financeiro/nfse/${n.id}`} target="_blank" rel="noopener noreferrer">PDF</a>}
+                          <MenuLinha itens={menu} disabled={ocupado} />
+                        </div>
+                      </td>
+                    </tr>
+                    {aberta && (
+                      <tr className="nfse-detalhe">
+                        <td />
+                        <td colSpan={7}>
+                          {n.problemas.length > 0 && <div className="nfse-tx-erro">Corrigir antes de emitir: {n.problemas.join(" · ")}</div>}
+                          {n.erro && n.status !== "emitida" && <div className="nfse-tx-erro">{n.erro}</div>}
+                          {and?.texto && <div>{and.texto}</div>}
+                          <div className="nfse-det-grade">
+                            <span>Tomador: {n.tomador.razao_social} · {n.tomador.cpf_cnpj || "sem documento"}{n.tomador.municipio ? ` · ${n.tomador.municipio}` : ""}{n.tomador.email ? ` · ${n.tomador.email}` : ""}</span>
+                            <span>Sincronizada {dataHora(n.criado_em)} ({n.origem === "questor" ? "Questor" : n.origem === "avulsa" ? "avulsa" : "CSV"})</span>
+                            {n.emitido_em && <span>{n.status === "manual" ? "Marcada manual" : "Enviada ao Portal Nacional"} {dataHora(n.emitido_em)}{n.emitido_por ? ` por ${n.emitido_por.split("@")[0]}` : ""}</span>}
+                            {n.pdf_ok && <span>{n.pdf_origem === "oficial" ? "DANFSe oficial do Portal" : n.pdf_origem === "replica" ? "Réplica do DANFSe (gerada do XML oficial)" : "PDF gerado"}</span>}
+                            {n.zen_documento_id && <span className="nfse-tx-ok">No Zen com {n.pdf_origem === "oficial" ? "DANFSe oficial" : "réplica do DANFSe"}{n.zen_xml_documento_id ? " + XML" : ""}</span>}
+                            {n.zen_documento_id && !n.zen_xml_documento_id && n.tomador.cpf_cnpj && <span className="nfse-tx-erro">XML ainda não enviado ao Zen{n.zen_xml_erro ? `: ${n.zen_xml_erro}` : ""}</span>}
+                            {n.zen_erro && !n.zen_documento_id && <span className="nfse-tx-erro">Zen: {n.zen_erro}</span>}
+                            {n.questor_ok && <span className="nfse-tx-ok">Número gravado no Questor</span>}
+                            {n.protocolo && !n.numero_nota && <span>Protocolo {n.protocolo}</span>}
+                          </div>
+                          {(["pdf", "xml"] as const).filter((p) => conf[p]).map((p) => (
+                            <div key={p} className="nfse-conferir">
+                              <span className="nfse-tx-aviso">{p.toUpperCase()} a conferir no Zen (o envio não confirmou; o sistema não reenvia sozinho).</span>
+                              <button className="btn nfse-btn-sm" disabled={ocupado} onClick={() => conferir(n, p, "zen_chegou")}>Conferi: chegou</button>
+                              <button className="btn nfse-btn-sm" disabled={ocupado} onClick={() => conferir(n, p, "zen_reenviar")}>Não chegou: reenviar</button>
+                            </div>
+                          ))}
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
                 );
               })}
             </tbody>
           </table>
         </div>
-        <p className="sub-info" style={{ marginTop: 8 }}>
-          Envio uma a uma no Portal Nacional (o número da DPS é o da RPS). Se uma nota falhar, o lote para e pergunta.
-          Para cancelar uma NFS-e já emitida, use o Emissor Nacional (www.nfse.gov.br).
-        </p>
+        {visiveis.length > limite && (
+          <div className="nfse-mais">
+            <span className="sub-info">Mostrando {limite} de {visiveis.length}</span>
+            <button className="btn nfse-btn-sm" onClick={() => setLimite((l) => l + POR_PAGINA)}>Carregar mais</button>
+          </div>
+        )}
       </section>
-    </>
+
+      {abrirAvulsa && (
+        <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setAbrirAvulsa(false); }}>
+          <div className="modal larga" role="dialog" aria-modal="true" aria-label="Nota avulsa">
+            <div className="modal-head"><h2>Nota avulsa / consumidor final</h2><button className="btn icon" onClick={() => setAbrirAvulsa(false)} aria-label="Fechar">×</button></div>
+            <div className="modal-body">
+              <FormAvulsa empresa={empresa} onCriada={(t) => { setMsg({ ok: true, texto: t }); setAbrirAvulsa(false); setFaixaLista(null); trocarFiltro("abertas"); carregar(); }} onErro={(t) => setMsg({ ok: false, texto: t })} />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

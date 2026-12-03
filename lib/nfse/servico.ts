@@ -14,7 +14,8 @@ import { emitirNacional, consultarNfse, ibgePorCep, conferirCertificado, baixarD
 import { carregarEmpresa } from "./empresas";
 import { gerarDanfse } from "./danfse";
 import { elegivel, emPool, motivoAgrupado, proximaRodada } from "./agendador";
-import { gravarNfseNoQuestor } from "../questor";
+import { gravarNfseNoQuestor, getRpsNfse } from "../questor";
+import { acaoReimportacao, dataParaGravar, diferencasTomador, mesclarTomador, mensagemErroSefin, ATUALIZAVEIS, type Existente } from "./atualizacao";
 import { consultarCliente, uploadArquivo, importarDocumento, consultarDocumentos, hasQuestorZenToken, ClienteNaoEncontradoError, QuestorZenError } from "../questor-zen";
 import { decidirEnvio, podeComecarEnvio, timeoutEnvio, recusaDefinitiva, acharDocumento, aConferir, LOCK_ZEN_MS, MIN_PARA_ENVIAR_MS, type Decisao } from "./zen-envio";
 import { randomUUID } from "node:crypto";
@@ -71,21 +72,30 @@ export async function importar(linhas: LinhaBruta[], origem: "csv" | "questor", 
   const notas = linhas.map((l) => linhaParaNota(l)).filter((x) => x.nota.rps_numero > 0)
     .map((x) => (manual ? { ...x, nota: { ...x.nota, data_prestacao: manual } } : x));
   const numeros = notas.map((x) => x.nota.rps_numero);
-  const { data: existentes } = await sb.from("nfse_notas").select("rps_serie,rps_numero,status").eq("codigoempresa", codigoempresa).in("rps_numero", numeros.length ? numeros : [0]);
-  const travadas = new Set((existentes ?? []).filter((e) => ["emitida", "manual", "emitindo"].includes(e.status)).map((e) => `${e.rps_serie}-${e.rps_numero}`));
+  const { data: existentes } = await sb.from("nfse_notas").select("rps_serie,rps_numero,status,data_manual,data_prestacao,tomador").eq("codigoempresa", codigoempresa).in("rps_numero", numeros.length ? numeros : [0]);
+  const porChave = new Map((existentes ?? []).map((e) => [`${e.rps_serie}-${e.rps_numero}`, e as Existente & { tomador: Record<string, unknown> | null }]));
 
-  const novas = notas.filter((x) => !travadas.has(`${x.nota.rps_serie}-${x.nota.rps_numero}`)).map(({ nota, problemas }) => ({
-    codigoempresa, rps_serie: nota.rps_serie, rps_numero: nota.rps_numero, origem, arquivo,
-    data_prestacao: nota.data_prestacao, valor: nota.valor, descricao: nota.descricao,
-    codigo_servico: nota.codigo_servico, observacao: nota.observacao || null, tomador: nota.tomador,
-    problemas, status: "pendente", erro: null, importado_por: email, atualizado_em: new Date().toISOString(),
-  }));
+  // Novas entram; pendente/erro são atualizadas com o que veio (Questor é a fonte);
+  // emitida/manual/emitindo/ignorada ficam como estão.
+  let atualizadas = 0;
+  const novas = notas.filter((x) => acaoReimportacao(porChave.get(`${x.nota.rps_serie}-${x.nota.rps_numero}`)) !== "manter").map(({ nota: n0, problemas }) => {
+    const e = porChave.get(`${n0.rps_serie}-${n0.rps_numero}`);
+    if (e) atualizadas++;
+    const d = dataParaGravar(n0.data_prestacao, e, manual);
+    return {
+      codigoempresa, rps_serie: n0.rps_serie, rps_numero: n0.rps_numero, origem, arquivo,
+      data_prestacao: d.data, data_manual: d.manual, valor: n0.valor, descricao: n0.descricao,
+      codigo_servico: n0.codigo_servico, observacao: n0.observacao || null,
+      tomador: mesclarTomador(e?.tomador, n0.tomador as unknown as Record<string, unknown>),
+      problemas, status: "pendente", erro: null, importado_por: email, atualizado_em: new Date().toISOString(),
+    };
+  });
   if (novas.length) {
     const { error } = await sb.from("nfse_notas").upsert(novas, { onConflict: "codigoempresa,rps_serie,rps_numero" });
     if (error) throw new Error(error.message);
   }
   return {
-    lidas: linhas.length, gravadas: novas.length, jaEmitidas: notas.length - novas.length,
+    lidas: linhas.length, gravadas: novas.length - atualizadas, atualizadas, jaEmitidas: notas.length - novas.length,
     comProblema: novas.filter((n) => n.problemas.length).length,
   };
 }
@@ -141,6 +151,33 @@ export async function criarAvulsa(codigoempresa: number, d: DadosAvulsa, email: 
   throw new Error("Não consegui reservar o número da nota avulsa. Tente de novo.");
 }
 
+/**
+ * Relê UMA RPS no Questor e atualiza tomador/valor/descrição/data (só pendente/erro;
+ * data editada à mão é preservada). Volta o que mudou. Lança se o Questor falhar.
+ */
+export async function atualizarDoQuestor(id: number): Promise<{ mudou: string[]; mensagem: string }> {
+  const l = await obter(id);
+  if (l.origem !== "questor") throw new Error("Só notas importadas do Questor podem ser atualizadas por ele.");
+  if (acaoReimportacao(l as unknown as Existente) !== "atualizar") throw new Error("Só dá para atualizar nota pendente ou com erro.");
+  const r = await getRpsNfse({ rps_inicio: l.rps_numero, rps_fim: l.rps_numero, codigoempresa: l.codigoempresa });
+  const achada = (r.dados ?? []).map((x) => linhaParaNota(x as LinhaBruta)).find((x) => x.nota.rps_numero === l.rps_numero && x.nota.rps_serie === l.rps_serie);
+  if (!achada) throw new Error(`RPS ${l.rps_numero} não encontrada no Questor.`);
+  const n = achada.nota;
+  const tomador = mesclarTomador(l.tomador as unknown as Record<string, unknown>, n.tomador as unknown as Record<string, unknown>);
+  const mudou = diferencasTomador(l.tomador as unknown as Record<string, unknown>, tomador);
+  const d = dataParaGravar(n.data_prestacao, l as unknown as Existente, null);
+  if (Number(l.valor) !== Number(n.valor)) mudou.push("valor");
+  if ((l.descricao ?? "") !== (n.descricao ?? "")) mudou.push("descricao");
+  if (l.data_prestacao !== d.data) mudou.push("data");
+  const { data: ok } = await db().from("nfse_notas").update({
+    tomador, valor: n.valor, descricao: n.descricao, codigo_servico: n.codigo_servico, observacao: n.observacao || null,
+    data_prestacao: d.data, problemas: achada.problemas, atualizado_em: new Date().toISOString(),
+    ...(mudou.length ? { status: "pendente", erro: null } : {}),
+  }).eq("id", id).in("status", ATUALIZAVEIS as unknown as string[]).select("id");
+  if (!ok?.length) throw new Error("A nota mudou de status; nada foi alterado.");
+  return { mudou, mensagem: mudou.length ? `RPS ${l.rps_numero} atualizada do Questor (${mudou.join(", ")}). Pode emitir de novo.` : `RPS ${l.rps_numero}: nada mudou no Questor.` };
+}
+
 export async function listar(filtro: { empresa?: number; status?: string; de?: number; ate?: number }) {
   let q = db().from("nfse_notas").select("*").eq("codigoempresa", filtro.empresa ?? 725).order("rps_numero", { ascending: false }).limit(500);
   if (filtro.status) q = q.eq("status", filtro.status);
@@ -174,7 +211,13 @@ export async function emitirNota(id: number, email: string): Promise<ResultadoEm
   let emp: Awaited<ReturnType<typeof carregarEmpresa>>;
   try { emp = await carregarEmpresa(l.codigoempresa); }
   catch (e) { return { ok: false, aguardar: false, erro: e instanceof Error ? e.message : "Empresa sem configuração." }; }
-  const nota = await paraNac(l);
+  // Antes de emitir, relê a RPS no Questor (tomador pode ter sido corrigido lá). Questor fora: segue com o que tem.
+  let l2 = l;
+  if (l.origem === "questor") {
+    try { const r = await atualizarDoQuestor(id); if (r.mudou.length) l2 = await obter(id); } catch { /* segue com o snapshot */ }
+    if (l2.problemas?.length) return { ok: false, aguardar: false, erro: `Corrija antes de emitir: ${l2.problemas.join("; ")}` };
+  }
+  const nota = await paraNac(l2);
   if (l.rps_serie === SERIE_AVULSA) nota.serie = serieDpsAvulsa(emp.cfg.serie);
   const prob = validarNac(nota, hojeBR(), emp.cfg.cnpj);
   if (prob.length) return { ok: false, aguardar: false, erro: prob.join("; ") };
@@ -189,7 +232,7 @@ export async function emitirNota(id: number, email: string): Promise<ResultadoEm
     if (!r.ok) {
       const msg = r.codigos.includes("E0014")
         ? `${r.erro} — Este número de DPS (${l.rps_numero}) já foi usado no Portal Nacional: provavelmente a nota JÁ FOI EMITIDA. Confira no portal e marque como manual.`
-        : r.erro;
+        : mensagemErroSefin(r.erro, r.codigos);
       await sb.from("nfse_notas").update({ status: "erro", erro: msg, atualizado_em: new Date().toISOString() }).eq("id", id);
       return { ok: false, aguardar: false, erro: msg };
     }
@@ -212,7 +255,7 @@ export async function emitirNota(id: number, email: string): Promise<ResultadoEm
 export async function alterarData(id: number, data: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new Error("Data inválida.");
   if (data > new Date().toISOString().slice(0, 10)) throw new Error("A prefeitura não aceita data futura.");
-  const { data: r } = await db().from("nfse_notas").update({ data_prestacao: data, atualizado_em: new Date().toISOString() })
+  const { data: r } = await db().from("nfse_notas").update({ data_prestacao: data, data_manual: true, atualizado_em: new Date().toISOString() })
     .eq("id", id).in("status", ["pendente", "erro", "ignorada"]).select("id");
   if (!r?.length) throw new Error("Só dá para mudar a data de RPS ainda não emitida.");
 }
