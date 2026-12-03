@@ -19,7 +19,7 @@ export default async function Page() {
         <div className="app-ic mono" style={{ background: m.color }}>IS</div>
         <div>
           <h1>ISS SP</h1>
-          <div className="desc">Guias de ISS (DAMSP) da Prefeitura de São Paulo: o robô entra com a Senha Web à noite, emite as pendentes, guarda o PDF e envia ao Zen e ao Tareffa.</div>
+          <div className="desc">Guias de ISS (DAMSP) da Prefeitura de São Paulo: o robô entra com a Senha Web todo dia 6, emite as pendentes, guarda o PDF e envia ao Zen e ao Tareffa.</div>
         </div>
       </div>
       {liberado ? <IssSp /> : <AcessoNegado moduloNome="ISS SP" />}
