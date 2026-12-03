@@ -37,6 +37,11 @@
   "functions": {
     "app/api/paralegal/robo-zen/**/route.ts": {
       "memory": 1024
+    },
+    "app/api/fiscal/iss-sp/**/route.ts": {
+      "regions": [
+        "gru1"
+      ]
     }
   }
 }
