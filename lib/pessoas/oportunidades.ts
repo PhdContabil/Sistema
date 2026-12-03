@@ -25,6 +25,7 @@ export interface Vaga {
   atribuicoes: string[]; conhecimentos: string[]; habilidades: string[];
   aberta: boolean; created_at: string;
   total_respostas?: number;
+  confidencial?: boolean; divulgada_em?: string | null; divulgacao_erro?: string | null;
 }
 export interface Resposta {
   id: string; vaga_id: string; tipo: "interesse" | "indicacao";

@@ -9,6 +9,7 @@ type StatusResposta = "novo" | "em_analise" | "contatado" | "encerrado";
 interface Vaga {
   id: string; titulo: string; area: string; nivel: string; descricao: string;
   atribuicoes: string[]; conhecimentos: string[]; habilidades: string[]; aberta: boolean; created_at: string;
+  confidencial?: boolean; divulgada_em?: string | null; divulgacao_erro?: string | null; total_respostas?: number;
 }
 interface Resposta {
   id: string; vaga_id: string; tipo: "interesse" | "indicacao"; autor_email: string; autor_nome: string | null;
@@ -290,7 +291,7 @@ function LinhaResposta({ r, vaga }: { r: Resposta; vaga: string }) {
   );
 }
 
-const VAZIA = { id: "", titulo: "", area: "", nivel: "", descricao: "", atribuicoes: "", conhecimentos: "", habilidades: "", aberta: true };
+const VAZIA = { id: "", titulo: "", area: "", nivel: "", descricao: "", atribuicoes: "", conhecimentos: "", habilidades: "", aberta: true, confidencial: true };
 type Edicao = typeof VAZIA;
 
 function GestaoVagas({ vagas }: { vagas: Vaga[] }) {
@@ -300,7 +301,7 @@ function GestaoVagas({ vagas }: { vagas: Vaga[] }) {
 
   function editar(v: Vaga) {
     setErro("");
-    setEd({ ...v, atribuicoes: v.atribuicoes.join("\n"), conhecimentos: v.conhecimentos.join("\n"), habilidades: v.habilidades.join("\n") });
+    setEd({ ...v, atribuicoes: v.atribuicoes.join("\n"), conhecimentos: v.conhecimentos.join("\n"), habilidades: v.habilidades.join("\n"), confidencial: v.confidencial !== false });
   }
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -312,6 +313,13 @@ function GestaoVagas({ vagas }: { vagas: Vaga[] }) {
   async function alternar(v: Vaga) {
     const err = await chamar("/api/pessoas/oportunidades/vagas", "PATCH", { id: v.id, aberta: !v.aberta });
     if (err) setErro(err); else router.refresh();
+  }
+  async function reenviar(v: Vaga) {
+    if (!confirm(`Reenviar a divulgação da vaga "${v.titulo}" por e-mail para geral@phdcontabil.com.br (com o PDF anexo)?`)) return;
+    setErro("");
+    const err = await chamar("/api/pessoas/oportunidades/vagas", "PUT", { id: v.id });
+    if (err) setErro(err);
+    router.refresh();
   }
 
   if (ed) {
@@ -336,6 +344,10 @@ function GestaoVagas({ vagas }: { vagas: Vaga[] }) {
         <label className="opv-check">
           <input type="checkbox" checked={ed.aberta} onChange={(e) => setEd({ ...ed, aberta: e.target.checked })} /> Vaga aberta
         </label>
+        <label className="opv-check">
+          <input type="checkbox" checked={ed.confidencial} onChange={(e) => setEd({ ...ed, confidencial: e.target.checked })} /> Vaga confidencial (não divulgar por e-mail)
+        </label>
+        {!ed.confidencial && <p className="opv-vazio">Ao salvar, a vaga aberta será divulgada uma única vez por e-mail para geral@phdcontabil.com.br, com o PDF anexo.</p>}
         {erro && <p className="opv-erro">{erro}</p>}
         <div className="opv-botoes">
           <button type="submit" className="on">Salvar</button>
@@ -350,15 +362,20 @@ function GestaoVagas({ vagas }: { vagas: Vaga[] }) {
       <div className="opv-barra"><button className="opv-mini" onClick={() => { setErro(""); setEd({ ...VAZIA }); }}>+ Nova vaga</button></div>
       {erro && <p className="opv-erro">{erro}</p>}
       <table className="opv-tab">
-        <thead><tr><th>Vaga</th><th>Área</th><th>Nível</th><th>Situação</th><th /></tr></thead>
+        <thead><tr><th>Vaga</th><th>Área</th><th>Nível</th><th>Situação</th><th>Divulgação</th><th /></tr></thead>
         <tbody>
           {vagas.map((v) => (
             <tr key={v.id}>
               <td><strong>{v.titulo}</strong></td><td>{v.area}</td><td>{v.nivel}</td>
               <td><span className={`opv-sit ${v.aberta ? "aberta" : "fechada"}`}>{v.aberta ? "Aberta" : "Fechada"}</span></td>
+              <td>
+                {v.divulgada_em ? `Divulgada em ${dataBR(v.divulgada_em)}` : v.confidencial !== false ? "Confidencial" : "Não divulgada"}
+                {v.divulgacao_erro && <div className="opv-erro">Erro na divulgação: {v.divulgacao_erro}</div>}
+              </td>
               <td className="opv-acoes">
                 <button className="opv-mini" onClick={() => editar(v)}>Editar</button>
                 <button className="opv-mini" onClick={() => alternar(v)}>{v.aberta ? "Fechar" : "Abrir"}</button>
+                {v.confidencial === false && v.aberta && <button className="opv-mini" onClick={() => reenviar(v)}>Reenviar divulgação</button>}
               </td>
             </tr>
           ))}
