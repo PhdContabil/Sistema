@@ -236,7 +236,7 @@ export default function Inadimplentes() {
                   <td style={{ padding: "7px 10px", minWidth: 220 }}>{aberto === c.codigocliente ? "▾ " : "▸ "}<b>{c.razao}</b>{c.codigoempresa ? <span style={{ color: "var(--muted)" }}> · {c.codigoempresa}</span> : null}
                     {c.bloqueado && (
                       <span title={[`Bloqueado no Gerenciador do Questor${c.bloqueado_desde ? ` (última gravação ${dt(c.bloqueado_desde)}${c.bloqueado_por ? ` por ${c.bloqueado_por}` : ""})` : ""}`,
-                        (c.modulos_bloqueados ?? []).map((m) => m.nome).join(", "), c.motivo ? `Motivo: ${c.motivo}` : ""].filter(Boolean).join("\n")}
+                        [...new Set((c.modulos_bloqueados ?? []).map((m) => m.nome))].join(", "), c.motivo ? `Motivo: ${c.motivo}` : ""].filter(Boolean).join("\n")}
                         style={{ marginLeft: 8, fontSize: 10, fontWeight: 700, color: "#fff", background: "#e5484d", borderRadius: 4, padding: "1px 6px", verticalAlign: "middle" }}>
                         BLOQUEADO{(c.modulos_bloqueados ?? []).some((m) => String(m.situacao) === "3") ? " · EM CANCELAMENTO" : ""}
                       </span>
@@ -271,7 +271,7 @@ export default function Inadimplentes() {
                       </table>
                       {c.bloqueado && (
                         <div style={{ marginTop: 8, fontSize: 12, color: "#e5484d" }}>
-                          Bloqueado no Questor: {(c.modulos_bloqueados ?? []).map((m) => m.nome).join(", ") || "—"}
+                          Bloqueado no Questor: {[...new Set((c.modulos_bloqueados ?? []).map((m) => m.nome))].join(", ") || "—"}
                           {c.bloqueado_desde ? ` · última gravação em ${dt(c.bloqueado_desde)}` : ""}{c.bloqueado_por ? ` por ${c.bloqueado_por}` : ""}
                           {c.motivo ? <span style={{ color: "var(--muted)" }}> · Motivo: {c.motivo}</span> : null}
                         </div>
