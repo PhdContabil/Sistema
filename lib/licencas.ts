@@ -184,9 +184,9 @@ export async function sincronizarQuestor(email: string, forcar = false): Promise
   ultimaSync = Date.now();
 
   const cli = db();
-  const existentes: { id: number; cod_empresa: number; ativa_questor: boolean; mei: boolean; ordem: number; empresa: string; filial: number }[] = [];
+  const existentes: { id: number; cod_empresa: number; ativa_questor: boolean; mei: boolean; mei_manual: boolean; ordem: number; empresa: string; filial: number }[] = [];
   for (let de = 0; ; de += 1000) {
-    const { data, error } = await cli.from("licencas_empresas").select("id, cod_empresa, ativa_questor, mei, ordem, empresa, filial")
+    const { data, error } = await cli.from("licencas_empresas").select("id, cod_empresa, ativa_questor, mei, mei_manual, ordem, empresa, filial")
       .eq("aba", "todas").range(de, de + 999);
     if (error) throw new Error(error.message);
     existentes.push(...(data as typeof existentes));
@@ -233,7 +233,7 @@ export async function sincronizarQuestor(email: string, forcar = false): Promise
 
   // 3) MEI sai do controle (sem apagar nada: só fica marcado e some das telas e do relatório).
   const idsMei = existentes.filter((e) => !e.mei && (meis.has(e.cod_empresa) || pareceMei(e.empresa))).map((e) => e.id);
-  const idsNaoMei = existentes.filter((e) => e.mei && !meis.has(e.cod_empresa) && !pareceMei(e.empresa)).map((e) => e.id);
+  const idsNaoMei = existentes.filter((e) => e.mei && !e.mei_manual && !meis.has(e.cod_empresa) && !pareceMei(e.empresa)).map((e) => e.id);
   if (idsMei.length) {
     const { error } = await cli.from("licencas_empresas").update({ mei: true, a_preencher: false }).in("id", idsMei);
     if (error) throw new Error(error.message);
