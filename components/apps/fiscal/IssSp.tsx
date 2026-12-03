@@ -1,0 +1,229 @@
+"use client";
+// Fiscal › ISS SP: empresas com Senha Web cadastrada e as guias (DAMSP) do mês.
+import { useEffect, useMemo, useState } from "react";
+import { st, Campo, Tabela, Modal, brl, dt, fmtDoc, ROBO_URL } from "../mei/ui";
+
+interface Empresa {
+  codigoempresa: number; nome: string; cnpj: string; usuario: string; ativo: boolean; emitir_auto: boolean;
+  ultima_execucao: string | null; ultima_competencia: string | null; ultimo_status: string | null; ultimo_erro: string | null; solicitado_em: string | null; reservado_ate: string | null;
+}
+interface Agente { maquina: string | null; ativado_por: string | null; ativado_em: string; ultimo_contato: string | null }
+interface Guia {
+  id: number; codigoempresa: number; ccm: string; razao: string | null; competencia: string; numero_guia: string;
+  situacao: "a_emitir" | "emitida"; valor: number | null; vencimento: string | null; emissao: string | null; pdf_path: string | null;
+  zen_documento_id: string | null; zen_erro: string | null; tareffa_documento_id: string | null; tareffa_erro: string | null;
+}
+interface EmpresaLista { codigoempresa: number; nome: string; cnpj: string }
+interface Cadastro { codigoempresa: number; nome: string; cnpj: string; usuario: string; senha: string; novo: boolean }
+
+const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const mesAnterior = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+const quando = (s: string | null) => (s ? new Date(s).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
+const post = (corpo: unknown) => fetch("/api/fiscal/iss-sp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) })
+  .then(async (r) => ({ ok: r.ok, j: await r.json().catch(() => ({})) }));
+
+export default function IssSp() {
+  const [comp, setComp] = useState(mesAnterior());
+  const [empresas, setEmpresas] = useState<Empresa[]>([]);
+  const [guias, setGuias] = useState<Guia[]>([]);
+  const [erro, setErro] = useState("");
+  const [msg, setMsg] = useState("");
+  const [ocupado, setOcupado] = useState("");
+  const [busca, setBusca] = useState("");
+  const [filtro, setFiltro] = useState("");
+  const [cad, setCad] = useState<Cadastro | null>(null);
+  const [lista, setLista] = useState<EmpresaLista[]>([]);
+  const [buscaCad, setBuscaCad] = useState("");
+  const [agente, setAgente] = useState<Agente | null>(null);
+
+  const carregar = () => fetch(`/api/fiscal/iss-sp?competencia=${comp}`).then((r) => r.json()).then((j) => {
+    if (j.error) setErro(j.error); else { setErro(""); setEmpresas(j.empresas ?? []); setGuias(j.guias ?? []); setAgente(j.agente ?? null); }
+  }).catch(() => setErro("Falha ao carregar."));
+  useEffect(() => { carregar(); }, [comp]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Com algo na fila, atualiza sozinho até o robô local terminar.
+  const naFila = empresas.some((e) => e.solicitado_em);
+  useEffect(() => { if (!naFila) return; const t = setInterval(carregar, 8000); return () => clearInterval(t); }, [naFila, comp]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (cad?.novo && !lista.length) fetch("/api/fiscal/nfse/empresas").then((r) => r.json()).then((j) => setLista(j.empresas ?? [])).catch(() => {});
+  }, [cad, lista.length]);
+
+  const guiasDe = (cod: number) => guias.filter((g) => g.codigoempresa === cod);
+  const linhas = useMemo(() => empresas.filter((e) => {
+    const t = semAcento(busca.trim()), d = busca.replace(/\D/g, "");
+    if (t && !(semAcento(e.nome).includes(t) || String(e.codigoempresa) === d || (d.length >= 4 && e.cnpj.includes(d)))) return false;
+    const gs = guias.filter((g) => g.codigoempresa === e.codigoempresa);
+    if (filtro === "guia" && !gs.length) return false;
+    if (filtro === "pendente" && !gs.some((g) => g.situacao === "a_emitir")) return false;
+    if (filtro === "erro" && e.ultimo_status !== "erro" && !gs.some((g) => g.zen_erro || g.tareffa_erro)) return false;
+    if (filtro === "semzen" && !gs.some((g) => g.situacao === "emitida" && !g.zen_documento_id)) return false;
+    return true;
+  }), [empresas, guias, busca, filtro]);
+
+  const emitidas = guias.filter((g) => g.situacao === "emitida");
+  const aEmitir = guias.filter((g) => g.situacao === "a_emitir");
+  const soma = (L: Guia[]) => L.reduce((a, g) => a + Number(g.valor ?? 0), 0);
+  const comErro = empresas.filter((e) => e.ultimo_status === "erro").length;
+  const hoje = new Date().toDateString();
+  const rodadasHoje = empresas.filter((e) => e.ultima_execucao && new Date(e.ultima_execucao).toDateString() === hoje).length;
+
+  async function processar(e: Empresa, emitir: boolean) {
+    if (emitir && !confirm(`Emitir na Prefeitura as guias pendentes de ${e.nome} (${comp.split("-").reverse().join("/")})?`)) return;
+    setOcupado(`p-${e.codigoempresa}`); setErro("");
+    const r = await post({ acao: "processar", codigoempresa: e.codigoempresa, competencia: comp, emitir });
+    setMsg(`${e.nome}: ${r.j.mensagem ?? r.j.error ?? "?"}`);
+    setOcupado(""); carregar();
+  }
+  async function reenviar(g: Guia, destino: "zen" | "tareffa") {
+    const nome = destino === "zen" ? "Zen" : "Tareffa";
+    setOcupado(`${destino}-${g.id}`);
+    const r = await post({ acao: destino, id: g.id });
+    setMsg(r.j.ok ? `Guia ${g.numero_guia} enviada ao ${nome}.` : `${nome}: ${r.j.mensagem ?? r.j.error}`);
+    setOcupado(""); carregar();
+  }
+  async function ativarRobo() {
+    setErro(""); setMsg("Procurando o robô do Núcleo neste PC…");
+    const st0 = await fetch(`${ROBO_URL}/iss-sp`).then((r) => r.json()).catch(() => null);
+    if (!st0) { setMsg(""); setErro("O robô do Núcleo não está rodando neste PC. Instale/abra o robô (o mesmo da emissão de NFS-e) e tente de novo."); return; }
+    if (!confirm("Este PC passa a ser o robô do ISS SP: precisa estar ligado no dia 6 de cada mês (a partir de 00h) com o robô do Núcleo aberto. Se outro PC era o robô, ele deixa de ser. Continuar?")) { setMsg(""); return; }
+    const r = await post({ acao: "ativar_agente", maquina: navigator.platform + " · " + new Date().toLocaleDateString("pt-BR") });
+    if (!r.ok || !r.j.token) { setMsg(""); setErro(r.j.error ?? "Falha ao gerar o token."); return; }
+    const a = await fetch(`${ROBO_URL}/iss-sp/ativar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: r.j.token }) }).then(async (x) => ({ ok: x.ok, j: await x.json().catch(() => ({})) })).catch(() => ({ ok: false, j: { erro: "sem resposta" } }));
+    if (!a.ok) { setMsg(""); setErro(`O robô deste PC não aceitou: ${a.j.erro ?? "?"} (se pedir, clique em Atualizar robô na emissão de NFS-e).`); return; }
+    setMsg("Robô ativado neste PC."); carregar();
+  }
+  async function salvar() {
+    if (!cad) return;
+    const r = await post({ acao: "salvar", ...cad });
+    if (!r.ok) { setErro(r.j.error ?? "Falha ao salvar."); return; }
+    setCad(null); setBuscaCad(""); setMsg("Empresa salva."); carregar();
+  }
+  async function alternar(e: Empresa, campo: "ativo" | "emitir_auto") {
+    await post({ acao: "alterar", codigoempresa: e.codigoempresa, [campo]: !e[campo] });
+    carregar();
+  }
+  async function remover(e: Empresa) {
+    if (!confirm(`Remover ${e.nome} do robô? Apaga a Senha Web guardada e as guias registradas aqui (não mexe na Prefeitura).`)) return;
+    await post({ acao: "remover", codigoempresa: e.codigoempresa });
+    carregar();
+  }
+
+  const card = (titulo: string, valor: string, sub: string, cor: string) => (
+    <div style={{ ...st.card, marginBottom: 0, borderLeft: `4px solid ${cor}` }}>
+      <div style={{ ...st.mut, fontSize: 12, textTransform: "uppercase" }}>{titulo}</div>
+      <div style={{ fontSize: 22, fontWeight: 700, color: cor }}>{valor}</div>
+      <div style={st.mut}>{sub}</div>
+    </div>
+  );
+  const selo = (ok: boolean, erroTxt: string | null, rot: string) => ok
+    ? <span style={{ color: "var(--ok)", fontSize: 12 }}>✓ {rot}</span>
+    : erroTxt ? <span title={erroTxt} style={{ color: "var(--div)", fontSize: 12, cursor: "help" }}>✗ {rot}</span>
+    : <span style={{ ...st.mut, fontSize: 12 }}>— {rot}</span>;
+  const btnP = { ...st.btn, padding: "3px 8px" };
+  const btnMini = { ...st.btn, padding: "1px 6px", fontSize: 12 };
+
+  const tt = semAcento(buscaCad.trim()), dd = buscaCad.replace(/\D/g, "");
+  const opcoes = lista.filter((e) => !empresas.some((x) => x.codigoempresa === e.codigoempresa))
+    .filter((e) => !tt || String(e.codigoempresa) === dd || semAcento(e.nome).includes(tt) || (dd.length >= 4 && e.cnpj.includes(dd))).slice(0, 30);
+
+  return (
+    <div>
+      <div style={{ ...st.bar, marginBottom: 12 }}>
+        <Campo label="Competência (incidência)"><input type="month" style={st.input} value={comp} onChange={(e) => setComp(e.target.value)} /></Campo>
+        <Campo label="Busca" largura={240}><input style={st.input} placeholder="Nome, código ou CNPJ" value={busca} onChange={(e) => setBusca(e.target.value)} /></Campo>
+        <Campo label="Mostrar"><select style={st.input} value={filtro} onChange={(e) => setFiltro(e.target.value)}>
+          <option value="">Todas as empresas</option>
+          <option value="guia">Com guia</option>
+          <option value="pendente">Guia a emitir</option>
+          <option value="semzen">Guia fora do Zen</option>
+          <option value="erro">Com erro</option>
+        </select></Campo>
+        <button style={st.btnP} onClick={() => { setBuscaCad(""); setCad({ codigoempresa: 0, nome: "", cnpj: "", usuario: "", senha: "", novo: true }); }}>+ Cadastrar empresa</button>
+      </div>
+
+      <div style={{ ...st.grid, gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", marginBottom: 12 }}>
+        {card("Guias emitidas", brl(soma(emitidas)), `${emitidas.length} guia(s)`, "var(--ok)")}
+        {card("A emitir", brl(soma(aEmitir)), `${aEmitir.length} guia(s) não emitida(s)`, "#b7791f")}
+        {card("No Zen", `${emitidas.filter((g) => g.zen_documento_id).length} de ${emitidas.length}`, "Tributário › Retenções Municipais", "var(--accent)")}
+        {card("Robô hoje", `${rodadasHoje} de ${empresas.filter((e) => e.ativo).length}`, `${comErro} empresa(s) com erro`, comErro ? "var(--div)" : "var(--accent)")}
+        {(() => {
+          const min = agente?.ultimo_contato ? (Date.now() - new Date(agente.ultimo_contato).getTime()) / 60000 : null;
+          const on = min !== null && min < 3;
+          return <div style={{ ...st.card, marginBottom: 0, borderLeft: `4px solid ${on ? "var(--ok)" : "var(--div)"}` }}>
+            <div style={{ ...st.mut, fontSize: 12, textTransform: "uppercase" }}>Robô local (PC)</div>
+            <div style={{ fontSize: 18, fontWeight: 700, color: on ? "var(--ok)" : "var(--div)" }}>{!agente ? "Não ativado" : on ? "Ligado" : "Sem contato"}</div>
+            <div style={st.mut}>{agente ? `último contato: ${quando(agente.ultimo_contato)}` : "a Prefeitura só aceita acesso de um PC"}</div>
+            <button style={{ ...st.btn, padding: "2px 8px", fontSize: 12, marginTop: 4 }} onClick={ativarRobo}>Ativar robô neste PC</button>
+          </div>;
+        })()}
+      </div>
+      {erro && <p style={{ color: "var(--div)" }}>{erro}</p>}
+      {msg && <p style={st.mut}>{msg}</p>}
+
+      <div style={st.card}>
+        <Tabela cab={["Cód.", "Empresa", "Robô", "Guias do mês", ""]} linhas={linhas.map((e) => {
+          const gs = guiasDe(e.codigoempresa);
+          return [
+            e.codigoempresa,
+            <span key="n">{e.nome}<br /><span style={st.mut}>{fmtDoc(e.cnpj)} · login {fmtDoc(e.usuario)}{!e.ativo && " · PAUSADA"}{!e.emitir_auto && " · só consulta"}</span></span>,
+            <span key="r" style={{ fontSize: 13 }}>{quando(e.ultima_execucao)}<br />
+              {e.ultimo_status === "erro" ? <span style={{ color: "var(--div)" }}>{e.ultimo_erro}</span>
+                : e.solicitado_em ? <span style={{ color: "var(--accent)" }}>{e.reservado_ate && new Date(e.reservado_ate) > new Date() ? "robô trabalhando…" : "na fila do robô…"}</span>
+                : e.ultimo_status === "sem_guia" ? <span style={st.mut}>sem guia</span>
+                : e.ultimo_erro ? <span style={{ color: "#b7791f" }}>{e.ultimo_erro}</span>
+                : e.ultimo_status ? <span style={{ color: "var(--ok)" }}>ok</span>
+                : <span style={st.mut}>ainda não rodou</span>}</span>,
+            <span key="g">{gs.length ? gs.map((g) => (
+              <div key={g.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "2px 0" }}>
+                <strong>{brl(Number(g.valor ?? 0))}</strong>
+                <span style={st.mut}>venc. {dt(g.vencimento)}</span>
+                {g.situacao === "a_emitir" ? <span style={{ color: "#b7791f", fontSize: 12 }}>A EMITIR</span> : <>
+                  <span style={{ fontSize: 12 }}>nº {g.numero_guia}</span>
+                  {g.pdf_path && <a style={{ fontSize: 12 }} href={`/api/fiscal/iss-sp/pdf?id=${g.id}`} target="_blank" rel="noreferrer">PDF</a>}
+                  {selo(!!g.zen_documento_id, g.zen_erro, "Zen")}
+                  {!g.zen_documento_id && <button style={btnMini} disabled={!!ocupado} onClick={() => reenviar(g, "zen")}>{ocupado === `zen-${g.id}` ? "…" : "Enviar"}</button>}
+                  {selo(!!g.tareffa_documento_id, g.tareffa_erro, "Tareffa")}
+                  {!g.tareffa_documento_id && <button style={btnMini} disabled={!!ocupado} onClick={() => reenviar(g, "tareffa")}>{ocupado === `tareffa-${g.id}` ? "…" : "Enviar"}</button>}
+                </>}
+                {gs.length > 1 && <span style={{ ...st.mut, fontSize: 11 }}>CCM {g.ccm}</span>}
+              </div>)) : <span style={st.mut}>—</span>}</span>,
+            <span key="a" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button style={btnP} disabled={!!ocupado} onClick={() => processar(e, false)} title="Consulta as guias, baixa os PDFs e envia; emite só se a emissão automática estiver ligada">{ocupado === `p-${e.codigoempresa}` ? "…" : "Rodar agora"}</button>
+              {gs.some((g) => g.situacao === "a_emitir") && <button style={{ ...st.btnP, padding: "3px 8px" }} disabled={!!ocupado} onClick={() => processar(e, true)}>Emitir guia</button>}
+              <button style={btnP} onClick={() => alternar(e, "emitir_auto")}>{e.emitir_auto ? "Só consultar" : "Emitir automático"}</button>
+              <button style={btnP} onClick={() => alternar(e, "ativo")}>{e.ativo ? "Pausar" : "Ativar"}</button>
+              <button style={btnP} onClick={() => setCad({ codigoempresa: e.codigoempresa, nome: e.nome, cnpj: e.cnpj, usuario: e.usuario, senha: "", novo: false })}>Senha</button>
+              <button style={btnP} onClick={() => remover(e)}>Remover</button>
+            </span>,
+          ];
+        })} />
+        {!empresas.length && <p style={st.mut}>Nenhuma empresa cadastrada. Clique em “+ Cadastrar empresa” e informe a Senha Web da Prefeitura.</p>}
+        <p style={{ ...st.mut, fontSize: 12, marginBottom: 0 }}>
+          O robô local (PC da PHD, com o robô do Núcleo aberto) roda todo dia 6, a partir de 00h, para a competência anterior: emite as guias pendentes ainda no prazo (emitidas + retidas, que a Prefeitura junta numa guia só), guarda o PDF e envia ao Zen e ao Tareffa.
+        </p>
+      </div>
+
+      {cad && (
+        <Modal titulo={cad.novo ? "Cadastrar empresa no robô do ISS SP" : `Senha Web · ${cad.nome}`} fechar={() => setCad(null)}>
+          {cad.novo && <>
+            <Campo label="Empresa" largura={400}><input style={st.input} placeholder="Código, nome ou CNPJ" value={buscaCad}
+              onChange={(e) => { setBuscaCad(e.target.value); setCad({ ...cad, codigoempresa: 0 }); }} /></Campo>
+            {buscaCad && !cad.codigoempresa && <div style={{ maxHeight: 200, overflow: "auto", margin: "6px 0" }}>{opcoes.map((o) => (
+              <div key={o.codigoempresa} style={{ padding: "4px 6px", cursor: "pointer", borderBottom: "1px solid var(--border)" }}
+                onClick={() => { setCad({ ...cad, codigoempresa: o.codigoempresa, nome: o.nome, cnpj: o.cnpj, usuario: cad.usuario || o.cnpj }); setBuscaCad(`${o.codigoempresa} - ${o.nome}`); }}>
+                {o.codigoempresa} - {o.nome} <span style={st.mut}>{fmtDoc(o.cnpj)}</span>
+              </div>))}</div>}
+          </>}
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 8 }}>
+            <Campo label="Login (CPF/CNPJ da Senha Web)"><input style={st.input} value={cad.usuario} onChange={(e) => setCad({ ...cad, usuario: e.target.value })} /></Campo>
+            <Campo label={cad.novo ? "Senha Web" : "Nova Senha Web (vazio = manter)"}><input type="password" autoComplete="new-password" style={st.input} value={cad.senha} onChange={(e) => setCad({ ...cad, senha: e.target.value })} /></Campo>
+          </div>
+          <p style={{ ...st.mut, fontSize: 12 }}>A senha é guardada cifrada no servidor e nunca volta para a tela.</p>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button style={st.btn} onClick={() => setCad(null)}>Cancelar</button>
+            <button style={st.btnP} disabled={!cad.codigoempresa || !cad.usuario || (cad.novo && !cad.senha)} onClick={salvar}>Salvar</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

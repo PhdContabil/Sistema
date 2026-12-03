@@ -17,15 +17,17 @@ const { guiaDAS } = require('./das');
 const { abrirEmailOutlook } = require('./outlook');
 // Carregado só quando usado: se o arquivo faltar (instalação antiga), o resto do robô continua no ar.
 const abrirMediador = (...a) => require('./mediador').abrirMediador(...a);
+// ISS SP (DAMSP): laço em segundo plano; só trabalha depois de ativado pela tela do Núcleo.
+let issSp = null; try { issSp = require('./iss-sp'); issSp.iniciar(); } catch (e) { console.error('ISS SP indisponível:', e.message); }
 
 const PORTA = +(process.env.ROBO_PORTA || 3199);
 // Só o site do Núcleo manda comandos. localhost só com ROBO_DEV=1 (testes de desenvolvimento).
 const ORIGENS = ['https://system-contabilidade.vercel.app', 'https://system-contabilidade-git-dev-tecnologia-ph-d-s-projects.vercel.app', ...(process.env.ROBO_DEV === '1' ? ['http://localhost:3000'] : [])];
 const jobs = new Map();
 const ATIVOS = ['preparando', 'login', 'aguardando_login', 'preenchendo', 'aguardando_confirmacao'];
-const VERSAO = 17;
+const VERSAO = 18;
 const SITE_ROBO = 'https://system-contabilidade.vercel.app/robo';
-const ARQUIVOS = ['robo-nucleo.js', 'emissor.js', 'das.js', 'outlook.js', 'mediador.js', 'package.json', 'versao.txt'];
+const ARQUIVOS = ['robo-nucleo.js', 'emissor.js', 'das.js', 'outlook.js', 'mediador.js', 'iss-sp.js', 'package.json', 'versao.txt'];
 
 /** Versão publicada no site (versao.txt). */
 async function versaoNoSite() {
@@ -102,6 +104,16 @@ const servidor = http.createServer(async (req, res) => {
       if ([...jobs.values()].some((j) => ATIVOS.includes(j.status))) return send(res, 409, { erro: 'Tem uma emissão em andamento: termine ou cancele antes de atualizar.' });
       const r = await atualizarRobo();
       return send(res, r.ok ? 200 : 500, r);
+    }
+    if (req.method === 'GET' && u.pathname === '/iss-sp') {
+      return send(res, 200, issSp ? issSp.status() : { ativo: false, erro: 'módulo ISS SP não carregou' });
+    }
+    if (req.method === 'POST' && u.pathname === '/iss-sp/ativar') {
+      if (!issSp) return send(res, 500, { erro: 'módulo ISS SP não carregou — atualize o robô' });
+      const chunks = []; for await (const c of req) chunks.push(c);
+      const b = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      issSp.configurar(b.token, req.headers.origin);
+      return send(res, 200, issSp.status());
     }
     let m;
     if (req.method === 'GET' && (m = u.pathname.match(/^\/jobs\/([A-Z0-9]+)$/))) {

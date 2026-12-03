@@ -29,6 +29,7 @@ export const MODULES: ModuleDef[] = [
       { name: "DCTFWeb", desc: "Obrigadas, situação na Receita, guia, recibo e transmissão (manual ou automática).", href: "/m/fiscal/dctfweb" },
       { name: "Situação Fiscal", desc: "Relatório SITFIS da Receita: pendências, Simples/SIMEI e certidão.", href: "/m/fiscal/situacao-fiscal" },
       { name: "DARE SP", desc: "Guia de ICMS da Sefaz-SP, com multa, juros e envio ao Zen.", href: "/m/fiscal/dare-sp" },
+      { name: "ISS SP", desc: "Guias de ISS (DAMSP) da Prefeitura de SP: robô noturno, emissão, PDF e envio ao Zen e Tareffa.", href: "/m/fiscal/iss-sp" },
       { name: "Recálculos", desc: "Guia atualizada (DAS, DCTFWeb, DARF) para nova data de pagamento. Compartilhado com o Trabalhista.", href: "/m/fiscal/recalculos" },
       { name: "Parcelamentos", desc: "Parcelamentos do Simples Nacional (PARCSN, PERT-SN, RELP-SN): parcelas e DAS, um a um ou em lote.", href: "/m/fiscal/parcelamentos" },
       { name: "Notas Fiscais", desc: "NFS-e de clientes do Simples pelo Portal Nacional (certificado da PHD + procuração) e lançamento no Questor.", href: "/m/fiscal/notas-fiscais" },
