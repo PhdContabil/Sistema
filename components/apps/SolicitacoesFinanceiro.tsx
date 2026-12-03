@@ -277,6 +277,21 @@ function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
     } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
   }
   const tag = nomeEmpresaCurto(f.empresa_colaborador);
+  // Compra não tem recibo (pedido da Eloiza): fica só a empresa pagadora.
+  if (s.categoria === "compra") {
+    return (
+      <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
+        <div style={{ fontSize: 13, fontWeight: 600 }}>Pagamento <span style={{ fontWeight: 400, color: "var(--muted)" }}>· só Financeiro e T.I.</span></div>
+        <label style={campo}>Empresa pagadora
+          <select className="search" style={cabe} value={f.pagadora || ""} onChange={(e) => void escolherPagadora(Number(e.target.value))}>
+            <option value="">Selecione…</option>
+            {EMPRESAS_PAGADORAS.map((e) => <option key={e.codigo} value={e.codigo}>{nomeEmpresaCurto(e.codigo)} ({e.codigo})</option>)}
+          </select>
+        </label>
+        {erro && <div className="banner error">{erro}</div>}
+      </div>
+    );
+  }
   return (
     <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
       <div style={{ fontSize: 13, fontWeight: 600 }}>Pagamento e recibo <span style={{ fontWeight: 400, color: "var(--muted)" }}>· só Financeiro e T.I.</span></div>
