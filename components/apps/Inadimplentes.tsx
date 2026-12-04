@@ -75,6 +75,83 @@ function Carta({ razao, qtd, original, atualizado, fechar }: { razao: string; qt
   );
 }
 
+const so = (d: string) => d.replace(/\D/g, "");
+
+async function mexerGrupo(metodo: "PUT" | "DELETE", documento: string, grupo: string) {
+  const r = await fetch("/api/financeiro/inadimplentes/grupos", { method: metodo, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ documento, grupo }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? "Erro ao salvar o grupo.");
+}
+
+/** Criar grupo / editar membros: busca entre os clientes da lista ou por CNPJ/CPF. */
+function GerenciarGrupo({ inicial, todosGrupos, clientes, grupos, fechar, mudou }: {
+  inicial: string; todosGrupos: string[]; clientes: { cnpj: string; razao: string; codigoempresa: number | null }[];
+  grupos: Record<string, string[]>; fechar: () => void; mudou: () => Promise<void>;
+}) {
+  const [nome, setNome] = useState(inicial);
+  const [busca, setBusca] = useState("");
+  const [erro, setErro] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const g = nome.replace(/\s+/g, " ").trim();
+  const nomePorDoc = useMemo(() => Object.fromEntries(clientes.map((c) => [so(c.cnpj), c.razao])), [clientes]);
+  const membros = useMemo(() => Object.entries(grupos).filter(([, gs]) => gs.includes(g)).map(([d]) => d), [grupos, g]);
+  const resultados = useMemo(() => {
+    const t = semAcento(busca.trim()), d = so(busca);
+    if (t.length < 2) return [];
+    return clientes.filter((c) => !membros.includes(so(c.cnpj)) && (semAcento(c.razao).includes(t) || (d.length >= 3 && so(c.cnpj).includes(d)) || String(c.codigoempresa ?? "") === busca.trim())).slice(0, 15);
+  }, [busca, clientes, membros]);
+  async function fazer(m: "PUT" | "DELETE", doc: string) {
+    if (!g) return setErro("Digite o nome do grupo primeiro.");
+    setOcupado(true); setErro("");
+    try { await mexerGrupo(m, doc, g); await mudou(); } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
+  }
+  const docDigitado = so(busca);
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.5)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 16px", overflowY: "auto" }}>
+      <div style={{ background: "var(--surface, var(--bg))", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 12, width: "100%", maxWidth: 620, padding: 20, display: "grid", gap: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 18 }}>{inicial ? "Editar grupo" : "Novo grupo"}</h2>
+          <button className="btn" onClick={fechar}>Fechar</button>
+        </div>
+        <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--muted)" }}>Nome do grupo
+          <input className="search" list="inad-grupos" value={nome} disabled={!!inicial} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Grupo Estrela" style={{ width: "100%", boxSizing: "border-box" }} />
+          <datalist id="inad-grupos">{todosGrupos.map((x) => <option key={x} value={x} />)}</datalist>
+        </label>
+        <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--muted)" }}>Adicionar empresa (nome, CNPJ/CPF ou código)
+          <input className="search" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ width: "100%", boxSizing: "border-box" }} />
+        </label>
+        {(resultados.length > 0 || [11, 14].includes(docDigitado.length)) && (
+          <div style={{ border: "1px solid var(--border)", borderRadius: 8, maxHeight: 220, overflowY: "auto" }}>
+            {resultados.map((c) => (
+              <button key={c.cnpj} type="button" disabled={ocupado} onClick={() => void fazer("PUT", so(c.cnpj))}
+                style={{ display: "block", width: "100%", textAlign: "left", background: "none", border: 0, borderBottom: "1px solid var(--border)", padding: "6px 10px", color: "var(--text)", cursor: "pointer", fontSize: 13 }}>
+                + {c.razao} <span style={{ color: "var(--muted)" }}>· {doc(c.cnpj)}</span>
+              </button>
+            ))}
+            {[11, 14].includes(docDigitado.length) && !resultados.some((c) => so(c.cnpj) === docDigitado) && !membros.includes(docDigitado) && (
+              <button type="button" disabled={ocupado} onClick={() => void fazer("PUT", docDigitado)}
+                style={{ display: "block", width: "100%", textAlign: "left", background: "none", border: 0, padding: "6px 10px", color: "var(--text)", cursor: "pointer", fontSize: 13 }}>
+                + Adicionar o documento {doc(docDigitado)}
+              </button>
+            )}
+          </div>
+        )}
+        {erro && <div className="banner error">{erro}</div>}
+        <div style={{ fontSize: 12, color: "var(--muted)" }}>Empresas no grupo ({membros.length})</div>
+        <div style={{ display: "grid", gap: 4, maxHeight: 280, overflowY: "auto" }}>
+          {membros.length === 0 && <span style={{ fontSize: 13, color: "var(--muted)" }}>Nenhuma empresa ainda.</span>}
+          {membros.map((d) => (
+            <div key={d} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 13, border: "1px solid var(--border)", borderRadius: 8, padding: "4px 10px" }}>
+              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{nomePorDoc[d] ?? "(sem título vencido)"} <span style={{ color: "var(--muted)" }}>· {doc(d)}</span></span>
+              <button type="button" className="btn" disabled={ocupado} onClick={() => void fazer("DELETE", d)} title="Tirar do grupo">✕</button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Inadimplentes() {
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [em, setEm] = useState("");
@@ -90,6 +167,7 @@ export default function Inadimplentes() {
   const [gruposEm, setGruposEm] = useState<string | null>(null);
   const [grupo, setGrupo] = useState("");
   const [avisoGrupos, setAvisoGrupos] = useState("");
+  const [editGrupo, setEditGrupo] = useState<string | null>(null);
   const [carta, setCarta] = useState<{ razao: string; qtd: number; original: number; atualizado: number } | null>(null);
 
   async function carregar() {
@@ -208,6 +286,8 @@ export default function Inadimplentes() {
           <option value="">Todos os grupos</option>
           {listaGrupos.map(([g, n]) => <option key={g} value={g}>{g} ({n})</option>)}
         </select>
+        <button className="btn" onClick={() => setEditGrupo("")}>+ Novo grupo</button>
+        {grupo && <button className="btn" onClick={() => setEditGrupo(grupo)}>Editar grupo</button>}
         <input className="search" style={{ flex: "1 1 240px", minWidth: 0 }} placeholder="Buscar por nome, CNPJ ou código da empresa" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <button className="btn" disabled={carregando} onClick={() => void carregar()}>{carregando ? "Atualizando…" : "Atualizar"}</button>
         <button className="btn" disabled={!visiveis.length} onClick={exportar}>Exportar (Excel/CSV)</button>
@@ -293,6 +373,11 @@ export default function Inadimplentes() {
         </table>
       </div>
       {carta && <Carta {...carta} fechar={() => setCarta(null)} />}
+      {editGrupo !== null && (
+        <GerenciarGrupo inicial={editGrupo} grupos={grupos} fechar={() => setEditGrupo(null)} mudou={carregarGrupos}
+          todosGrupos={[...new Set(Object.values(grupos).flat())].sort((a, z) => a.localeCompare(z, "pt-BR"))}
+          clientes={linhas.map((c) => ({ cnpj: c.cnpj, razao: c.razao, codigoempresa: c.codigoempresa }))} />
+      )}
       <div style={{ fontSize: 12, color: "var(--muted)" }}>
         Fonte: Questor Financeiro (relatório Inadimplentes e Contas a Receber), juros e multa calculados até hoje{em ? ` · atualizado às ${new Date(em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}.
       </div>

@@ -8,3 +8,6 @@ create table if not exists public.fin_cliente_grupos (
   primary key (documento, grupo)
 );
 alter table public.fin_cliente_grupos enable row level security;
+
+-- Grupos criados à mão no Núcleo: a importação da planilha não apaga esses.
+alter table public.fin_cliente_grupos add column if not exists origem text not null default 'importado';

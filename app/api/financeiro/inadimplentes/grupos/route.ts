@@ -44,12 +44,44 @@ export async function POST(req: Request) {
   }
   if (!linhas.size) return NextResponse.json({ error: "Nenhuma linha válida (esperado: CNPJ/CPF;Grupo)." }, { status: 400 });
   const sb = db();
-  const del = await sb.from("fin_cliente_grupos").delete().neq("documento", "");
+  // Só substitui o que veio de planilha: grupos criados à mão no Núcleo ficam.
+  const del = await sb.from("fin_cliente_grupos").delete().neq("origem", "manual");
   if (del.error) return NextResponse.json({ error: del.error.message }, { status: 500 });
-  const todas = [...linhas.values()].map((x) => ({ ...x, importado_por: email }));
+  const manuais = new Set<string>();
+  for (let de = 0; ; de += 1000) {
+    const { data } = await sb.from("fin_cliente_grupos").select("documento,grupo").eq("origem", "manual").range(de, de + 999);
+    for (const r of data ?? []) manuais.add(`${r.documento}|${r.grupo}`);
+    if ((data ?? []).length < 1000) break;
+  }
+  const todas = [...linhas.entries()].filter(([k]) => !manuais.has(k)).map(([, x]) => ({ ...x, importado_por: email }));
   for (let i = 0; i < todas.length; i += 1000) {
     const { error } = await sb.from("fin_cliente_grupos").insert(todas.slice(i, i + 1000));
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   }
   return NextResponse.json({ ok: true, linhas: todas.length, grupos: new Set(todas.map((x) => x.grupo)).size });
+}
+
+/** PUT { documento, grupo } — adiciona a empresa ao grupo (cria o grupo se for novo). */
+export async function PUT(req: Request) {
+  const email = await quem();
+  if (!email) return NextResponse.json({ error: "Sem acesso ao Financeiro." }, { status: 403 });
+  const b = (await req.json().catch(() => ({}))) as { documento?: string; grupo?: string };
+  const documento = String(b.documento ?? "").replace(/\D/g, ""), grupo = String(b.grupo ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (![11, 14].includes(documento.length)) return NextResponse.json({ error: "CNPJ/CPF inválido." }, { status: 400 });
+  if (!grupo) return NextResponse.json({ error: "Informe o nome do grupo." }, { status: 400 });
+  const { error } = await db().from("fin_cliente_grupos").upsert({ documento, grupo, origem: "manual", importado_por: email, importado_em: new Date().toISOString() }, { onConflict: "documento,grupo" });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}
+
+/** DELETE { documento, grupo } — tira a empresa do grupo. */
+export async function DELETE(req: Request) {
+  const email = await quem();
+  if (!email) return NextResponse.json({ error: "Sem acesso ao Financeiro." }, { status: 403 });
+  const b = (await req.json().catch(() => ({}))) as { documento?: string; grupo?: string };
+  const documento = String(b.documento ?? "").replace(/\D/g, ""), grupo = String(b.grupo ?? "").trim();
+  if (!documento || !grupo) return NextResponse.json({ error: "Dados inválidos." }, { status: 400 });
+  const { error } = await db().from("fin_cliente_grupos").delete().eq("documento", documento).eq("grupo", grupo);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
 }
