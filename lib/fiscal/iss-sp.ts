@@ -60,6 +60,48 @@ export async function salvarEmpresa(e: { codigoempresa: number; nome: string; cn
   if (error) throw new Error(error.message);
 }
 
+export interface LinhaImportacao { cnpj: string; nome?: string; login?: string; senha?: string }
+export interface ResumoImportacao { novas: number; atualizadas: number; semSenha: number; inativasQuestor: { cnpj: string; nome: string }[]; invalidas: number }
+
+/**
+ * Importa a planilha (exportação de clientes do Jettax): só CNPJs ativos na base do
+ * Questor; a senha é cifrada aqui. Empresas novas entram em "só consultar"
+ * (ou emitir automático, se pedido); as que já existiam mantêm o modo e são reativadas.
+ */
+export async function importarEmpresas(linhas: LinhaImportacao[], email: string, emitirAuto: boolean, ativas: { codigoempresa: number; nome: string; cnpj: string }[]): Promise<ResumoImportacao> {
+  const porCnpj = new Map<string, { codigoempresa: number; nome: string; cnpj: string }[]>();
+  for (const a of ativas) { const k = dig(a.cnpj); if (k) porCnpj.set(k, [...(porCnpj.get(k) ?? []), a]); }
+  const { data: ja } = await db().from("iss_sp_empresas").select("codigoempresa");
+  const existentes = new Set((ja ?? []).map((x) => (x as { codigoempresa: number }).codigoempresa));
+  const res: ResumoImportacao = { novas: 0, atualizadas: 0, semSenha: 0, inativasQuestor: [], invalidas: 0 };
+  const lote: Record<string, unknown>[] = [];
+  const vistos = new Set<number>();
+  for (const l of linhas) {
+    const cnpj = dig(l.cnpj).padStart(14, "0");
+    if (cnpj.length !== 14 || /^0+$/.test(cnpj)) { res.invalidas++; continue; }
+    const senha = String(l.senha ?? "").trim();
+    if (!senha) { res.semSenha++; continue; }
+    const q = porCnpj.get(cnpj);
+    if (!q?.length) { res.inativasQuestor.push({ cnpj, nome: String(l.nome ?? "") }); continue; }
+    const e = q[0];
+    if (vistos.has(e.codigoempresa)) continue;
+    vistos.add(e.codigoempresa);
+    let usuario = dig(l.login);
+    if (usuario.length === 13 || usuario.length === 10) usuario = usuario.padStart(usuario.length === 13 ? 14 : 11, "0");
+    if (![11, 14].includes(usuario.length)) usuario = cnpj;
+    const linha: Record<string, unknown> = { codigoempresa: e.codigoempresa, nome: e.nome || String(l.nome ?? ""), cnpj, usuario, senha_enc: cifrar(Buffer.from(senha, "utf8")), ativo: true, criado_por: email };
+    if (existentes.has(e.codigoempresa)) res.atualizadas++; else { res.novas++; linha.emitir_auto = emitirAuto; }
+    lote.push(linha);
+  }
+  // upsert em duas levas: as novas levam emitir_auto; as existentes mantêm o modo.
+  const novas = lote.filter((x) => "emitir_auto" in x), velhas = lote.filter((x) => !("emitir_auto" in x));
+  for (const grupo of [novas, velhas]) for (let i = 0; i < grupo.length; i += 200) {
+    const { error } = await db().from("iss_sp_empresas").upsert(grupo.slice(i, i + 200), { onConflict: "codigoempresa" });
+    if (error) throw new Error(error.message);
+  }
+  return res;
+}
+
 export async function alterarEmpresa(cod: number, campos: { ativo?: boolean; emitir_auto?: boolean }) {
   const { error } = await db().from("iss_sp_empresas").update(campos).eq("codigoempresa", cod);
   if (error) throw new Error(error.message);
