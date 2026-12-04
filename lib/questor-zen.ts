@@ -172,7 +172,12 @@ async function checarResposta(resposta: Response, contexto: string): Promise<unk
     // sem permissão, voltou "404 Arquivo não encontrado" no corpo — e o
     // header MsgErro explicava o motivo de verdade. Por isso sempre
     // olhamos esse header primeiro.
-    const msgErroHeader = resposta.headers.get("MsgErro");
+    // Headers chegam como Latin-1; o Zen manda UTF-8 ("UsuÃ¡rio" → "Usuário").
+    const bruto = resposta.headers.get("MsgErro");
+    let msgErroHeader = bruto;
+    if (bruto && /[ÃÂ]/.test(bruto)) {
+      try { msgErroHeader = Buffer.from(bruto, "latin1").toString("utf8"); } catch { /* mantém */ }
+    }
     const contentType = resposta.headers.get("Content-Type") ?? "";
     const ehErroBruto = contentType.startsWith("text/html") && !msgErroHeader;
 

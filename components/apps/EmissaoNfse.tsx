@@ -262,6 +262,19 @@ function MenuLinha({ itens, disabled }: { itens: { rot: string; fn: () => void; 
   );
 }
 
+/** "UsuÃ¡rio" → "Usuário" (erros antigos do Zen gravados com acento quebrado). */
+function consertarAcento(s: string): string {
+  if (!/[ÃÂ][\u0080-ÿ]/.test(s)) return s;
+  try { return decodeURIComponent(escape(s)); } catch { return s; }
+}
+
+/** Erro do Zen em linguagem direta. */
+function zenAmigavel(s: string): string {
+  const t = consertarAcento(String(s ?? ""));
+  if (/permiss/i.test(t)) return "o cliente não tem usuário com permissão para Notas de Serviço no Zen. Libere no cadastro do cliente no Zen e clique em PDF/Zen.";
+  return t;
+}
+
 export default function EmissaoNfse() {
   const [notas, setNotas] = useState<Nota[]>([]);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
@@ -469,8 +482,8 @@ export default function EmissaoNfse() {
     setOcupado(true);
     const r = await acao(n.id, nome);
     setOcupado(false);
-    if (r.error || r.erro) setMsg({ ok: false, texto: r.error ?? r.erro });
-    else if (r.mensagem) setMsg({ ok: r.status === "ok", texto: r.mensagem });
+    if (r.error || r.erro) setMsg({ ok: false, texto: zenAmigavel(r.error ?? r.erro) });
+    else if (r.mensagem) setMsg({ ok: r.status === "ok", texto: r.status === "ok" ? r.mensagem : `NFS-e ${n.numero_nota ?? n.rps_numero}: ${zenAmigavel(r.mensagem)}` });
     carregar();
   }
 
@@ -741,7 +754,7 @@ export default function EmissaoNfse() {
                           <div className="nfse-sub">
                             {conf.pdf || conf.xml ? <span className="nfse-tx-aviso">a conferir no Zen</span>
                               : n.zen_documento_id && n.zen_xml_documento_id ? <span className="nfse-tx-ok">Zen ✓</span>
-                              : n.zen_erro || n.zen_xml_erro ? <span className="nfse-tx-erro" title={n.zen_erro ?? n.zen_xml_erro ?? ""}>Zen com erro</span>
+                              : n.zen_erro || n.zen_xml_erro ? <span className="nfse-tx-erro" title={consertarAcento(n.zen_erro ?? n.zen_xml_erro ?? "")}>{/permiss/i.test(n.zen_erro ?? n.zen_xml_erro ?? "") ? "Cliente sem permissão no Zen" : "Zen com erro"}</span>
                               : <span>Zen pendente</span>}
                           </div>
                         )}

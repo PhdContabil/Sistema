@@ -149,6 +149,8 @@ function DetalheVaga({ vaga, voltar }: { vaga: Vaga; voltar: () => void }) {
         {modo === "enviado" ? (
           <p className="opv-ok">
             Obrigado por participar! Sua contribuição é importante para que possamos conhecer novos talentos e identificar oportunidades de desenvolvimento dentro da PHD.
+            <br /><br />
+            <button className="btn" onClick={() => setModo("indicacao")}>+ Indicar outro profissional</button>
           </p>
         ) : (
           <>
