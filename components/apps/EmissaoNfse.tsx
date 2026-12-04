@@ -523,6 +523,9 @@ export default function EmissaoNfse() {
       }
     }
     if (n.status === "ignorada") menu.push({ rot: "Voltar para a fila", fn: () => porNota(n, "voltar") });
+    if (n.status === "manual") menu.push({ rot: "Não foi emitida: voltar para a fila", fn: () => {
+      if (window.confirm(`A RPS ${n.rps_numero} NÃO foi emitida no Portal? Ela volta para "A emitir" e poderá ser enviada pelo Núcleo.`)) porNota(n, "voltar");
+    } });
     return { principal, menu: menu.filter((m) => m.rot !== principal?.rot && !(principal?.rot === "Conferir" && m.rot.startsWith("Conferir"))) };
   }
 
