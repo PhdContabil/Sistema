@@ -138,8 +138,9 @@ export interface ClienteTitulos {
 }
 
 /** Mesmo cálculo do relatório (juros e multa após 31 dias, data base = hoje). */
-export async function getTitulosAbertos(opts: { codigoempresa?: number; resumo?: boolean } = {}): Promise<ClienteTitulos[]> {
+export async function getTitulosAbertos(opts: { codigoempresa?: number; resumo?: boolean; escritorio?: number } = {}): Promise<ClienteTitulos[]> {
   const p = new URLSearchParams({ calcular_juros: "true" });
+  if (opts.escritorio) p.set("escritorio", String(opts.escritorio));
   if (opts.codigoempresa) p.set("codigoempresa", String(opts.codigoempresa));
   if (opts.resumo) p.set("resumo", "true");
   const r = await get<{ clientes: ClienteTitulos[] }>(`/financeiro/titulos-abertos?${p}`);
