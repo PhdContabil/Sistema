@@ -17,6 +17,8 @@ const dig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 export interface EmpresaIssSp {
   codigoempresa: number; nome: string; cnpj: string; usuario: string; ativo: boolean; emitir_auto: boolean;
   ultima_execucao: string | null; ultima_competencia: string | null; ultimo_status: string | null; ultimo_erro: string | null;
+  /** Tem Senha Web guardada (a senha em si nunca sai do servidor). */
+  tem_senha: boolean;
 }
 export interface GuiaIssSp {
   id: number; codigoempresa: number; ccm: string; razao: string | null; competencia: string; numero_guia: string;
@@ -38,9 +40,9 @@ export function competenciaPadrao(hoje = hojeBrasilia()): string {
 
 // ------------------------------------------------------------------ cadastro
 export async function listarEmpresas(): Promise<EmpresaIssSp[]> {
-  const { data, error } = await db().from("iss_sp_empresas").select(CAMPOS_EMP).order("nome");
+  const { data, error } = await db().from("iss_sp_empresas").select(CAMPOS_EMP + ",senha_enc").order("nome");
   if (error) throw new Error(error.message);
-  return (data ?? []) as EmpresaIssSp[];
+  return ((data ?? []) as unknown as (EmpresaIssSp & { senha_enc?: string })[]).map(({ senha_enc, ...e }) => ({ ...e, tem_senha: !!senha_enc }));
 }
 
 export async function salvarEmpresa(e: { codigoempresa: number; nome: string; cnpj: string; usuario: string; senha?: string; ativo?: boolean; emitir_auto?: boolean }, email: string) {
@@ -105,6 +107,20 @@ export async function importarEmpresas(linhas: LinhaImportacao[], email: string,
 export async function alterarEmpresa(cod: number, campos: { ativo?: boolean; emitir_auto?: boolean }) {
   const { error } = await db().from("iss_sp_empresas").update(campos).eq("codigoempresa", cod);
   if (error) throw new Error(error.message);
+}
+/** Ações em lote (empresas marcadas na tela). */
+export async function alterarVarias(cods: number[], campos: { ativo?: boolean; emitir_auto?: boolean }) {
+  if (!cods.length) return;
+  const { error } = await db().from("iss_sp_empresas").update(campos).in("codigoempresa", cods);
+  if (error) throw new Error(error.message);
+}
+/** "Rodar agora" em lote: só as ativas e com senha entram na fila. */
+export async function solicitarVarias(cods: number[], competencia: string): Promise<number> {
+  if (!cods.length) return 0;
+  const { data, error } = await db().from("iss_sp_empresas").update({ solicitado_em: new Date().toISOString(), solicitado_comp: competencia, solicitado_emitir: false })
+    .in("codigoempresa", cods).eq("ativo", true).neq("senha_enc", "").select("codigoempresa");
+  if (error) throw new Error(error.message);
+  return (data ?? []).length;
 }
 export async function removerEmpresa(cod: number) {
   const { error } = await db().from("iss_sp_empresas").delete().eq("codigoempresa", cod);
