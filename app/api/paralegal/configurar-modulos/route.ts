@@ -43,7 +43,8 @@ export async function POST(req: Request) {
   let b: { cod?: number; regime?: string; inicio?: string; plano?: boolean; corrigir?: boolean; quiu?: boolean };
   try { b = await req.json(); } catch { return NextResponse.json({ error: "JSON inválido." }, { status: 400 }); }
   const regime = (b.regime || "SN").toUpperCase();
-  if (regime !== "SN") return NextResponse.json({ error: "Por enquanto só Simples Nacional grava de verdade (LP/LR aguardam as empresas modelo)." }, { status: 400 });
+  // SN: modelo 9994. LP: modelo 1476 (HIRS), com DMPL. LR ainda sem empresa modelo.
+  if (!["SN", "LP"].includes(regime)) return NextResponse.json({ error: "Por enquanto só Simples Nacional e Lucro Presumido gravam de verdade (Lucro Real aguarda a empresa modelo)." }, { status: 400 });
   const cod = Number(b.cod);
   const corpo = montar(cod, regime, b.inicio || "", !!b.plano, { corrigir: !!b.corrigir, quiu: !!b.quiu });
   if (!corpo) return NextResponse.json({ error: "Informe cod e inicio (AAAA-MM-DD)." }, { status: 400 });
