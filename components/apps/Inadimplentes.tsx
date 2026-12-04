@@ -4,7 +4,12 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 interface Titulo { id: string; documento: string; descricao: string; competencia: string; vencimento: string; valor_original: number; valor_atualizado: number; dias_atraso: number; situacao: string }
-interface Cliente { codigocliente: number; codigoempresa: number | null; cnpj: string; razao: string; titulos: Titulo[]; totais: { qtd: number; valor_original: number; valor_atualizado: number } }
+interface ModuloBloq { codigo: number; nome: string; situacao?: number | string }
+interface Cliente {
+  codigocliente: number; codigoempresa: number | null; cnpj: string; razao: string; titulos: Titulo[]; totais: { qtd: number; valor_original: number; valor_atualizado: number };
+  /** Bloqueio no Gerenciador de Empresas do Questor (situacaomodulo 2/3), por módulo. */
+  bloqueado?: boolean; bloqueado_desde?: string | null; bloqueado_por?: string | null; motivo?: string | null; modulos_bloqueados?: ModuloBloq[];
+}
 
 const brl = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dt = (v: string) => v.slice(0, 10).split("-").reverse().join("/");
@@ -21,6 +26,7 @@ const FAIXAS = [
 ] as const;
 type Ordem = "valor" | "atraso" | "nome" | "qtd";
 type Doc = "todos" | "cnpj" | "cpf";
+type Bloq = "todos" | "sim" | "nao";
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const DISTRATO = "*Informamos que, na ausência de retorno e da regularização do pagamento, realizaremos o distrato de nossa prestação de serviços. Tal medida se faz necessária, uma vez que não podemos manter a empresa vinculada sem a devida prestação dos serviços e sem o recebimento por eles.*";
@@ -79,6 +85,7 @@ export default function Inadimplentes() {
   const [ordem, setOrdem] = useState<Ordem>("valor");
   const [aberto, setAberto] = useState<number | null>(null);
   const [tipoDoc, setTipoDoc] = useState<Doc>("todos");
+  const [bloq, setBloq] = useState<Bloq>("todos");
   const [grupos, setGrupos] = useState<Record<string, string[]>>({});
   const [gruposEm, setGruposEm] = useState<string | null>(null);
   const [grupo, setGrupo] = useState("");
@@ -122,8 +129,9 @@ export default function Inadimplentes() {
   const porDoc = useMemo(() => linhas.filter((c) => {
     const n = c.cnpj.replace(/\D/g, "").length;
     return (tipoDoc === "todos" || (tipoDoc === "cnpj" ? n === 14 : n === 11))
+      && (bloq === "todos" || (bloq === "sim" ? !!c.bloqueado : !c.bloqueado))
       && (!grupo || (grupos[c.cnpj.replace(/\D/g, "")] ?? []).includes(grupo));
-  }), [linhas, tipoDoc, grupo, grupos]);
+  }), [linhas, tipoDoc, grupo, grupos, bloq]);
 
   // Grupos com inadimplentes (para a lista de grupos), do maior para o menor.
   const listaGrupos = useMemo(() => {
@@ -147,14 +155,14 @@ export default function Inadimplentes() {
   }, [porDoc, faixa, busca, ordem]);
 
   const tot = useMemo(() => ({
-    clientes: visiveis.length, titulos: visiveis.reduce((s, c) => s + c.tit.length, 0),
+    bloqueados: visiveis.filter((c) => c.bloqueado).length, clientes: visiveis.length, titulos: visiveis.reduce((s, c) => s + c.tit.length, 0),
     original: visiveis.reduce((s, c) => s + c.original, 0), atualizado: visiveis.reduce((s, c) => s + c.atualizado, 0),
   }), [visiveis]);
 
   function exportar() {
-    const cab = ["Cód. empresa", "Razão social", "CNPJ/CPF", "Documento", "Descrição", "Competência", "Vencimento", "Dias de atraso", "Valor original", "Valor atualizado"];
+    const cab = ["Cód. empresa", "Razão social", "CNPJ/CPF", "Bloqueado", "Documento", "Descrição", "Competência", "Vencimento", "Dias de atraso", "Valor original", "Valor atualizado"];
     const v = (n: number) => n.toFixed(2).replace(".", ",");
-    const linhasCsv = visiveis.flatMap((c) => c.tit.map((t) => [c.codigoempresa ?? "", c.razao, doc(c.cnpj), t.documento, t.descricao, t.competencia, dt(t.vencimento), t.dias_atraso, v(t.valor_original), v(t.valor_atualizado)]));
+    const linhasCsv = visiveis.flatMap((c) => c.tit.map((t) => [c.codigoempresa ?? "", c.razao, doc(c.cnpj), c.bloqueado ? "Sim" : "Não", t.documento, t.descricao, t.competencia, dt(t.vencimento), t.dias_atraso, v(t.valor_original), v(t.valor_atualizado)]));
     const csv = [cab, ...linhasCsv].map((l) => l.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
@@ -174,7 +182,7 @@ export default function Inadimplentes() {
   return (
     <div style={{ display: "grid", gap: 12 }}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
-        <Card r="Clientes inadimplentes" v={String(tot.clientes)} s={`${tot.titulos} título(s) vencido(s)`} />
+        <Card r="Clientes inadimplentes" v={String(tot.clientes)} s={`${tot.titulos} título(s) vencido(s) · ${tot.bloqueados} bloqueado(s) no Questor`} />
         <Card r="Valor original" v={brl(tot.original)} />
         <Card r="Valor com juros e multa" v={brl(tot.atualizado)} cor="#e5484d" />
       </div>
@@ -190,6 +198,11 @@ export default function Inadimplentes() {
           <option value="todos">CNPJ e CPF</option>
           <option value="cnpj">Só CNPJ</option>
           <option value="cpf">Só CPF</option>
+        </select>
+        <select className="search" style={{ flex: "0 0 auto" }} value={bloq} onChange={(e) => setBloq(e.target.value as Bloq)}>
+          <option value="todos">Bloqueados e não bloqueados</option>
+          <option value="sim">Só bloqueados</option>
+          <option value="nao">Só não bloqueados</option>
         </select>
         <select className="search" style={{ flex: "0 1 260px", minWidth: 0 }} value={grupo} onChange={(e) => setGrupo(e.target.value)} title={gruposEm ? `Grupos do Zen importados em ${new Date(gruposEm).toLocaleDateString("pt-BR")}` : "Grupos do Zen ainda não importados"}>
           <option value="">Todos os grupos</option>
@@ -221,6 +234,13 @@ export default function Inadimplentes() {
               <Fragment key={c.codigocliente}>
                 <tr onClick={() => setAberto(aberto === c.codigocliente ? null : c.codigocliente)} style={{ cursor: "pointer", borderBottom: "1px solid var(--border)" }}>
                   <td style={{ padding: "7px 10px", minWidth: 220 }}>{aberto === c.codigocliente ? "▾ " : "▸ "}<b>{c.razao}</b>{c.codigoempresa ? <span style={{ color: "var(--muted)" }}> · {c.codigoempresa}</span> : null}
+                    {c.bloqueado && (
+                      <span title={[`Bloqueado no Gerenciador do Questor${c.bloqueado_desde ? ` (última gravação ${dt(c.bloqueado_desde)}${c.bloqueado_por ? ` por ${c.bloqueado_por}` : ""})` : ""}`,
+                        [...new Set((c.modulos_bloqueados ?? []).map((m) => m.nome))].join(", "), c.motivo ? `Motivo: ${c.motivo}` : ""].filter(Boolean).join("\n")}
+                        style={{ marginLeft: 8, fontSize: 10, fontWeight: 700, color: "#fff", background: "#e5484d", borderRadius: 4, padding: "1px 6px", verticalAlign: "middle" }}>
+                        BLOQUEADO{(c.modulos_bloqueados ?? []).some((m) => String(m.situacao) === "3") ? " · EM CANCELAMENTO" : ""}
+                      </span>
+                    )}
                     {(grupos[c.cnpj.replace(/\D/g, "")] ?? []).length > 0 && <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>{(grupos[c.cnpj.replace(/\D/g, "")] ?? []).join(" · ")}</div>}</td>
                   <td style={{ padding: "7px 10px", whiteSpace: "nowrap", color: "var(--muted)" }}>{doc(c.cnpj)}</td>
                   <td style={{ padding: "7px 10px", textAlign: "right" }}>{c.tit.length}</td>
@@ -249,6 +269,13 @@ export default function Inadimplentes() {
                           ))}
                         </tbody>
                       </table>
+                      {c.bloqueado && (
+                        <div style={{ marginTop: 8, fontSize: 12, color: "#e5484d" }}>
+                          Bloqueado no Questor: {[...new Set((c.modulos_bloqueados ?? []).map((m) => m.nome))].join(", ") || "—"}
+                          {c.bloqueado_desde ? ` · última gravação em ${dt(c.bloqueado_desde)}` : ""}{c.bloqueado_por ? ` por ${c.bloqueado_por}` : ""}
+                          {c.motivo ? <span style={{ color: "var(--muted)" }}> · Motivo: {c.motivo}</span> : null}
+                        </div>
+                      )}
                       <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
                         {c.tit.length >= 2 && <button type="button" className="btn" onClick={() => setCarta({ razao: c.razao, qtd: c.tit.length, original: c.original, atualizado: c.atualizado })}>Carta de cobrança</button>}
                         {c.codigoempresa

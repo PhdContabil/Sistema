@@ -35,6 +35,33 @@ export default function IssSp() {
   const [lista, setLista] = useState<EmpresaLista[]>([]);
   const [buscaCad, setBuscaCad] = useState("");
   const [agente, setAgente] = useState<Agente | null>(null);
+  const [imp, setImp] = useState<{ emitir: boolean; lendo: string; resumo: null | { novas: number; atualizadas: number; semSenha: number; inativasQuestor: { cnpj: string; nome: string }[]; invalidas: number }; foraSp: number } | null>(null);
+
+  // Planilha de clientes (exportação do Jettax): lida aqui no navegador; o servidor
+  // cruza com as empresas ATIVAS do Questor e cifra a senha.
+  const importar = async (arq: File) => {
+    if (!imp) return;
+    setImp({ ...imp, lendo: "Lendo a planilha…", resumo: null });
+    try {
+      const { default: lerXlsx } = await import("read-excel-file");
+      const linhas = (await lerXlsx(arq)) as unknown[][];
+      const norm = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[*]/g, "").trim();
+      const cab = (linhas[0] ?? []).map(norm);
+      const col = (...n: string[]) => cab.findIndex((c) => n.some((x) => c === x)) ;
+      const iCnpj = col("cnpj"), iNome = col("razao social", "nome", "empresa"), iLogin = col("login prefeitura", "login", "usuario"), iSenha = col("senha prefeitura", "senha web", "senha"), iMun = col("codigo do municipio");
+      if (iCnpj < 0 || iSenha < 0) throw new Error("Não achei as colunas CNPJ e Senha Prefeitura na primeira aba.");
+      let foraSp = 0;
+      const dados = linhas.slice(1).filter((l) => l[iCnpj]).filter((l) => { if (iMun >= 0 && l[iMun] && String(l[iMun]) !== "3550308") { foraSp++; return false; } return true; })
+        .map((l) => ({ cnpj: String(l[iCnpj]), nome: iNome >= 0 ? String(l[iNome] ?? "") : "", login: iLogin >= 0 ? String(l[iLogin] ?? "") : "", senha: String(l[iSenha] ?? "") }));
+      setImp({ ...imp, lendo: `Importando ${dados.length} empresa(s)…`, resumo: null, foraSp });
+      const res = await post({ acao: "importar", linhas: dados, emitir_auto: imp.emitir });
+      if (!res.ok) throw new Error(res.j.error ?? "Falha na importação.");
+      setImp({ ...imp, lendo: "", resumo: res.j.resumo, foraSp });
+      carregar();
+    } catch (e) {
+      setImp({ ...imp, lendo: "", resumo: null }); setErro(e instanceof Error ? e.message : "Falha ao ler a planilha.");
+    }
+  };
 
   const carregar = () => fetch(`/api/fiscal/iss-sp?competencia=${comp}`).then((r) => r.json()).then((j) => {
     if (j.error) setErro(j.error); else { setErro(""); setEmpresas(j.empresas ?? []); setGuias(j.guias ?? []); setAgente(j.agente ?? null); }
@@ -138,6 +165,7 @@ export default function IssSp() {
           <option value="erro">Com erro</option>
         </select></Campo>
         <button style={st.btnP} onClick={() => { setBuscaCad(""); setCad({ codigoempresa: 0, nome: "", cnpj: "", usuario: "", senha: "", novo: true }); }}>+ Cadastrar empresa</button>
+        <button style={st.btn} onClick={() => setImp({ emitir: false, lendo: "", resumo: null, foraSp: 0 })}>Importar planilha</button>
       </div>
 
       <div style={{ ...st.grid, gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", marginBottom: 12 }}>
@@ -222,6 +250,31 @@ export default function IssSp() {
             <button style={st.btn} onClick={() => setCad(null)}>Cancelar</button>
             <button style={st.btnP} disabled={!cad.codigoempresa || !cad.usuario || (cad.novo && !cad.senha)} onClick={salvar}>Salvar</button>
           </div>
+        </Modal>
+      )}
+      {imp && (
+        <Modal titulo="Importar empresas e senhas (planilha)" fechar={() => setImp(null)}>
+          <p style={st.mut}>Planilha de clientes (ex.: exportação do Jettax) com as colunas <b>CNPJ</b>, <b>Login Prefeitura</b> e <b>Senha Prefeitura</b>. Entram só as empresas de São Paulo que estão <b>ativas no Questor</b>; a senha é guardada cifrada. Empresas já cadastradas têm a senha atualizada e são reativadas.</p>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "10px 0" }}>
+            <input type="checkbox" checked={imp.emitir} onChange={(e) => setImp({ ...imp, emitir: e.target.checked })} />
+            Empresas novas em <b>Emitir automático</b> (desmarcado = só consultar)
+          </label>
+          <input type="file" accept=".xlsx" disabled={!!imp.lendo} onChange={(e) => { const f = e.target.files?.[0]; if (f) importar(f); e.target.value = ""; }} />
+          {imp.lendo && <p style={st.mut}>{imp.lendo}</p>}
+          {imp.resumo && (
+            <div style={{ marginTop: 12, fontSize: 14, lineHeight: 1.6 }}>
+              <div>✓ <b>{imp.resumo.novas}</b> empresa(s) nova(s) e <b>{imp.resumo.atualizadas}</b> atualizada(s)</div>
+              {imp.resumo.inativasQuestor.length > 0 && <div>✗ {imp.resumo.inativasQuestor.length} fora (não estão ativas no Questor)</div>}
+              {imp.resumo.semSenha > 0 && <div>✗ {imp.resumo.semSenha} sem senha na planilha</div>}
+              {imp.foraSp > 0 && <div>✗ {imp.foraSp} de outro município</div>}
+              {imp.resumo.invalidas > 0 && <div>✗ {imp.resumo.invalidas} com CNPJ inválido</div>}
+              {imp.resumo.inativasQuestor.length > 0 && (
+                <details style={{ marginTop: 6 }}><summary style={{ cursor: "pointer" }}>Ver as que não estão ativas no Questor</summary>
+                  <div style={{ maxHeight: 200, overflowY: "auto", fontSize: 12 }}>{imp.resumo.inativasQuestor.map((x) => <div key={x.cnpj}>{fmtDoc(x.cnpj)} · {x.nome}</div>)}</div>
+                </details>
+              )}
+            </div>
+          )}
         </Modal>
       )}
     </div>

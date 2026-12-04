@@ -2,6 +2,7 @@
 //   GET  ?competencia=AAAA-MM              -> empresas + guias do mês
 //   POST { acao: "salvar", ... }           -> cadastra/atualiza empresa (senha cifrada)
 //   POST { acao: "alterar", codigoempresa, ativo?, emitir_auto? }
+//   POST { acao: "importar", linhas: [{cnpj,nome,login,senha}], emitir_auto } -> planilha (só ativas no Questor)
 //   POST { acao: "remover", codigoempresa }
 //   POST { acao: "processar", codigoempresa, competencia, emitir? } -> fila do robô local
 //   POST { acao: "ativar_agente", maquina }  -> token do robô local (só o PC guarda)
@@ -10,8 +11,9 @@ import { NextResponse } from "next/server";
 import { exigirFiscal } from "../dare-sp/_auth";
 import {
   listarEmpresas, listarGuiasDb, salvarEmpresa, alterarEmpresa, removerEmpresa, solicitar, ativarAgente, statusAgente,
-  enviarAoZen, enviarAoTareffa, competenciaPadrao,
+  enviarAoZen, enviarAoTareffa, competenciaPadrao, importarEmpresas, type LinhaImportacao,
 } from "@/lib/fiscal/iss-sp";
+import { listarEmpresasFiscal } from "@/lib/fiscal/nfse-fiscal";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -37,6 +39,11 @@ export async function POST(req: Request) {
       case "salvar":
         await salvarEmpresa({ codigoempresa: cod, nome: String(b.nome ?? ""), cnpj: String(b.cnpj ?? ""), usuario: String(b.usuario ?? ""), senha: b.senha ? String(b.senha) : undefined, emitir_auto: b.emitir_auto as boolean | undefined }, email);
         return NextResponse.json({ ok: true });
+      case "importar": {
+        const linhas = Array.isArray(b.linhas) ? (b.linhas as LinhaImportacao[]) : [];
+        if (!linhas.length) return NextResponse.json({ error: "Planilha vazia." }, { status: 400 });
+        return NextResponse.json({ ok: true, resumo: await importarEmpresas(linhas, email, !!b.emitir_auto, await listarEmpresasFiscal()) });
+      }
       case "alterar":
         await alterarEmpresa(cod, { ativo: b.ativo as boolean | undefined, emitir_auto: b.emitir_auto as boolean | undefined });
         return NextResponse.json({ ok: true });
