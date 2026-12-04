@@ -45,10 +45,13 @@ export async function GET(req: Request) {
   // em dia útil, das 7h às 20h (horário de Brasília), e no máximo a cada 5 minutos. Nos outros
   // casos responde "nada novo" sem custo; nada se perde, pois o script guarda o último Nº
   // e as OS novas entram na próxima consulta.
-  if (!horaDeConsultar()) return NextResponse.json({ maxNos: desde, itens: [] });
-  // Chamada a cada minuto: busca só as OS novas (antes lia a lista inteira toda vez, ~12 s).
+  // A trava de horário (dia útil, minuto múltiplo de 5) foi retirada: com a tarefa do phddc01
+  // rodando em horários que não caíam na janela, a fila voltava vazia sem ninguém perceber
+  // (de 16/11 a 04/12 nenhuma pasta foi criada). A busca só lê as OS dos últimos 60 dias.
+  void horaDeConsultar;
   let lista;
-  try { lista = await listarOSDesde(desde); } catch { lista = await listarOS(); }
+  try { lista = await listarOSDesde(desde); }
+  catch (e) { console.error("pastas-fila: listarOSDesde falhou, usando a lista inteira:", e); lista = await listarOS(); }
   const maxNos = lista.reduce((m, o) => Math.max(m, Number(o.id) || 0), desde);
 
   const itens = lista
