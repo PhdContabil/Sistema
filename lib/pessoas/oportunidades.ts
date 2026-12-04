@@ -10,10 +10,10 @@ export const BUCKET_OPV = "opv-curriculos";
 export const MAX_CURRICULO = 10 * 1024 * 1024;
 export const EXT_CURRICULO = ["pdf", "doc", "docx"];
 
-/** Além da T.I., quem gerencia vagas e vê as respostas. */
-export const GESTORES_OPV = ["junior@phdcontabil.com.br"];
+/** Únicos que gerenciam vagas e veem as respostas (confidencial: nem o resto da T.I.). */
+export const GESTORES_OPV = ["junior@phdcontabil.com.br", "gabriel.santos@phdcontabil.com.br"];
 /** Quem recebe o aviso de nova resposta. */
-export const AVISO_OPV = ["junior@phdcontabil.com.br", "tecnologia@phdcontabil.com.br"];
+export const AVISO_OPV = ["junior@phdcontabil.com.br", "gabriel.santos@phdcontabil.com.br"];
 
 export type StatusResposta = "novo" | "em_analise" | "contatado" | "encerrado";
 export const STATUS_OPV: Record<StatusResposta, string> = {
@@ -24,6 +24,8 @@ export interface Vaga {
   id: string; titulo: string; area: string; nivel: string; descricao: string;
   atribuicoes: string[]; conhecimentos: string[]; habilidades: string[];
   aberta: boolean; created_at: string;
+  total_respostas?: number;
+  confidencial?: boolean; divulgada_em?: string | null; divulgacao_erro?: string | null;
 }
 export interface Resposta {
   id: string; vaga_id: string; tipo: "interesse" | "indicacao";
@@ -56,7 +58,7 @@ export async function quemOpv(): Promise<QuemOpv> {
   if (!email) return { email: "", nome: "", acesso: false, gestor: false };
   const nivel = await obterNivelAcesso(email);
   const acesso = podeAcessarApp(nivel, "pessoas", APP_OPV);
-  const gestor = acesso && (nivel.ti || GESTORES_OPV.includes(email));
+  const gestor = acesso && GESTORES_OPV.includes(email);
   const meta = (user?.user_metadata ?? {}) as Record<string, string>;
   return { email, nome: meta.full_name || meta.name || email.split("@")[0], acesso, gestor };
 }
@@ -76,7 +78,11 @@ export async function listarVagas(todas: boolean): Promise<Vaga[]> {
   let q = supabaseAdmin().from("opv_vagas").select("*").order("created_at", { ascending: false });
   if (!todas) q = q.eq("aberta", true);
   const { data } = await q;
-  return (data ?? []) as Vaga[];
+  // Só a QUANTIDADE de respostas por vaga (pública); o conteúdo segue restrito aos gestores.
+  const { data: r } = await supabaseAdmin().from("opv_respostas").select("vaga_id");
+  const cont: Record<string, number> = {};
+  for (const x of (r ?? []) as { vaga_id: string }[]) cont[x.vaga_id] = (cont[x.vaga_id] ?? 0) + 1;
+  return ((data ?? []) as Vaga[]).map((v) => ({ ...v, total_respostas: cont[v.id] ?? 0 }));
 }
 
 export async function listarRespostas(): Promise<Resposta[]> {

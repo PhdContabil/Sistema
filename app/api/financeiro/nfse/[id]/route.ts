@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { exigirFinanceiro } from "../_auth";
-import { emitirNota, baixarEPublicar, confirmarNoZen, marcarManual, ignorar, verificarNota, alterarData, pdfDaNota } from "@/lib/nfse/servico";
+import { emitirNota, baixarEPublicar, confirmarNoZen, marcarManual, ignorar, verificarNota, alterarData, pdfDaNota, atualizarDoQuestor } from "@/lib/nfse/servico";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -27,6 +27,10 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   try {
     switch (b.acao) {
       case "data": await alterarData(id, b.data ?? ""); return NextResponse.json({ ok: true });
+      case "atualizar_questor": {
+        try { const r = await atualizarDoQuestor(id); return NextResponse.json({ status: "ok", mensagem: r.mensagem, mudou: r.mudou }); }
+        catch (e) { return NextResponse.json({ status: "erro", mensagem: e instanceof Error ? e.message : "Questor indisponível." }); }
+      }
       case "verificar": return NextResponse.json(await verificarNota(id));
       case "emitir": return NextResponse.json(await emitirNota(id, email));
       // "pdf" nunca reenvia o que está "a conferir" no Zen; só as duas ações abaixo, depois de conferir no Zen.
