@@ -6,6 +6,7 @@ import { st, Campo, Tabela, Modal, brl, dt, fmtDoc, ROBO_URL } from "../mei/ui";
 interface Empresa {
   codigoempresa: number; nome: string; cnpj: string; usuario: string; ativo: boolean; emitir_auto: boolean;
   ultima_execucao: string | null; ultima_competencia: string | null; ultimo_status: string | null; ultimo_erro: string | null; solicitado_em: string | null; reservado_ate: string | null;
+  tem_senha: boolean;
 }
 interface Agente { maquina: string | null; ativado_por: string | null; ativado_em: string; ultimo_contato: string | null }
 interface Guia {
@@ -35,6 +36,7 @@ export default function IssSp() {
   const [lista, setLista] = useState<EmpresaLista[]>([]);
   const [buscaCad, setBuscaCad] = useState("");
   const [agente, setAgente] = useState<Agente | null>(null);
+  const [sel, setSel] = useState<Set<number>>(new Set());
   const [imp, setImp] = useState<{ emitir: boolean; lendo: string; resumo: null | { novas: number; atualizadas: number; semSenha: number; inativasQuestor: { cnpj: string; nome: string }[]; invalidas: number }; foraSp: number } | null>(null);
 
   // Planilha de clientes (exportação do Jettax): lida aqui no navegador; o servidor
@@ -82,6 +84,10 @@ export default function IssSp() {
     if (filtro === "guia" && !gs.length) return false;
     if (filtro === "pendente" && !gs.some((g) => g.situacao === "a_emitir")) return false;
     if (filtro === "erro" && e.ultimo_status !== "erro" && !gs.some((g) => g.zen_erro || g.tareffa_erro)) return false;
+    if (filtro === "semsenha" && e.tem_senha) return false;
+    if (filtro === "auto" && !e.emitir_auto) return false;
+    if (filtro === "consulta" && e.emitir_auto) return false;
+    if (filtro === "pausada" && e.ativo) return false;
     if (filtro === "semzen" && !gs.some((g) => g.situacao === "emitida" && !g.zen_documento_id)) return false;
     return true;
   }), [empresas, guias, busca, filtro]);
@@ -128,6 +134,17 @@ export default function IssSp() {
     await post({ acao: "alterar", codigoempresa: e.codigoempresa, [campo]: !e[campo] });
     carregar();
   }
+  const marcadas = linhas.filter((e) => sel.has(e.codigoempresa));
+  const todasMarcadas = linhas.length > 0 && marcadas.length === linhas.length;
+  const marcar = (cod: number) => setSel((s0) => { const s1 = new Set(s0); if (s1.has(cod)) s1.delete(cod); else s1.add(cod); return s1; });
+  async function lote(operacao: "emitir_auto" | "so_consultar" | "pausar" | "ativar" | "rodar", rotulo: string) {
+    if (!marcadas.length) return;
+    if (!confirm(`${rotulo}: ${marcadas.length} empresa(s) marcada(s). Continuar?`)) return;
+    setOcupado("lote"); setErro("");
+    const r = await post({ acao: "lote", operacao, cods: marcadas.map((e) => e.codigoempresa), competencia: comp });
+    if (r.ok) { setMsg(r.j.mensagem ?? "Feito."); setSel(new Set()); } else setErro(r.j.error ?? "Falha.");
+    setOcupado(""); carregar();
+  }
   async function remover(e: Empresa) {
     if (!confirm(`Remover ${e.nome} do robô? Apaga a Senha Web guardada e as guias registradas aqui (não mexe na Prefeitura).`)) return;
     await post({ acao: "remover", codigoempresa: e.codigoempresa });
@@ -163,6 +180,10 @@ export default function IssSp() {
           <option value="pendente">Guia a emitir</option>
           <option value="semzen">Guia fora do Zen</option>
           <option value="erro">Com erro</option>
+          <option value="semsenha">Sem senha</option>
+          <option value="auto">Emitir automático</option>
+          <option value="consulta">Só consultar</option>
+          <option value="pausada">Pausadas</option>
         </select></Campo>
         <button style={st.btnP} onClick={() => { setBuscaCad(""); setCad({ codigoempresa: 0, nome: "", cnpj: "", usuario: "", senha: "", novo: true }); }}>+ Cadastrar empresa</button>
         <button style={st.btn} onClick={() => setImp({ emitir: false, lendo: "", resumo: null, foraSp: 0 })}>Importar planilha</button>
@@ -172,6 +193,7 @@ export default function IssSp() {
         {card("Guias emitidas", brl(soma(emitidas)), `${emitidas.length} guia(s)`, "var(--ok)")}
         {card("A emitir", brl(soma(aEmitir)), `${aEmitir.length} guia(s) não emitida(s)`, "#b7791f")}
         {card("No Zen", `${emitidas.filter((g) => g.zen_documento_id).length} de ${emitidas.length}`, "Tributário › Retenções Municipais", "var(--accent)")}
+        {(() => { const n = empresas.filter((e) => !e.tem_senha).length; return n ? <div style={{ cursor: "pointer" }} onClick={() => setFiltro("semsenha")}>{card("Sem senha", String(n), "clique para ver", "var(--div)")}</div> : null; })()}
         {card("Robô hoje", `${rodadasHoje} de ${empresas.filter((e) => e.ativo).length}`, `${comErro} empresa(s) com erro`, comErro ? "var(--div)" : "var(--accent)")}
         {(() => {
           const min = agente?.ultimo_contato ? (Date.now() - new Date(agente.ultimo_contato).getTime()) / 60000 : null;
@@ -188,11 +210,23 @@ export default function IssSp() {
       {msg && <p style={st.mut}>{msg}</p>}
 
       <div style={st.card}>
-        <Tabela cab={["Cód.", "Empresa", "Robô", "Guias do mês", ""]} linhas={linhas.map((e) => {
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10, minHeight: 30 }}>
+          <span style={{ ...st.mut, fontSize: 13 }}>{marcadas.length ? <b>{marcadas.length} marcada(s)</b> : `${linhas.length} empresa(s) · marque para agir em lote`}</span>
+          {marcadas.length > 0 && <>
+            <button style={btnP} disabled={!!ocupado} onClick={() => lote("emitir_auto", "Emitir automático")}>Emitir automático</button>
+            <button style={btnP} disabled={!!ocupado} onClick={() => lote("so_consultar", "Só consultar")}>Só consultar</button>
+            <button style={btnP} disabled={!!ocupado} onClick={() => lote("rodar", "Rodar agora")}>Rodar agora</button>
+            <button style={btnP} disabled={!!ocupado} onClick={() => lote("pausar", "Pausar")}>Pausar</button>
+            <button style={btnP} disabled={!!ocupado} onClick={() => lote("ativar", "Ativar")}>Ativar</button>
+            <button style={{ ...btnP, border: "none", background: "none" }} onClick={() => setSel(new Set())}>Limpar</button>
+          </>}
+        </div>
+        <Tabela cab={[<input key="t" type="checkbox" title="Marcar todas as da lista" checked={todasMarcadas} onChange={() => setSel(todasMarcadas ? new Set() : new Set(linhas.map((e) => e.codigoempresa)))} />, "Cód.", "Empresa", "Robô", "Guias do mês", ""]} linhas={linhas.map((e) => {
           const gs = guiasDe(e.codigoempresa);
           return [
+            <input key="c" type="checkbox" checked={sel.has(e.codigoempresa)} onChange={() => marcar(e.codigoempresa)} />,
             e.codigoempresa,
-            <span key="n">{e.nome}<br /><span style={st.mut}>{fmtDoc(e.cnpj)} · login {fmtDoc(e.usuario)}{!e.ativo && " · PAUSADA"}{!e.emitir_auto && " · só consulta"}</span></span>,
+            <span key="n">{e.nome}{!e.tem_senha && <span style={{ marginLeft: 6, padding: "1px 6px", borderRadius: 4, fontSize: 11, fontWeight: 700, color: "#fff", background: "var(--div)" }}>SEM SENHA</span>}<br /><span style={st.mut}>{fmtDoc(e.cnpj)} · login {fmtDoc(e.usuario)}{!e.ativo && " · PAUSADA"}{e.emitir_auto ? " · emitir automático" : " · só consulta"}</span></span>,
             <span key="r" style={{ fontSize: 13 }}>{quando(e.ultima_execucao)}<br />
               {e.ultimo_status === "erro" ? <span style={{ color: "var(--div)" }}>{e.ultimo_erro}</span>
                 : e.solicitado_em ? <span style={{ color: "var(--accent)" }}>{e.reservado_ate && new Date(e.reservado_ate) > new Date() ? "robô trabalhando…" : "na fila do robô…"}</span>

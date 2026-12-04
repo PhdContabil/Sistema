@@ -96,7 +96,7 @@ export const st = {
   grid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 10, marginBottom: 12 } as React.CSSProperties,
 };
 
-export function Tabela({ cab, linhas, total, onLinha }: { cab: string[]; linhas: React.ReactNode[][]; total?: number; onLinha?: (i: number) => void }) {
+export function Tabela({ cab, linhas, total, onLinha }: { cab: React.ReactNode[]; linhas: React.ReactNode[][]; total?: number; onLinha?: (i: number) => void }) {
   return (
     <div style={{ overflowX: "auto" }}>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
