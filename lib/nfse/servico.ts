@@ -287,7 +287,7 @@ export async function marcarManual(id: number, email: string) {
 
 export async function ignorar(id: number, voltar: boolean) {
   await db().from("nfse_notas").update({ status: voltar ? "pendente" : "ignorada", atualizado_em: new Date().toISOString() })
-    .eq("id", id).in("status", voltar ? ["ignorada"] : ["pendente", "erro"]);
+    .eq("id", id).in("status", voltar ? ["ignorada", "manual"] : ["pendente", "erro"]);
 }
 
 function nomePdf(numeroNota: string, razao: string) {
