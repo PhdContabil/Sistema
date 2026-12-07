@@ -5,7 +5,8 @@
 import https from "node:https";
 import { gunzipSync } from "node:zlib";
 import { db, EMPRESA_CERT_PHD, registrarFalhaDanfse } from "@/lib/nfse/procuracao";
-import { carregarEmpresa } from "@/lib/nfse/empresas";
+import { carregarEmpresa, cifrar, decifrar } from "@/lib/nfse/empresas";
+import { abrirPfx } from "@/lib/nfse/nacional";
 import { baixarDanfseOficial, NacionalError } from "@/lib/nfse/nacional";
 import { gerarDanfse } from "@/lib/nfse/danfse";
 import { retencoesFederais } from "@/lib/fiscal/nfse-zen-formato";
@@ -15,12 +16,72 @@ const ADN = "https://adn.nfse.gov.br";
 const dig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 
 // ------------------------------------------------------------------ cadastro
-export interface EmpresaConsulta { codigoempresa: number; nome: string; cnpj: string; criado_por: string | null; criado_em: string }
+export interface EmpresaConsulta {
+  codigoempresa: number; nome: string; cnpj: string; criado_por: string | null; criado_em: string;
+  /** Certificado A1 do próprio cliente (o arquivo e a senha nunca saem do servidor). */
+  cert_validade: string | null; cert_titular: string | null; cert_cnpj: string | null; cert_enviado_por: string | null; cert_enviado_em: string | null;
+}
+const CAMPOS_CONS = "codigoempresa,nome,cnpj,criado_por,criado_em,cert_validade,cert_titular,cert_cnpj,cert_enviado_por,cert_enviado_em";
 
 export async function listarEmpresasConsulta(): Promise<EmpresaConsulta[]> {
-  const { data, error } = await db().from("fiscal_nfse_consulta_empresas").select("*").order("nome");
+  const { data, error } = await db().from("fiscal_nfse_consulta_empresas").select(CAMPOS_CONS).order("nome");
   if (error) throw new Error(error.message);
-  return (data ?? []) as EmpresaConsulta[];
+  return (data ?? []) as unknown as EmpresaConsulta[];
+}
+
+/**
+ * Certificado do próprio cliente para a consulta: confere senha, validade e CNPJ
+ * (mesma raiz) e grava cifrado. Enquanto válido, a consulta usa ele.
+ */
+export async function salvarCertConsulta(cod: number, pfx: Buffer, senha: string, email: string) {
+  const { data } = await db().from("fiscal_nfse_consulta_empresas").select("nome,cnpj").eq("codigoempresa", cod).maybeSingle();
+  const e = data as { nome: string; cnpj: string } | null;
+  if (!e) throw new NacionalError("Empresa não cadastrada na consulta.");
+  if (pfx.length < 500 || pfx.length > 60_000) throw new NacionalError("Arquivo de certificado inválido (.pfx ou .p12).");
+  const c = abrirPfx(pfx, senha);
+  if (c.validade.getTime() < Date.now()) throw new NacionalError(`Este certificado venceu em ${c.validade.toLocaleDateString("pt-BR")}.`);
+  if (!c.cnpj) throw new NacionalError("Não achei o CNPJ no certificado. Precisa ser o e-CNPJ A1 da empresa.");
+  if (c.cnpj.slice(0, 8) !== dig(e.cnpj).slice(0, 8)) throw new NacionalError(`Este certificado é do CNPJ ${c.cnpj} (${c.titular.split(":")[0]}), não da ${e.nome}.`);
+  const { error } = await db().from("fiscal_nfse_consulta_empresas").update({
+    cert_pfx_enc: cifrar(pfx), cert_senha_enc: cifrar(Buffer.from(senha, "utf8")),
+    cert_validade: c.validade.toISOString(), cert_cnpj: c.cnpj, cert_titular: c.titular.split(":")[0],
+    cert_enviado_por: email, cert_enviado_em: new Date().toISOString(),
+  }).eq("codigoempresa", cod);
+  if (error) throw new Error(error.message);
+  cacheCertCliente.clear();
+  return { titular: c.titular.split(":")[0], cnpj: c.cnpj, validade: c.validade.toISOString() };
+}
+
+export async function removerCertConsulta(cod: number, email: string) {
+  const { error } = await db().from("fiscal_nfse_consulta_empresas").update({
+    cert_pfx_enc: null, cert_senha_enc: null, cert_validade: null, cert_cnpj: null, cert_titular: null,
+    cert_enviado_por: email, cert_enviado_em: new Date().toISOString(),
+  }).eq("codigoempresa", cod);
+  if (error) throw new Error(error.message);
+  cacheCertCliente.clear();
+}
+
+const cacheCertCliente = new Map<string, { em: string; cert: Cert }>();
+/**
+ * Qual certificado usar para consultar o CNPJ: o do próprio cliente, se houver e
+ * estiver no prazo; vencido ou sem certificado, o da PHD (procuração eletrônica).
+ */
+async function certParaConsulta(cnpj: string): Promise<{ cert: Cert; origem: "cliente" | "phd"; aviso: string }> {
+  const { data } = await db().from("fiscal_nfse_consulta_empresas").select("cert_pfx_enc,cert_senha_enc,cert_validade,cert_enviado_em").eq("cnpj", cnpj).not("cert_pfx_enc", "is", null).limit(1);
+  const e = data?.[0] as { cert_pfx_enc: string; cert_senha_enc: string; cert_validade: string | null; cert_enviado_em: string | null } | undefined;
+  let aviso = "";
+  if (e) {
+    if (e.cert_validade && Date.parse(e.cert_validade) > Date.now()) {
+      try {
+        const marca = e.cert_enviado_em ?? "";
+        let c = cacheCertCliente.get(cnpj);
+        if (!c || c.em !== marca) { c = { em: marca, cert: abrirPfx(decifrar(e.cert_pfx_enc), decifrar(e.cert_senha_enc).toString("utf8")) }; cacheCertCliente.set(cnpj, c); }
+        return { cert: c.cert, origem: "cliente", aviso };
+      } catch { aviso = "Não consegui abrir o certificado do cliente; consultei pela procuração da PHD."; }
+    } else aviso = "Certificado do cliente vencido; consultei pela procuração da PHD.";
+  }
+  const { cert } = await carregarEmpresa(EMPRESA_CERT_PHD);
+  return { cert, origem: "phd", aviso };
 }
 
 export async function cadastrarEmpresaConsulta(e: { codigoempresa: number; nome: string; cnpj: string }, email: string) {
@@ -113,7 +174,7 @@ export async function capturarNotas(cnpjEntrada: string, nsuInicial = 0, orcamen
   let passou = false;
   const cnpj = dig(cnpjEntrada);
   if (cnpj.length !== 14) throw new NacionalError("CNPJ inválido.");
-  const { cert } = await carregarEmpresa(EMPRESA_CERT_PHD);
+  const { cert, origem, aviso } = await certParaConsulta(cnpj);
   const t0 = Date.now();
   const notas: NotaConsulta[] = [];
   const canceladas: string[] = [];
@@ -125,7 +186,7 @@ export async function capturarNotas(cnpjEntrada: string, nsuInicial = 0, orcamen
     if (r.status !== 200 || !r.json) {
       const erros = r.json ? JSON.stringify(campo(r.json, "Erros") ?? r.json).slice(0, 400) : r.texto.slice(0, 300).replace(/\s+/g, " ");
       const dica = r.status === 401 || r.status === 403 || /procura|autoriz|permiss/i.test(erros)
-        ? " — confira se a procuração eletrônica do cliente para a PHD inclui a consulta de NFS-e." : "";
+        ? (origem === "cliente" ? " — o certificado do cliente foi recusado; confira se é o e-CNPJ correto." : " — confira se a procuração eletrônica do cliente para a PHD inclui a consulta de NFS-e.") : "";
       throw new NacionalError(`Portal Nacional HTTP ${r.status}: ${erros}${dica}`);
     }
     const lote = (campo(r.json, "LoteDFe") ?? []) as Record<string, unknown>[];
@@ -155,7 +216,7 @@ export async function capturarNotas(cnpjEntrada: string, nsuInicial = 0, orcamen
     nsu = maior + 1;
     if (lote.length < 50) break;
   }
-  return { notas, canceladas, proximoNsu: nsu, incompleto: incompleto && !passou };
+  return { notas, canceladas, proximoNsu: nsu, incompleto: incompleto && !passou, origem, aviso };
 }
 
 /** PDF de uma nota consultada: DANFSe oficial do ADN; se falhar, gerado do XML. */
