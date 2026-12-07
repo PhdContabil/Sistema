@@ -146,6 +146,7 @@ export const MODULES: ModuleDef[] = [
       { name: "Inventário de TI", desc: "Equipamentos, licenças e a quem estão alocados.", href: "/m/tecnologia/inventario" },
       { name: "Integra Contador", desc: "Certificado A1 da PHD e credenciais do SERPRO (Situação Fiscal, Procurações, DCTFWeb).", href: "/m/tecnologia/integra-contador" },
       { name: "Catálogo de Sistemas", desc: "Sistemas em uso, responsáveis, quem tem acesso e controle da API Questor.", href: "/m/tecnologia/catalogo" },
+      { name: "Acessos ao Núcleo", desc: "Módulos e submódulos mais abertos, e por quem. Só T.I. e Diretoria.", href: "/m/tecnologia/acessos" },
       { name: "Base de Conhecimento", desc: "Tutoriais e procedimentos de TI para o time." },
     ],
   },

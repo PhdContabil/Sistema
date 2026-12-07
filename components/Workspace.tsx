@@ -46,6 +46,17 @@ export default function Workspace({
   const partes = pathname.split("/").filter(Boolean);
   const voltarPara = partes.length > 2 ? "/" + partes.slice(0, -1).join("/") : "/";
 
+  // Registra a abertura da tela (ranking em Tecnologia > Acessos ao Núcleo).
+  useEffect(() => {
+    if (!pathname) return;
+    fetch("/api/acessos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ modulo: moduleId, app: appName ?? null, path: pathname }),
+      keepalive: true,
+    }).catch(() => {});
+  }, [pathname, moduleId, appName]);
+
   return (
     <div className={`workspace ${recolhido ? "menu-recolhido" : ""}`}>
       <aside className="sidebar">
