@@ -17,6 +17,23 @@ const SIT: Record<Div["situacao"], { nome: string; cor: string }> = {
   ajustado: { nome: "Ajustado", cor: "#2fa66a" },
   justificado: { nome: "Justificado", cor: "#5b8def" },
 };
+// Prioridade por tipo de divergência (tag na lista e filtro).
+type Prio = "urgente" | "atencao" | "verificar";
+const PRIO: Record<Prio, { nome: string; cor: string; bg: string; explica: string; ordem: number }> = {
+  urgente: { nome: "Urgente", cor: "#fff", bg: "#d9433b", explica: "Cliente cobrado a mais ou por MEI encerrado.", ordem: 0 },
+  atencao: { nome: "Atenção", cor: "#1d1d1d", bg: "#f0b429", explica: "Receita que pode estar deixando de ser cobrada.", ordem: 1 },
+  verificar: { nome: "Verificar", cor: "#fff", bg: "#5b8def", explica: "Cadastro e cobrança não batem; conferir com o salão.", ordem: 2 },
+};
+const PRIO_TIPO: Record<string, Prio> = {
+  cobranca_encerrado: "urgente", cobranca_duplicada: "urgente",
+  sem_cobranca: "atencao", cobranca_fora_carteira: "atencao",
+  pagador_diferente: "verificar",
+};
+const prioDe = (tipo: string): Prio => PRIO_TIPO[tipo] ?? "verificar";
+const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function Tag({ p }: { p: Prio }) {
+  return <span title={PRIO[p].explica} style={{ background: PRIO[p].bg, color: PRIO[p].cor, borderRadius: 999, padding: "2px 8px", fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>{PRIO[p].nome}</span>;
+}
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dataHora = (s: string | null) => (s ? new Date(s).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
 const nomeEmail = (e: string | null) => (e ? e.split("@")[0] : "");
@@ -29,6 +46,9 @@ export default function ConferenciaMeiFinanceiro({ modo }: { modo: "mei" | "fina
   const [carregando, setCarregando] = useState(false);
   const [filtroTipo, setFiltroTipo] = useState("todos");
   const [filtroSit, setFiltroSit] = useState("todos");
+  const [filtroPrio, setFiltroPrio] = useState("todos");
+  const [filtroSalao, setFiltroSalao] = useState("todos");
+  const [busca, setBusca] = useState("");
   const [msg, setMsg] = useState("");
 
   async function carregar() {
@@ -42,8 +62,23 @@ export default function ConferenciaMeiFinanceiro({ modo }: { modo: "mei" | "fina
   useEffect(() => { void carregar(); }, [comp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const podeEditar = modo === "mei" && !!d?.edita && !d?.ok;
-  const lista = useMemo(() => (d?.divergencias ?? []).filter((x) =>
-    (filtroTipo === "todos" || x.tipo === filtroTipo) && (filtroSit === "todos" || x.situacao === filtroSit)), [d, filtroTipo, filtroSit]);
+  const lista = useMemo(() => {
+    const b = semAcento(busca.trim());
+    return (d?.divergencias ?? []).filter((x) =>
+      (filtroTipo === "todos" || x.tipo === filtroTipo) && (filtroSit === "todos" || x.situacao === filtroSit)
+      && (filtroPrio === "todos" || prioDe(x.tipo) === filtroPrio)
+      && (filtroSalao === "todos" || x.salaoCadastro === filtroSalao)
+      && (!b || semAcento(`${x.cod} ${x.nome} ${x.salaoCadastro} ${x.pagador} ${x.detalhe} ${x.nota ?? ""}`).includes(b)))
+      .sort((a, c) => (a.situacao === "pendente" ? 0 : 1) - (c.situacao === "pendente" ? 0 : 1)
+        || PRIO[prioDe(a.tipo)].ordem - PRIO[prioDe(c.tipo)].ordem || a.nome.localeCompare(c.nome));
+  }, [d, filtroTipo, filtroSit, filtroPrio, filtroSalao, busca]);
+  const saloes = useMemo(() => [...new Set((d?.divergencias ?? []).map((x) => x.salaoCadastro).filter((x) => x && x !== "—"))].sort(), [d]);
+  const porPrio = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const x of d?.divergencias ?? []) if (x.situacao === "pendente") m[prioDe(x.tipo)] = (m[prioDe(x.tipo)] ?? 0) + 1;
+    return m;
+  }, [d]);
+  const limpar = () => { setFiltroTipo("todos"); setFiltroSit("todos"); setFiltroPrio("todos"); setFiltroSalao("todos"); setBusca(""); };
   const pendentes = (d?.divergencias ?? []).filter((x) => x.situacao === "pendente").length;
   const porTipo = useMemo(() => {
     const m: Record<string, number> = {};
@@ -109,6 +144,29 @@ export default function ConferenciaMeiFinanceiro({ modo }: { modo: "mei" | "fina
             ))}
           </div>
 
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: 12, opacity: 0.7 }}>Pendentes por prioridade:</span>
+            {(Object.keys(PRIO) as Prio[]).map((p) => (
+              <button key={p} onClick={() => setFiltroPrio(filtroPrio === p ? "todos" : p)} title={PRIO[p].explica}
+                style={{ background: PRIO[p].bg, color: PRIO[p].cor, border: filtroPrio === p ? "2px solid var(--fg, #fff)" : "2px solid transparent", borderRadius: 999, padding: "4px 12px", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>
+                {PRIO[p].nome} · {porPrio[p] ?? 0}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <input className="search" style={{ flex: "1 1 260px" }} placeholder="Buscar por código, nome do MEI, salão, quem paga ou observação…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            <select className="search" style={{ flex: "0 1 280px" }} value={filtroSalao} onChange={(e) => setFiltroSalao(e.target.value)}>
+              <option value="todos">Todos os salões</option>
+              {saloes.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <select className="search" style={{ flex: "0 0 auto" }} value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
+              <option value="todos">Todas as divergências</option>
+              {Object.entries(d.tipos).map(([k, t]) => <option key={k} value={k}>{t.nome}</option>)}
+            </select>
+            <button className="btn" onClick={limpar}>Limpar filtros</button>
+          </div>
+
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {["todos", "pendente", "ajustado", "justificado"].map((s) => (
               <button key={s} className={`btn ${filtroSit === s ? "primary" : ""}`} onClick={() => setFiltroSit(s)}>
@@ -121,11 +179,12 @@ export default function ConferenciaMeiFinanceiro({ modo }: { modo: "mei" | "fina
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead><tr style={{ textAlign: "left", color: "var(--muted)" }}>
-                {["Divergência", "MEI", "Salão no cadastro", "Quem paga", "Valor", "Detalhe", "Situação", ...(podeEditar ? ["Tratar"] : [])].map((h) => <th key={h} style={{ padding: "6px 8px", fontWeight: 500 }}>{h}</th>)}
+                {["Prioridade", "Divergência", "MEI", "Salão no cadastro", "Quem paga", "Valor", "Detalhe", "Situação", ...(podeEditar ? ["Tratar"] : [])].map((h) => <th key={h} style={{ padding: "6px 8px", fontWeight: 500 }}>{h}</th>)}
               </tr></thead>
               <tbody>
                 {lista.map((x) => (
                   <tr key={x.chave} style={{ borderTop: "1px solid var(--line, #2a3756)", verticalAlign: "top" }}>
+                    <td style={{ padding: "6px 8px" }}><Tag p={prioDe(x.tipo)} /></td>
                     <td style={{ padding: "6px 8px" }}>{d.tipos[x.tipo]?.nome ?? x.tipo}</td>
                     <td style={{ padding: "6px 8px" }}><b>{x.cod}</b> {x.nome}</td>
                     <td style={{ padding: "6px 8px" }}>{x.salaoCadastro}</td>
@@ -146,7 +205,7 @@ export default function ConferenciaMeiFinanceiro({ modo }: { modo: "mei" | "fina
                     )}
                   </tr>
                 ))}
-                {!lista.length && <tr><td colSpan={8} style={{ padding: 12, opacity: 0.7 }}>Nenhuma divergência neste filtro.</td></tr>}
+                {!lista.length && <tr><td colSpan={9} style={{ padding: 12, opacity: 0.7 }}>Nenhuma divergência neste filtro.</td></tr>}
               </tbody>
             </table>
           </div>
