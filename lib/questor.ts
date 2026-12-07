@@ -139,7 +139,15 @@ export interface ClienteTitulos {
 
 /** Mesmo cálculo do relatório (juros e multa após 31 dias, data base = hoje). */
 export async function getTitulosAbertos(opts: { codigoempresa?: number; resumo?: boolean; escritorio?: number } = {}): Promise<ClienteTitulos[]> {
-  const p = new URLSearchParams({ calcular_juros: "true" });
+  // Mesmos parâmetros do relatório do Questor Financeiro (Inadimplentes e Contas a Receber):
+  // vencimentos de 01/01/2000 até hoje, juros e multa calculados sempre na data da consulta.
+  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const p = new URLSearchParams({
+    calcular_juros: "true",
+    data_inicial: "2000-01-01",
+    data_final: hoje,
+    data_base_juros: hoje,
+  });
   if (opts.escritorio) p.set("escritorio", String(opts.escritorio));
   if (opts.codigoempresa) p.set("codigoempresa", String(opts.codigoempresa));
   if (opts.resumo) p.set("resumo", "true");
