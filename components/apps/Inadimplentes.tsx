@@ -3,7 +3,7 @@
 // Financeiro › Controle de Inadimplentes: títulos vencidos por cliente (Questor), com juros e multa.
 import { Fragment, useEffect, useMemo, useState } from "react";
 
-interface Titulo { id: string; documento: string; descricao: string; competencia: string; vencimento: string; valor_original: number; valor_atualizado: number; dias_atraso: number; situacao: string }
+interface Titulo { id: string; documento: string; descricao: string; competencia: string; vencimento: string; valor_original: number; valor_atualizado: number; multa?: number; juros?: number; dias_atraso: number; situacao: string }
 interface ModuloBloq { codigo: number; nome: string; situacao?: number | string }
 interface Cliente {
   codigocliente: number; codigoempresa: number | null; cnpj: string; razao: string; titulos: Titulo[]; totais: { qtd: number; valor_original: number; valor_atualizado: number };
@@ -206,6 +206,7 @@ export default function Inadimplentes() {
     return {
       ...c, tit, maior: tit[0]?.dias_atraso ?? 0,
       original: tit.reduce((s, t) => s + t.valor_original, 0), atualizado: tit.reduce((s, t) => s + t.valor_atualizado, 0),
+      multa: tit.reduce((s, t) => s + (t.multa ?? 0), 0), juros: tit.reduce((s, t) => s + (t.juros ?? 0), 0),
     };
   }).filter((c) => c.tit.length), [clientes]);
 
@@ -241,12 +242,13 @@ export default function Inadimplentes() {
   const tot = useMemo(() => ({
     bloqueados: visiveis.filter((c) => c.bloqueado).length, clientes: visiveis.length, titulos: visiveis.reduce((s, c) => s + c.tit.length, 0),
     original: visiveis.reduce((s, c) => s + c.original, 0), atualizado: visiveis.reduce((s, c) => s + c.atualizado, 0),
+    multa: visiveis.reduce((s, c) => s + c.multa, 0), juros: visiveis.reduce((s, c) => s + c.juros, 0),
   }), [visiveis]);
 
   function exportar() {
-    const cab = ["Escritório", "Cód. empresa", "Razão social", "CNPJ/CPF", "Bloqueado", "Documento", "Descrição", "Competência", "Vencimento", "Dias de atraso", "Valor original", "Valor atualizado"];
+    const cab = ["Escritório", "Cód. empresa", "Razão social", "CNPJ/CPF", "Bloqueado", "Documento", "Descrição", "Competência", "Vencimento", "Dias de atraso", "Valor original", "Multa", "Juros", "Valor atualizado"];
     const v = (n: number) => n.toFixed(2).replace(".", ",");
-    const linhasCsv = visiveis.flatMap((c) => c.tit.map((t) => [ESCRITORIOS[c.escritorio ?? 1], c.codigoempresa ?? "", c.razao, doc(c.cnpj), c.bloqueado ? "Sim" : "Não", t.documento, t.descricao, t.competencia, dt(t.vencimento), t.dias_atraso, v(t.valor_original), v(t.valor_atualizado)]));
+    const linhasCsv = visiveis.flatMap((c) => c.tit.map((t) => [ESCRITORIOS[c.escritorio ?? 1], c.codigoempresa ?? "", c.razao, doc(c.cnpj), c.bloqueado ? "Sim" : "Não", t.documento, t.descricao, t.competencia, dt(t.vencimento), t.dias_atraso, v(t.valor_original), v(t.multa ?? 0), v(t.juros ?? 0), v(t.valor_atualizado)]));
     const csv = [cab, ...linhasCsv].map((l) => l.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
@@ -268,6 +270,8 @@ export default function Inadimplentes() {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
         <Card r="Clientes inadimplentes" v={String(tot.clientes)} s={`${tot.titulos} título(s) vencido(s) · ${tot.bloqueados} bloqueado(s) no Questor`} />
         <Card r="Valor original" v={brl(tot.original)} />
+        <Card r="Multa" v={brl(tot.multa)} />
+        <Card r="Juros" v={brl(tot.juros)} />
         <Card r="Valor com juros e multa" v={brl(tot.atualizado)} cor="#e5484d" />
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -352,7 +356,7 @@ export default function Inadimplentes() {
                     <td colSpan={6} style={{ padding: "6px 10px 12px 28px", background: "var(--surface-2, rgba(127,127,127,.06))" }}>
                       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
                         <thead><tr style={{ color: "var(--muted)" }}>
-                          {["Documento", "Descrição", "Competência", "Vencimento", "Atraso", "Original", "Com juros"].map((h, i) => <th key={h} style={{ padding: "4px 6px", textAlign: i >= 4 ? "right" : "left", fontWeight: 500 }}>{h}</th>)}
+                          {["Documento", "Descrição", "Competência", "Vencimento", "Atraso", "Original", "Multa", "Juros", "Atualizado"].map((h, i) => <th key={h} style={{ padding: "4px 6px", textAlign: i >= 4 ? "right" : "left", fontWeight: 500 }}>{h}</th>)}
                         </tr></thead>
                         <tbody>
                           {c.tit.map((t) => (
@@ -363,6 +367,8 @@ export default function Inadimplentes() {
                               <td style={{ padding: "3px 6px" }}>{dt(t.vencimento)}</td>
                               <td style={{ padding: "3px 6px", textAlign: "right", color: corAtraso(t.dias_atraso) }}>{t.dias_atraso} d</td>
                               <td style={{ padding: "3px 6px", textAlign: "right" }}>{brl(t.valor_original)}</td>
+                              <td style={{ padding: "3px 6px", textAlign: "right" }}>{brl(t.multa ?? 0)}</td>
+                              <td style={{ padding: "3px 6px", textAlign: "right" }}>{brl(t.juros ?? 0)}</td>
                               <td style={{ padding: "3px 6px", textAlign: "right" }}>{brl(t.valor_atualizado)}</td>
                             </tr>
                           ))}

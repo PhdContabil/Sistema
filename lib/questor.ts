@@ -130,7 +130,7 @@ export interface SocioContratoQuestor {
 // ---- Financeiro: títulos a receber em aberto (relatório Inadimplentes e Contas a Receber) ----
 export interface TituloAberto {
   id: string; documento: string; descricao: string; competencia: string; vencimento: string;
-  valor_original: number; valor_atualizado: number; dias_atraso: number; situacao: "VENCIDO" | "A_VENCER";
+  valor_original: number; valor_atualizado: number; multa?: number; juros?: number; dias_atraso: number; situacao: "VENCIDO" | "A_VENCER";
 }
 export interface ClienteTitulos {
   codigocliente: number; codigoempresa: number | null; cnpj: string; razao: string;
