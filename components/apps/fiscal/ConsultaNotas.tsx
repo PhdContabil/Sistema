@@ -7,7 +7,10 @@ import { useEffect, useMemo, useState } from "react";
 import JSZip from "jszip";
 import { st, Campo, Tabela, Modal, brl, dt, fmtDoc } from "../mei/ui";
 
-interface EmpresaCons { codigoempresa: number; nome: string; cnpj: string }
+interface EmpresaCons { codigoempresa: number; nome: string; cnpj: string; cert_validade?: string | null; cert_titular?: string | null }
+/** Certificado do cliente no prazo: a consulta usa ele; senão, a procuração da PHD. */
+const certOk = (e: EmpresaCons) => !!e.cert_validade && Date.parse(e.cert_validade) > Date.now();
+const fmtData = (v?: string | null) => (v ? new Date(v).toLocaleDateString("pt-BR") : "");
 interface EmpresaLista { codigoempresa: number; nome: string; cnpj: string }
 interface Nota {
   nsu: number; chave: string; numero: string; competencia: string; emissao: string;
@@ -77,6 +80,37 @@ export default function ConsultaNotas() {
     if (r.ok) { setEmpresas(j.empresas ?? []); if (emp?.codigoempresa === e.codigoempresa) { setEmp(null); setNotas([]); } }
   }
 
+  const [certPara, setCertPara] = useState<EmpresaCons | null>(null);
+  const [certSenha, setCertSenha] = useState("");
+  const [certArq, setCertArq] = useState<File | null>(null);
+  const [certMsg, setCertMsg] = useState("");
+  async function enviarCert() {
+    if (!certPara || !certArq) return;
+    setCertMsg("Conferindo o certificado…");
+    const fd = new FormData();
+    fd.append("codigoempresa", String(certPara.codigoempresa)); fd.append("arquivo", certArq); fd.append("senha", certSenha);
+    const r = await fetch("/api/fiscal/nfse/consulta", { method: "POST", body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setCertMsg(j.error ?? "Falha ao enviar o certificado."); return; }
+    atualizarEmpresas(j.empresas ?? []);
+    setCertPara(null); setCertSenha(""); setCertArq(null); setCertMsg("");
+    setMsg(`Certificado de ${j.cert?.titular ?? ""} guardado (vence ${fmtData(j.cert?.validade)}). As consultas dessa empresa passam a usar ele.`);
+  }
+  async function removerCert(e: EmpresaCons) {
+    if (!confirm(`Remover o certificado de ${e.nome}? A consulta volta a usar a procuração da PHD.`)) return;
+    const r = await fetch("/api/fiscal/nfse/consulta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "remover_cert", codigoempresa: e.codigoempresa }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) atualizarEmpresas(j.empresas ?? []); else setErro(j.error ?? "Falha.");
+  }
+  function atualizarEmpresas(lst: EmpresaCons[]) {
+    setEmpresas(lst);
+    setEmp((atual) => (atual ? lst.find((x) => x.codigoempresa === atual.codigoempresa) ?? atual : atual));
+  }
+  const seloCert = (e: EmpresaCons) => certOk(e)
+    ? <span style={{ fontSize: 12, color: "var(--ok)" }} title={e.cert_titular ?? ""}>certificado do cliente · vence {fmtData(e.cert_validade)}</span>
+    : e.cert_validade ? <span style={{ fontSize: 12, color: "var(--div)" }}>certificado vencido em {fmtData(e.cert_validade)} · usando procuração PHD</span>
+    : <span style={{ ...st.mut, fontSize: 12 }}>procuração PHD</span>;
+
   function escolher(e: EmpresaCons) { setEmp(e); setNotas([]); setPerConsultado(null); setSel(new Set()); setErro(""); setMsg(""); }
 
   async function consultar() {
@@ -93,6 +127,7 @@ export default function ConsultaNotas() {
         const j = await r.json();
         if (!r.ok) { setErro(j.error ?? `Erro ${r.status}`); break; }
         todas.push(...(j.notas as Nota[]));
+        if (volta === 0 && j.aviso) setMsg(j.aviso);
         (j.canceladas as string[]).forEach((c) => canc.add(c.replace(/\D/g, "")));
         setNotas(todas.map((n) => ({ ...n, cancelada: canc.has(n.chave) })));
         if (!j.incompleto) break;
@@ -244,9 +279,11 @@ export default function ConsultaNotas() {
           <button style={st.btn} onClick={() => setGerir(!gerir)}>{gerir ? "Fechar lista" : `Gerenciar empresas (${empresas.length})`}</button>
           <button style={st.btnP} onClick={() => setCadAberto(true)}>+ Cadastrar empresa</button>
         </div>
-        {gerir && <div style={{ marginTop: 12, maxHeight: 320, overflowY: "auto" }}><Tabela cab={["Cód.", "Empresa", "CNPJ", ""]} linhas={empFiltradas.map((e) => [
-          e.codigoempresa, e.nome, fmtDoc(e.cnpj),
+        {gerir && <div style={{ marginTop: 12, maxHeight: 320, overflowY: "auto" }}><Tabela cab={["Cód.", "Empresa", "CNPJ", "Consulta por", ""]} linhas={empFiltradas.map((e) => [
+          e.codigoempresa, e.nome, fmtDoc(e.cnpj), seloCert(e),
           <span key="a" style={{ display: "flex", gap: 6, whiteSpace: "nowrap" }}>
+            <button style={{ ...st.btn, padding: "4px 10px" }} onClick={() => { setCertPara(e); setCertMsg(""); setCertSenha(""); setCertArq(null); }}>{e.cert_validade ? "Trocar certificado" : "Enviar certificado"}</button>
+            {e.cert_validade && <button style={{ ...st.btn, padding: "4px 10px" }} onClick={() => removerCert(e)}>Tirar certificado</button>}
             <button style={{ ...(emp?.codigoempresa === e.codigoempresa ? st.btnP : st.btn), padding: "4px 10px" }} disabled={!!carregando} onClick={() => escolher(e)}>{emp?.codigoempresa === e.codigoempresa ? "Selecionada" : "Selecionar"}</button>
             <button style={{ ...st.btn, padding: "4px 10px" }} onClick={() => remover(e)}>Remover</button>
           </span>,
@@ -255,7 +292,11 @@ export default function ConsultaNotas() {
 
       {emp && (
         <div style={st.card}>
-          <h3 style={{ margin: "0 0 10px", fontSize: 15 }}>{emp.codigoempresa} - {emp.nome} · {fmtDoc(emp.cnpj)}</h3>
+          <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", margin: "0 0 10px" }}>
+            <h3 style={{ margin: 0, fontSize: 15 }}>{emp.codigoempresa} - {emp.nome} · {fmtDoc(emp.cnpj)}</h3>
+            {seloCert(emp)}
+            <button style={{ ...st.btn, padding: "2px 8px", fontSize: 12 }} onClick={() => { setCertPara(emp); setCertMsg(""); setCertSenha(""); setCertArq(null); }}>{emp.cert_validade ? "Trocar certificado" : "Enviar certificado do cliente"}</button>
+          </div>
           <div style={{ ...st.bar, paddingBottom: 12, borderBottom: "1px solid var(--border)" }}>
             <Campo label="Período por"><select style={st.input} value={per.campo} onChange={(e) => setPer({ ...per, campo: e.target.value })}>
               <option value="competencia">Data de competência</option><option value="emissao">Data de emissão</option></select></Campo>
@@ -335,6 +376,18 @@ export default function ConsultaNotas() {
             ["Valor líquido", brl(detalhe.retencoes?.liquido || detalhe.valor - (detalhe.retencoes?.total ?? 0))],
           ]} />
           {(detalhe.retencoes?.iss ?? 0) > 0 && <p style={{ ...st.mut, marginBottom: 0 }}>{detalhe.tipo === "recebida" ? "ISS retido pela empresa como tomadora: precisa ser recolhido em guia do município." : "ISS retido pelo tomador: não entra no DAS/guia da empresa."}</p>}
+        </Modal>
+      )}
+      {certPara && (
+        <Modal titulo={`Certificado A1 · ${certPara.nome}`} fechar={() => setCertPara(null)}>
+          <p style={st.mut}>Com o certificado do próprio cliente, a consulta ao Portal Nacional é feita como a empresa e traz notas que pela procuração da PHD às vezes ficam de fora. Enquanto estiver no prazo, as consultas dessa empresa usam ele; vencido ou removido, voltam para a procuração da PHD. O arquivo e a senha ficam guardados cifrados.</p>
+          <Campo label="Arquivo (.pfx ou .p12)"><input type="file" accept=".pfx,.p12" onChange={(e) => setCertArq(e.target.files?.[0] ?? null)} /></Campo>
+          <Campo label="Senha do certificado"><input type="password" autoComplete="new-password" style={st.input} value={certSenha} onChange={(e) => setCertSenha(e.target.value)} /></Campo>
+          {certMsg && <p style={{ color: /Conferindo/.test(certMsg) ? "var(--muted)" : "var(--div)" }}>{certMsg}</p>}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 10 }}>
+            <button style={st.btn} onClick={() => setCertPara(null)}>Cancelar</button>
+            <button style={st.btnP} disabled={!certArq || !certSenha} onClick={enviarCert}>Salvar certificado</button>
+          </div>
         </Modal>
       )}
       {cadAberto && (
