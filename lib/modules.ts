@@ -84,6 +84,7 @@ export const MODULES: ModuleDef[] = [
       { name: "Termo de Confissão de Dívida", desc: "Gera o contrato com as empresas e os boletos em aberto, em PDF.", href: "/m/financeiro/confissao-divida" },
       { name: "Controle de Inadimplentes", desc: "Clientes com honorários vencidos, com juros e multa, por faixa de atraso.", href: "/m/financeiro/inadimplentes" },
       { name: "Contas a Pagar", desc: "Faturas e boletos a pagar: lê o código de barras e mostra o que vence.", href: "/m/financeiro/contas-pagar" },
+      { name: "Conferência MEI", desc: "Espelho da conferência do setor MEI: divergências e o OK da Carla.", href: "/m/financeiro/conferencia-mei" },
       { name: "Contas a Receber", desc: "Controle de recebimentos e inadimplência." },
       { name: "Fluxo de Caixa", desc: "Projeção de entradas e saídas por período." },
       { name: "Conciliação Bancária", desc: "Cruzamento automático de extratos." },
@@ -127,6 +128,7 @@ export const MODULES: ModuleDef[] = [
     apps: [
       { name: "Painel MEI", desc: "Indicadores da carteira, direto do Power BI.", href: "/m/mei/painel" },
       { name: "Sistema MEI", desc: "Clientes, ficha, avulsos, notas e relatórios da carteira MEI. Setor MEI, Diretoria e T.I.", href: "/m/mei/sistema" },
+      { name: "Conferência Financeiro", desc: "Mensalidades MEI no Financeiro x carteira do setor: divergências e OK da competência.", href: "/m/mei/conferencia-financeiro" },
     ],
   },
   {
