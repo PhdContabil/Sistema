@@ -212,8 +212,10 @@ export async function capturarNotas(cnpjEntrada: string, nsuInicial = 0, orcamen
       notas.push(nota);
     }
     if (limite && notasPag > 0 && dentro === 0) { passou = true; break; }
-    if (maior < nsu) break;
-    nsu = maior + 1;
+    // O ADN devolve os documentos DEPOIS do NSU pedido (DFe/50 traz 51…100): a próxima
+    // página parte do maior NSU recebido. Com "maior + 1" pulava um documento a cada página.
+    if (maior <= nsu) break;
+    nsu = maior;
     if (lote.length < 50) break;
   }
   return { notas, canceladas, proximoNsu: nsu, incompleto: incompleto && !passou, origem, aviso };
