@@ -3,13 +3,13 @@
 // pendentes, guarda o PDF), rodada noturna em lotes e envio ao Zen
 // (Tributário › Retenções Municipais) e ao Tareffa.
 import crypto from "node:crypto";
-import { jsPDF } from "jspdf";
 import { db } from "@/lib/nfse/procuracao";
 import { cifrar, decifrar } from "@/lib/nfse/empresas";
 import { entrar, contribuintes, listarGuias, emitirGuia, pdfDaGuia, PrefeituraSpError, type GuiaSp } from "./iss-sp-portal";
 import { consultarCategorias, consultarCliente, uploadArquivo, importarDocumento, hasQuestorZenToken, ClienteNaoEncontradoError, QuestorZenError } from "@/lib/questor-zen";
 import { acharCategoria, listarCategorias, type NoCategoria } from "@/lib/dare-sp-zen-formato";
 import { publicarNoTareffa, tareffaConfigurado } from "@/lib/tareffa-documentos";
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 const BUCKET = "iss-sp-guias";
 const dig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
@@ -385,16 +385,20 @@ export async function enviarAoZen(id: number): Promise<string | null> {
 /** Palavra-chave que o Tareffa usa para reconhecer o documento da guia de ISS SP. */
 export const CHAVE_TAREFFA_ISS = "DAMSPISS";
 
-/** PDF simples só com os dados que o Tareffa lê para identificar e dar baixa na tarefa. */
-function pdfTareffa(g: GuiaIssSp & { iss_sp_empresas: { nome: string; cnpj: string } }): Buffer {
+/**
+ * A própria guia (é ela que o Tareffa manda ao cliente), com uma linha carimbada no
+ * rodapé da 1ª página que o Tareffa lê para identificar e dar baixa na tarefa.
+ */
+async function pdfTareffa(g: GuiaIssSp & { iss_sp_empresas: { nome: string; cnpj: string } }): Promise<Buffer> {
   const c = dig(g.iss_sp_empresas.cnpj);
-  const cnpj = c.length === 14 ? c.replace(/(d{2})(d{3})(d{3})(d{4})(d{2})/, "$1.$2.$3/$4-$5") : c;
-  const doc = new jsPDF({ unit: "mm", format: "a4" });
-  doc.setFont("helvetica", "normal").setFontSize(14);
-  [CHAVE_TAREFFA_ISS, `CNPJ: ${cnpj}`, `Competencia: ${compBR(g.competencia)}`, `Valor: R$ ${(g.valor ?? 0).toFixed(2).replace(".", ",")}`,
-    `Vencimento: ${g.vencimento ? g.vencimento.split("-").reverse().join("/") : ""}`, `Guia DAMSP: ${g.numero_guia}`, `Empresa: ${g.iss_sp_empresas.nome}`]
-    .forEach((t, i) => doc.text(t, 20, 25 + i * 10));
-  return Buffer.from(doc.output("arraybuffer"));
+  const cnpj = c.length === 14 ? c.replace(/([0-9]{2})([0-9]{3})([0-9]{3})([0-9]{4})([0-9]{2})/, "$1.$2.$3/$4-$5") : c;
+  const linha = [CHAVE_TAREFFA_ISS, `CNPJ: ${cnpj}`, `Competencia: ${compBR(g.competencia)}`, `Valor: R$ ${(g.valor ?? 0).toFixed(2).replace(".", ",")}`,
+    `Vencimento: ${g.vencimento ? g.vencimento.split("-").reverse().join("/") : ""}`].join("  ");
+  const doc = await PDFDocument.load(await baixarPdfGuardado(g.pdf_path!), { ignoreEncryption: true });
+  const pag = doc.getPage(0);
+  const fonte = await doc.embedFont(StandardFonts.Helvetica);
+  pag.drawText(linha, { x: 20, y: 8, size: 7, font: fonte, color: rgb(0.35, 0.35, 0.35) });
+  return Buffer.from(await doc.save());
 }
 
 export async function enviarAoTareffa(id: number): Promise<string | null> {
@@ -403,7 +407,7 @@ export async function enviarAoTareffa(id: number): Promise<string | null> {
     const g = await guiaComEmpresa(id);
     if (!g.pdf_path) throw new Error("Guia sem PDF.");
     const nome = `${tituloIss(g.competencia).replace("/", "-")} ${dig(g.iss_sp_empresas.cnpj)}.pdf`;
-    const r = await publicarNoTareffa(nome, pdfTareffa(g));
+    const r = await publicarNoTareffa(nome, await pdfTareffa(g));
     await db().from("iss_sp_guias").update({ tareffa_documento_id: r.documentoId, tareffa_erro: null, tareffa_em: new Date().toISOString() }).eq("id", id);
     return null;
   } catch (e) {
