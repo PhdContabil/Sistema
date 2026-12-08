@@ -26,6 +26,9 @@ export interface Vaga {
   aberta: boolean; created_at: string;
   total_respostas?: number;
   confidencial?: boolean; divulgada_em?: string | null; divulgacao_erro?: string | null;
+  regime?: string | null; modalidade?: string | null; horario?: string | null;
+  local_trabalho?: string | null; remuneracao?: string | null;
+  beneficios?: string[] | null; beneficios_obs?: string | null;
 }
 export interface Resposta {
   id: string; vaga_id: string; tipo: "interesse" | "indicacao";

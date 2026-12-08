@@ -49,6 +49,8 @@ export interface Secao {
   nota?: string;
   /** Arquivos para baixar, listados no fim da tela. */
   anexos?: Anexo[];
+  /** Título acima dos anexos. Padrão: "Para baixar". */
+  rotuloAnexos?: string;
 }
 
 export interface Anexo {
@@ -98,11 +100,7 @@ export const AREAS: AreaPessoas[] = [
     cor: "oklch(0.62 0.13 150)",
     secoes: [
       { id: "equipe", titulo: "Setor e Nome", resumo: "Relação das pessoas organizada por setor.", especial: "pessoas" },
-      { id: "meu-perfil", titulo: "Meu perfil", resumo: "Preencha seus dados: foto, histórico, formação, cursos e gostos.", rota: "/m/pessoas/meu-perfil" },
-      { id: "sobre-mim", titulo: "Sobre mim", resumo: "Apresente-se: gostos, hobbies e curiosidades.", rota: "/m/pessoas/meu-perfil" },
-      { id: "formacao", titulo: "Formação acadêmica", resumo: "Cadastre suas formações, com grau, instituição e período.", rota: "/m/pessoas/meu-perfil" },
-      { id: "cursos", titulo: "Cursos e eventos", resumo: "Cursos, congressos, seminários e apresentações.", rota: "/m/pessoas/meu-perfil" },
-      { id: "espaco-cultural", titulo: "Espaço cultural", resumo: "Livros, feiras e apresentações que fazem parte da sua história.", rota: "/m/pessoas/meu-perfil" },
+      { id: "meu-perfil", titulo: "Meu perfil", resumo: "Foto, sobre mim, formação acadêmica, cursos e eventos e espaço cultural — tudo num lugar só.", rota: "/m/pessoas/meu-perfil" },
     ],
   },
   {
@@ -114,7 +112,19 @@ export const AREAS: AreaPessoas[] = [
       { id: "reunioes", titulo: "Reuniões", resumo: "Agenda de reuniões: data, local e horário.", rota: "/m/pessoas/reunioes" },
       {
         id: "confraternizacao", titulo: "Confraternização", resumo: "Agenda dos encontros e álbum de fotos.",
-        itens: [{ id: "agenda", titulo: "Agenda e fotos", resumo: "Datas dos encontros e arquivo de fotos.", pendente: true, nota: "Preenchido manualmente." }],
+        itens: [{
+          id: "agenda", titulo: "Agenda e fotos", resumo: "Datas dos encontros e arquivo de fotos.",
+          // Fotos ficam no SharePoint (site Pessoas), não no Núcleo: o
+          // armazenamento do Supabase é pequeno demais pra álbum de evento.
+          texto: "As fotos dos nossos encontros ficam guardadas no SharePoint da PHD, numa pasta para cada evento. Clique abaixo para abrir o álbum (entre com o seu login da PHD, se pedir).",
+          rotuloAnexos: "Álbum de fotos",
+          anexos: [{
+            titulo: "Fotos dos eventos PHD",
+            descricao: "Pasta no SharePoint, site Pessoas, uma subpasta por evento.",
+            href: "https://phdcontabil.sharepoint.com/sites/Pessoas/Documentos%20Compartilhados/Eventos%20PHD",
+            formato: "FOTOS",
+          }],
+        }],
       },
     ],
   },

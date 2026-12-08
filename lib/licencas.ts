@@ -33,6 +33,9 @@ export interface LicencaEmpresa {
   ativa_questor: boolean;
   /** MEI não entra neste controle (o setor MEI tem o seu próprio). Marcado pelo sync com a lista de MEI do Questor. */
   mei: boolean;
+  /** Tirada do painel à mão (ex.: empresa baixada). Some das telas e do relatório; a sincronização não desfaz. */
+  excluida: boolean;
+  excluida_motivo: string | null;
   origem: string;
   a_preencher: boolean;
   ordem: number;
@@ -41,7 +44,7 @@ export interface LicencaEmpresa {
 
 export interface ConselhoCnae { cnae: string; conselho: string }
 
-const COLUNAS = "id, aba, cod_empresa, filial, empresa, cnpj, municipio, uf, cnae, visa, cli, municipal, conselho, inscricao, observacoes, atividade, tipo_atividade, estabelecimento, conselho_venc, ativa_questor, mei, origem, a_preencher, ordem, atualizado_em";
+const COLUNAS = "id, aba, cod_empresa, filial, empresa, cnpj, municipio, uf, cnae, visa, cli, municipal, conselho, inscricao, observacoes, atividade, tipo_atividade, estabelecimento, conselho_venc, ativa_questor, mei, excluida, excluida_motivo, origem, a_preencher, ordem, atualizado_em";
 
 export async function listarLicencas(): Promise<{ empresas: LicencaEmpresa[]; conselhos: ConselhoCnae[]; atualizadoEm: string | null }> {
   const cli = db();
@@ -130,6 +133,27 @@ export async function atualizarLicenca(id: number, alt: AlteracaoLicenca, email:
   })));
   if (e3) throw new Error(`Salvou, mas falhou ao registrar o histórico: ${e3.message}`);
   return salvo as unknown as LicencaEmpresa;
+}
+
+/** Tira a empresa do painel (não apaga: marca `excluida`, e fica no histórico). */
+export async function excluirLicenca(id: number, motivo: string, email: string): Promise<void> {
+  const limpo = motivo.trim();
+  if (!limpo) throw new ErroLicenca("Informe o motivo da exclusão.");
+  if (limpo.length > 300) throw new ErroLicenca("Motivo muito longo.");
+  const cli = db();
+  const { data: atual, error } = await cli.from("licencas_empresas").select("id, cod_empresa, filial, empresa, excluida").eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!atual) throw new ErroLicenca("Empresa não encontrada no controle.", 404);
+  if (atual.excluida) return;
+  const { error: e2 } = await cli.from("licencas_empresas").update({
+    excluida: true, excluida_motivo: limpo, excluida_em: new Date().toISOString(), excluida_por: email,
+  }).eq("id", id);
+  if (e2) throw new Error(e2.message);
+  const { error: e3 } = await cli.from("licencas_historico").insert({
+    licenca_id: id, cod_empresa: atual.cod_empresa, filial: atual.filial, empresa: atual.empresa,
+    campo: "exclusao", valor_antes: null, valor_depois: `Excluída do painel: ${limpo}`, usuario: email,
+  });
+  if (e3) throw new Error(`Excluiu, mas falhou ao registrar o histórico: ${e3.message}`);
 }
 
 export interface LinhaHistorico { id: number; campo: string; valor_antes: string | null; valor_depois: string | null; usuario: string | null; em: string }
@@ -264,7 +288,7 @@ export async function enviarRelatorioVencimentos(opts: { para?: string[]; dias?:
   if (para.length === 0) return { itens: 0, enviados: [], falhas: [], aviso: "Nenhum destinatário configurado (app_config.licencas_relatorio_destinos)." };
 
   const { empresas } = await listarLicencas();
-  const ativas = empresas.filter((e) => e.aba === "medicos" || (e.ativa_questor && !e.mei));
+  const ativas = empresas.filter((e) => !e.excluida && (e.aba === "medicos" || (e.ativa_questor && !e.mei)));
   const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const itens = vencimentosProximos(ativas, hoje, dias);
   const jaVencidas = ativas.filter((e) => e.aba === "todas" && situacaoEmpresa(e, hoje, dias).geral === "vencida").length;

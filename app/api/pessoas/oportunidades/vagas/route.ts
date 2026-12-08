@@ -13,7 +13,10 @@ function dados(body: Record<string, unknown>) {
   for (const k of ["titulo", "area", "nivel", "descricao"]) {
     if (body[k] !== undefined) out[k] = String(body[k] ?? "").trim().slice(0, k === "descricao" ? 5000 : 200);
   }
-  for (const k of ["atribuicoes", "conhecimentos", "habilidades"]) {
+  for (const k of ["regime", "modalidade", "horario", "local_trabalho", "remuneracao", "beneficios_obs"]) {
+    if (body[k] !== undefined) out[k] = String(body[k] ?? "").trim().slice(0, 200) || null;
+  }
+  for (const k of ["atribuicoes", "conhecimentos", "habilidades", "beneficios"]) {
     if (body[k] !== undefined) out[k] = normalizarLista(body[k]);
   }
   if (body.aberta !== undefined) out.aberta = !!body.aberta;

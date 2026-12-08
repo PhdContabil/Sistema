@@ -10,6 +10,70 @@ interface Vaga {
   id: string; titulo: string; area: string; nivel: string; descricao: string;
   atribuicoes: string[]; conhecimentos: string[]; habilidades: string[]; aberta: boolean; created_at: string;
   confidencial?: boolean; divulgada_em?: string | null; divulgacao_erro?: string | null; total_respostas?: number;
+  regime?: string | null; modalidade?: string | null; horario?: string | null;
+  local_trabalho?: string | null; remuneracao?: string | null;
+  beneficios?: string[] | null; beneficios_obs?: string | null;
+}
+
+// Ícones de linha (SVG 24x24) — mesmos do PDF.
+const ICONES: Record<string, React.ReactNode> = {
+  calendario: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>,
+  relogio: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  documento: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 15h6M9 18h4" /></>,
+  local: <><path d="M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11z" /><circle cx="12" cy="10" r="2" /></>,
+  cifrao: <><circle cx="12" cy="12" r="9" /><path d="M15 9c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2.2 0 3 6 1.6 6 4.6 0 1.4-1.3 2.2-3 2.2-1.5 0-2.6-.6-3.1-1.6M12 6v1.5M12 16.5V18" /></>,
+  presente: <><rect x="3" y="8" width="18" height="4" /><path d="M5 12v9h14v-9M12 8v13M12 8C10 4 7 4 7 6.5S12 8 12 8zM12 8c2-4 5-4 5-1.5S12 8 12 8z" /></>,
+  onibus: <><rect x="5" y="3" width="14" height="15" rx="2" /><path d="M5 8h14M5 12h14M7 18v3M17 18v3" /><circle cx="8.5" cy="15" r=".8" /><circle cx="15.5" cy="15" r=".8" /></>,
+  talheres: <><path d="M5 3v6h5V3M7.5 3v18M17 21V3c2 1.5 2.5 4 2.5 6.5V12H17" /></>,
+  saude: <><path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z" /><path d="M7 11h2.5l1.5-2.5 2 5 1.5-2.5H17" /></>,
+  dente: <path d="M7 3c-2.5 0-4 2-4 4.5 0 2.5 1.5 4 2 6.5l1 6c.2 1 1.5 1 1.8 0l1.5-5c.4-1.3 2-1.3 2.4 0l1.5 5c.3 1 1.6 1 1.8 0l1-6c.5-2.5 2-4 2-6.5C21 5 19.5 3 17 3c-2 0-3 1-5 1S9 3 7 3z" />,
+  escudo: <><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></>,
+  xicara: <><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M3 21h15M8 3v3M12 3v3" /></>,
+  haltere: <><path d="M7 12h10M2 10v4M22 10v4" /><rect x="4" y="7" width="3" height="10" rx="1" /><rect x="17" y="7" width="3" height="10" rx="1" /></>,
+  check: <><circle cx="12" cy="12" r="9" /><path d="M8 12l3 3 5-6" /></>,
+};
+const Ico = ({ n }: { n: string }) => <svg viewBox="0 0 24 24" aria-hidden="true">{ICONES[n] ?? ICONES.check}</svg>;
+function iconeBeneficio(b: string): string {
+  const s = b.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  if (/odonto|dent/.test(s)) return "dente";
+  if (/saude|medic/.test(s)) return "saude";
+  if (/\bvt\b|transporte|onibus|fretado/.test(s)) return "onibus";
+  if (/\bv[ra]\b|refei|alimenta/.test(s)) return "talheres";
+  if (/seguro/.test(s)) return "escudo";
+  if (/cafe|lanche/.test(s)) return "xicara";
+  if (/plr|particip|bonus|lucro/.test(s)) return "cifrao";
+  if (/gym|totalpass|academia|wellhub/.test(s)) return "haltere";
+  return "check";
+}
+
+function InfoBeneficios({ vaga }: { vaga: Vaga }) {
+  const info = ([
+    ["calendario", "Modalidade", vaga.modalidade], ["relogio", "Horário", vaga.horario],
+    ["documento", "Regime de contratação", vaga.regime], ["local", "Local", vaga.local_trabalho],
+    ["cifrao", "Remuneração", vaga.remuneracao],
+  ] as [string, string, string | null | undefined][]).filter((x) => (x[2] ?? "").trim());
+  const ben = (vaga.beneficios ?? []).map((b) => b.trim()).filter(Boolean);
+  const obs = (vaga.beneficios_obs ?? "").trim();
+  return (
+    <>
+      {info.length > 0 && (
+        <section className="opv-sec">
+          <h3>Informações da vaga</h3>
+          <div className="opv-info">
+            {info.map(([ic, rot, val]) => <div key={rot}><Ico n={ic} /><div><b>{rot}</b><span>{val}</span></div></div>)}
+          </div>
+        </section>
+      )}
+      {ben.length > 0 && (
+        <section className="opv-sec opv-ben">
+          <div className="opv-ben-tit"><Ico n="presente" /><div><h3>Benefícios</h3>{obs && <em>{obs.replace(/\.?$/, ".")}</em>}</div></div>
+          <div className="opv-ben-grade">
+            {ben.map((b) => <div key={b}><Ico n={iconeBeneficio(b)} /><span>{b}</span></div>)}
+          </div>
+        </section>
+      )}
+    </>
+  );
 }
 interface Resposta {
   id: string; vaga_id: string; tipo: "interesse" | "indicacao"; autor_email: string; autor_nome: string | null;
@@ -139,6 +203,7 @@ function DetalheVaga({ vaga, voltar }: { vaga: Vaga; voltar: () => void }) {
         </ul>
         {vaga.descricao && <p className="opv-desc">{vaga.descricao}</p>}
       </section>
+      <InfoBeneficios vaga={vaga} />
       <Lista titulo="Atribuições do cargo" itens={vaga.atribuicoes} />
       <Lista titulo="Conhecimentos necessários" itens={vaga.conhecimentos} />
       <Lista titulo="Habilidades e atitudes" itens={vaga.habilidades} />
@@ -318,7 +383,8 @@ function LinhaResposta({ r, vaga }: { r: Resposta; vaga: string }) {
   );
 }
 
-const VAZIA = { id: "", titulo: "", area: "", nivel: "", descricao: "", atribuicoes: "", conhecimentos: "", habilidades: "", aberta: true, confidencial: true };
+const VAZIA = { id: "", titulo: "", area: "", nivel: "", descricao: "", atribuicoes: "", conhecimentos: "", habilidades: "", aberta: true, confidencial: true,
+  regime: "", modalidade: "", horario: "", local_trabalho: "", remuneracao: "", beneficios: "", beneficios_obs: "" };
 type Edicao = typeof VAZIA;
 
 function GestaoVagas({ vagas }: { vagas: Vaga[] }) {
@@ -328,7 +394,9 @@ function GestaoVagas({ vagas }: { vagas: Vaga[] }) {
 
   function editar(v: Vaga) {
     setErro("");
-    setEd({ ...v, atribuicoes: v.atribuicoes.join("\n"), conhecimentos: v.conhecimentos.join("\n"), habilidades: v.habilidades.join("\n"), confidencial: v.confidencial !== false });
+    setEd({ ...v, atribuicoes: v.atribuicoes.join("\n"), conhecimentos: v.conhecimentos.join("\n"), habilidades: v.habilidades.join("\n"), confidencial: v.confidencial !== false,
+      regime: v.regime ?? "", modalidade: v.modalidade ?? "", horario: v.horario ?? "", local_trabalho: v.local_trabalho ?? "",
+      remuneracao: v.remuneracao ?? "", beneficios: (v.beneficios ?? []).join("\n"), beneficios_obs: v.beneficios_obs ?? "" });
   }
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -368,6 +436,13 @@ function GestaoVagas({ vagas }: { vagas: Vaga[] }) {
         {campo("atribuicoes", "Atribuições do cargo (uma por linha)", true)}
         {campo("conhecimentos", "Conhecimentos necessários (um por linha)", true)}
         {campo("habilidades", "Habilidades e atitudes (uma por linha)", true)}
+        {campo("regime", "Regime de contratação (ex.: CLT)")}
+        {campo("modalidade", "Modalidade (ex.: Presencial 4 dias, Home 1 dia)")}
+        {campo("horario", "Horário (ex.: Segunda a sexta das 8h às 17h20min)")}
+        {campo("local_trabalho", "Local (ex.: Taboão da Serra - SP)")}
+        {campo("remuneracao", "Remuneração (ex.: A combinar)")}
+        {campo("beneficios", "Benefícios (um por linha)", true)}
+        {campo("beneficios_obs", "Observação dos benefícios (ex.: Sem desconto)")}
         <label className="opv-check">
           <input type="checkbox" checked={ed.aberta} onChange={(e) => setEd({ ...ed, aberta: e.target.checked })} /> Vaga aberta
         </label>

@@ -2,11 +2,37 @@
 // (PDF anexo) para geral@. Envia uma única vez (divulgada_em); reenvio só manual.
 import { supabaseAdmin } from "@/lib/societario/supabase";
 import { enviarEmail } from "./notificar";
-import { CONTATO_EMAIL, CONTATO_FONE, gerarPdfVaga, nomeArquivoVaga, type VagaPdf } from "./oportunidades-pdf";
+import { CONTATO_EMAIL, CONTATO_FONE, gerarPdfVaga, infoVaga, nomeArquivoVaga, type VagaPdf } from "./oportunidades-pdf";
 
 export const EMAIL_DIVULGACAO = "geral@phdcontabil.com.br";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+
+/** Informações da vaga (rótulo: valor) e benefícios em 2 colunas — tabelas simples p/ Outlook. */
+function blocoInfo(v: VagaPdf, F: string): string {
+  const info = infoVaga(v);
+  const ben = (v.beneficios ?? []).map((b) => b.trim()).filter(Boolean);
+  let h = "";
+  if (info.length) {
+    h += `<tr><td style="padding:18px 32px 0;${F}">
+<div style="color:#1F4E9E;font-size:13px;font-weight:bold;letter-spacing:.5px;margin-bottom:8px">INFORMAÇÕES DA VAGA</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${info.map(([, r, val]) =>
+      `<tr><td width="170" style="width:170px;padding:3px 0;color:#0F2D5C;font-size:14px;font-weight:bold;vertical-align:top;${F}">${esc(r)}:</td><td style="padding:3px 0;color:#1F2937;font-size:14px;${F}">${esc(val)}</td></tr>`).join("")}</table></td></tr>`;
+  }
+  if (ben.length) {
+    const obs = (v.beneficios_obs ?? "").trim();
+    const linhas: string[] = [];
+    for (let i = 0; i < ben.length; i += 2) {
+      const c = (b?: string) => `<td width="50%" style="width:50%;padding:3px 8px 3px 0;color:#1F2937;font-size:14px;vertical-align:top;${F}">${b ? `<span style="color:#1F4E9E">&#10003;</span>&nbsp; ${esc(b)}` : "&nbsp;"}</td>`;
+      linhas.push(`<tr>${c(ben[i])}${c(ben[i + 1])}</tr>`);
+    }
+    h += `<tr><td style="padding:16px 32px 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#EEF3FB" style="background:#EEF3FB"><tr><td style="padding:14px 18px;${F}">
+<div style="color:#0F2D5C;font-size:15px;font-weight:bold">Benefícios</div>${obs ? `<div style="color:#6B7280;font-size:12px;font-style:italic;margin-top:2px">${esc(obs.replace(/\.?$/, "."))}</div>` : ""}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:8px">${linhas.join("")}</table></td></tr></table></td></tr>`;
+  }
+  return h;
+}
 
 export function htmlDivulgacao(v: VagaPdf): string {
   const meta = [v.area ? `Área: ${esc(v.area)}` : "", v.nivel ? `Nível: ${esc(v.nivel)}` : ""].filter(Boolean).join(" &nbsp;•&nbsp; ");
@@ -21,14 +47,13 @@ export function htmlDivulgacao(v: VagaPdf): string {
 <td width="6" bgcolor="#1F4E9E" style="background:#1F4E9E;width:6px">&nbsp;</td>
 <td bgcolor="#EEF3FB" style="background:#EEF3FB;padding:14px 18px;${F}">
 <div style="color:#1F2937;font-size:19px;font-weight:bold">${esc(v.titulo)}</div>${meta ? `<div style="color:#6B7280;font-size:13px;margin-top:4px">${meta}</div>` : ""}</td></tr></table></td></tr>
-<tr><td style="padding:14px 32px 0;color:#1F2937;font-size:15px;line-height:23px;${F}">
+${blocoInfo(v, F)}<tr><td style="padding:14px 32px 0;color:#1F2937;font-size:15px;line-height:23px;${F}">
 <p style="margin:0">Os detalhes da vaga estão no <b>PDF anexo</b>.</p></td></tr>
 <tr><td style="padding:22px 32px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F7F9FD" style="background:#F7F9FD;border:1px solid #1F4E9E"><tr><td style="padding:16px 20px;${F}">
 <div style="color:#0F2D5C;font-size:16px;font-weight:bold;margin-bottom:10px">Interessou? Indique alguém ou fale com a gente:</div>
 <div style="color:#1F2937;font-size:14px;line-height:22px"><span style="color:#6B7280">E-mail:</span> <a href="mailto:${CONTATO_EMAIL}" style="color:#1F4E9E;font-weight:bold;text-decoration:none">${CONTATO_EMAIL}</a><br>
 <span style="color:#6B7280">WhatsApp:</span> <b>${CONTATO_FONE}</b></div></td></tr></table></td></tr>
-<tr><td style="padding:0 32px 26px;color:#6B7280;font-size:12px;line-height:18px;font-style:italic;${F}">Espaço confidencial: manifestar interesse não significa remanejamento imediato ou futuro, mas ajuda a PHD a conhecer seus interesses, habilidades e objetivos de desenvolvimento profissional.</td></tr>
 <tr><td bgcolor="#1F4E9E" style="background:#1F4E9E;padding:12px 32px;color:#FFFFFF;font-size:11px;${F}">PHD Contábil &bull; <a href="https://www.phdcontabil.com.br" style="color:#FFFFFF;text-decoration:none">www.phdcontabil.com.br</a> &nbsp;|&nbsp; Pessoas &amp; Desenvolvimento</td></tr>
 </table></td></tr></table>`;
 }
