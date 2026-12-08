@@ -41,6 +41,12 @@ export async function calcularDivergencias(): Promise<{ divergencias: Divergenci
       if (r.ex.length < 3) r.ex.push(`${x.codigocliente}-${String(x.cliente_nome).slice(0, 25)} | ${String(x.compldescr ?? "").slice(0, 30)} | mei=${x.codigoempresa_mei ?? "-"}`);
       resumo.set(k, r);
     }
+    for (const params of [{ codigoescrit: 2 }, { escritorio: 2 }, { codigoescrit: 893 }, { escritorio: 893 }, { todos_escritorios: "true" }] as Record<string, string | number>[]) {
+      const t = await q("/financeiro/servicos-fixos", params);
+      const d = (t.json?.dados ?? []) as ServFixo[];
+      console.log("[diag-mei-fin2]", JSON.stringify(params), "status", t.status, "n", d.length, "escrits", [...new Set(d.map((x) => x.codigoescrit))].join(","),
+        t.status !== 200 ? JSON.stringify(t.json).slice(0, 200) : "");
+    }
     console.log("[diag-mei-fin] total", todos.length, "escritorios", [...new Set(todos.map((x) => x.codigoescrit))].join(","));
     for (const [k, r] of [...resumo].sort((a, b) => b[1].comMei - a[1].comMei).slice(0, 40)) {
       console.log(`[diag-mei-fin] ${k} vigentes=${r.n} comMei=${r.comMei} :: ${r.ex.join(" || ")}`);
