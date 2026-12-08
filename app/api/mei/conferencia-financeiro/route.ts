@@ -10,7 +10,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const APP_MEI = "Sistema MEI"; // a conferência fica dentro do Sistema MEI (tela "Divergências Financeiro")
-const APP_FIN = "Conferência MEI";
 const SITUACOES = ["pendente", "ajustado", "justificado"];
 const competenciaAtual = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
 
@@ -20,7 +19,7 @@ async function quem() {
   return {
     email: user?.email?.toLowerCase() ?? "",
     edita: podeAcessarApp(nivel, "mei", APP_MEI),
-    le: podeAcessarApp(nivel, "mei", APP_MEI) || podeAcessarApp(nivel, "financeiro", APP_FIN),
+    le: podeAcessarApp(nivel, "mei", APP_MEI),
   };
 }
 
