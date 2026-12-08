@@ -275,7 +275,9 @@ export function LembreteControle({ chave, ativo }: { chave: string; ativo: boole
         type="button" role="switch" aria-checked={ativo} aria-label={ativo ? "Desligar lembrete" : "Ligar lembrete"}
         className={`dm-toggle${ativo ? " on" : ""}`} disabled={ocupado}
         onClick={async () => {
-          if (!ativo && !confirm("Ligar este lembrete? A partir da próxima rodada das 8h ele passa a ser enviado por e-mail.")) return;
+          if (!ativo && !confirm(chave === "agenda_outlook"
+            ? "Ligar? As datas passam a entrar na agenda do Outlook dos destinatários (use \"Sincronizar agora\" para não esperar as 8h30)."
+            : "Ligar este lembrete? A partir da próxima rodada das 8h ele passa a ser enviado por e-mail.")) return;
           setOcupado(true);
           const r = await chamar("/api/pessoas/datas-marcos/lembretes", "PATCH", { chave, ativo: !ativo });
           setOcupado(false);
@@ -289,10 +291,11 @@ export function LembreteControle({ chave, ativo }: { chave: string; ativo: boole
           setOcupado(true); setAviso("");
           const r = await chamar("/api/pessoas/datas-marcos/lembretes", "POST", { chave });
           setOcupado(false);
-          setAviso(r.ok ? `Prévia enviada para ${String(r.dados.para)}.` : String(r.dados.error ?? "Não consegui enviar a prévia."));
+          if (chave === "agenda_outlook") setAviso(r.ok ? `Agenda atualizada. ${String(r.dados.resumo)}` : String(r.dados.error ?? "Não consegui sincronizar."));
+          else setAviso(r.ok ? `Prévia enviada para ${String(r.dados.para)}.` : String(r.dados.error ?? "Não consegui enviar a prévia."));
         }}
       >
-        Enviar prévia para mim
+        {ocupado && chave === "agenda_outlook" ? "Sincronizando…" : chave === "agenda_outlook" ? "Sincronizar agora" : "Enviar prévia para mim"}
       </button>
       {aviso && <span className="dm-aviso">{aviso}</span>}
     </div>
