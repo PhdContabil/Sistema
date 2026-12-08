@@ -114,6 +114,20 @@ export function codigoMeiDaDescricao(compl: string | null | undefined): number |
   return m ? Number(m[1]) : null;
 }
 
+/**
+ * Cliente financeiro -> MEI, só para clientes que são do PRÓPRIO MEI: aparece em um único MEI e não é
+ * salão de ninguém. Se vários MEIs têm o salão como cliente, ligar por ele jogaria as cobranças sem
+ * código de todo o salão num MEI só (falsa "mensalidade duplicada").
+ */
+export function clientesDoProprioMei(meis: { cod: number; codigocliente: number | null; salaoCod?: number | null }[]): Map<number, number> {
+  const usos = new Map<number, number[]>();
+  for (const m of meis) if (m.codigocliente) usos.set(m.codigocliente, [...(usos.get(m.codigocliente) ?? []), m.cod]);
+  const saloes = new Set(meis.map((m) => m.salaoCod).filter((c): c is number => !!c));
+  const r = new Map<number, number>();
+  for (const [cli, cods] of usos) if (cods.length === 1 && !saloes.has(cli)) r.set(cli, cods[0]);
+  return r;
+}
+
 export async function mensalidadesMei(meiPorCliente: Map<number, number>, codigosMei?: Set<number>): Promise<{ dados: MensalidadeMei[]; falhas: string[] }> {
   const dados: MensalidadeMei[] = [];
   const falhas: string[] = [];
@@ -176,11 +190,11 @@ async function montarListaMEI(): Promise<MeiItem[]> {
 
   const mensal = new Map<number, { valor: number; desde: string | null; nf: boolean }>();
   try {
-    const meiPorCliente = new Map<number, number>();
-    for (const m of me.json.dados ?? []) {
-      const cli = m.codigocliente ?? cad.get(m.codigoempresa)?.codigocliente;
-      if (cli) meiPorCliente.set(Number(cli), m.codigoempresa);
-    }
+    const meiPorCliente = clientesDoProprioMei((me.json.dados ?? []).map((m: Json) => ({
+      cod: m.codigoempresa,
+      codigocliente: Number(m.codigocliente ?? cad.get(m.codigoempresa)?.codigocliente) || null,
+      salaoCod: m.salao_codigopessoafin ?? null,
+    })));
     const { dados } = await mensalidadesMei(meiPorCliente, new Set((me.json.dados ?? []).map((m: Json) => Number(m.codigoempresa))));
     for (const x of dados) {
       const a = mensal.get(x.codigoempresa_mei!) ?? { valor: 0, desde: null, nf: false };

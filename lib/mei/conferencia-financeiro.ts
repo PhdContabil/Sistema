@@ -3,7 +3,7 @@
 // Financeiro (serviços fixos 72/102 dos escritórios 1, 2 e 893, sem competência final) e lista só o
 // que diverge. O setor MEI (Carla) trata cada item e dá o OK da competência; o Financeiro
 // só acompanha, em modo leitura. Estado em mei_conf_fin e mei_conf_fin_itens (Supabase).
-import { listaMEI, mensalidadesMei, AVULSO_SALAO, ESCRITORIOS_MEI, type MeiItem, type MensalidadeMei } from "@/lib/mei/questor-mei";
+import { listaMEI, mensalidadesMei, clientesDoProprioMei, AVULSO_SALAO, ESCRITORIOS_MEI, type MeiItem, type MensalidadeMei } from "@/lib/mei/questor-mei";
 
 export type TipoDiv = "sem_cobranca" | "cobranca_encerrado" | "cobranca_fora_carteira" | "pagador_diferente" | "cobranca_duplicada";
 
@@ -24,8 +24,7 @@ type ServFixo = MensalidadeMei;
 
 export async function calcularDivergencias(): Promise<{ divergencias: Divergencia[]; carteiraAtiva: number; cobrados: number }> {
   const carteira = await listaMEI();
-  const meiPorCliente = new Map<number, number>();
-  for (const m of carteira) if (m.codigocliente) meiPorCliente.set(m.codigocliente, m.cod);
+  const meiPorCliente = clientesDoProprioMei(carteira);
   const { dados: servicos, falhas } = await mensalidadesMei(meiPorCliente, new Set(carteira.map((m) => m.cod)));
   if (falhas.length === Object.keys(ESCRITORIOS_MEI).length) throw new Error(`Questor /financeiro/servicos-fixos sem resposta: ${falhas.join(", ")}`);
   if (falhas.length) throw new Error(`Não consegui ler as mensalidades de: ${falhas.join(", ")}. Tente atualizar de novo.`);
@@ -56,7 +55,12 @@ export async function calcularDivergencias(): Promise<{ divergencias: Divergenci
       }
       const porServ = new Map<number, number>();
       for (const s of cob) porServ.set(s.codigoservicoescrit, (porServ.get(s.codigoservicoescrit) ?? 0) + 1);
-      for (const [serv, n] of porServ) if (n > 1) add("cobranca_duplicada", m, m.cod, cob.find((s) => s.codigoservicoescrit === serv), `${n} mensalidades ativas do serviço ${serv}.`, `:${serv}`);
+      for (const [serv, n] of porServ) if (n > 1) {
+        // Mostra cada cobrança (escritório, cliente, início, valor e descrição) para achar no Questor.
+        const lista = cob.filter((s) => s.codigoservicoescrit === serv).map((s) =>
+          `${ESCRITORIOS_MEI[s.codigoescrit] ?? `esc. ${s.codigoescrit}`} · cliente ${s.codigocliente} · desde ${String(s.competinicialvalid ?? "").slice(0, 10).split("-").reverse().join("/")} · ${brl(+s.valor || 0)} · “${String(s.compldescr ?? "").trim().slice(0, 40)}”`).join("; ");
+        add("cobranca_duplicada", m, m.cod, cob.find((s) => s.codigoservicoescrit === serv), `${n} mensalidades ativas do serviço ${serv}: ${lista}.`, `:${serv}`);
+      }
     }
   }
   for (const [cod, cob] of porMei) if (!meis.has(cod))
