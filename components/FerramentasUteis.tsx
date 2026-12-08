@@ -15,7 +15,7 @@ const FERRAMENTAS = [
     icone: "/ferramentas/questorzen.png",
   },
   { nome: "Econet", url: "https://www.econeteditora.com.br/" },
-  { nome: "Veri", url: "https://veri.bewmarketingdigital.com.br/login", icone: "/ferramentas/veri.png" },
+  { nome: "Tareffa", url: "https://web.tareffa.com.br/servicos_programados/", icone: "/ferramentas/tareffa.png" },
 ];
 
 function iconeFavicon(url: string): string {
