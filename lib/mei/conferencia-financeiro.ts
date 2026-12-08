@@ -41,11 +41,20 @@ export async function calcularDivergencias(): Promise<{ divergencias: Divergenci
       if (r.ex.length < 3) r.ex.push(`${x.codigocliente}-${String(x.cliente_nome).slice(0, 25)} | ${String(x.compldescr ?? "").slice(0, 30)} | mei=${x.codigoempresa_mei ?? "-"}`);
       resumo.set(k, r);
     }
-    for (const params of [{ codigoescrit: 2 }, { escritorio: 2 }, { codigoescrit: 893 }, { escritorio: 893 }, { todos_escritorios: "true" }] as Record<string, string | number>[]) {
-      const t = await q("/financeiro/servicos-fixos", params);
+    for (const esc of [2, 893]) {
+      const t = await q("/financeiro/servicos-fixos", { codigoescrit: esc });
       const d = (t.json?.dados ?? []) as ServFixo[];
-      console.log("[diag-mei-fin2]", JSON.stringify(params), "status", t.status, "n", d.length, "escrits", [...new Set(d.map((x) => x.codigoescrit))].join(","),
-        t.status !== 200 ? JSON.stringify(t.json).slice(0, 200) : "");
+      const rs = new Map<number, { n: number; comMei: number; ex: string[] }>();
+      for (const x of d) {
+        if (x.competfinalvalid) continue;
+        const r = rs.get(x.codigoservicoescrit) ?? { n: 0, comMei: 0, ex: [] };
+        r.n++; if (x.codigoempresa_mei) r.comMei++;
+        if (r.ex.length < 3) r.ex.push(`${x.codigocliente}-${String(x.cliente_nome).slice(0, 25)} | ${String(x.compldescr ?? "").slice(0, 30)} | mei=${x.codigoempresa_mei ?? "-"} | R$${x.valor}`);
+        rs.set(x.codigoservicoescrit, r);
+      }
+      for (const [serv, r] of [...rs].sort((a, b) => b[1].comMei - a[1].comMei || b[1].n - a[1].n).slice(0, 15)) {
+        console.log(`[diag-mei-fin3] escrit=${esc} serv=${serv} vigentes=${r.n} comMei=${r.comMei} :: ${r.ex.join(" || ")}`);
+      }
     }
     console.log("[diag-mei-fin] total", todos.length, "escritorios", [...new Set(todos.map((x) => x.codigoescrit))].join(","));
     for (const [k, r] of [...resumo].sort((a, b) => b[1].comMei - a[1].comMei).slice(0, 40)) {
