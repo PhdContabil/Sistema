@@ -12,7 +12,7 @@ export const TIPOS: Record<TipoDiv, { nome: string; explica: string }> = {
   cobranca_encerrado: { nome: "Encerrado ainda cobrado", explica: "MEI encerrado no setor, mas com mensalidade ativa no Financeiro." },
   cobranca_fora_carteira: { nome: "Cobrado fora da carteira", explica: "Mensalidade de MEI que não está na carteira do setor." },
   pagador_diferente: { nome: "Salão diferente", explica: "O salão do cadastro do MEI não é o cliente que paga a mensalidade." },
-  cobranca_duplicada: { nome: "Mensalidade duplicada", explica: "Mais de uma mensalidade ativa do mesmo serviço para o MEI." },
+  cobranca_duplicada: { nome: "Mensalidade duplicada", explica: "Mais de uma mensalidade ativa (serviço 72 ou 102, em qualquer escritório) para o MEI." },
 };
 
 export interface Divergencia {
@@ -46,21 +46,19 @@ export async function calcularDivergencias(): Promise<{ divergencias: Divergenci
     if (m.ativo && !cob.length) add("sem_cobranca", m, m.cod, undefined, "Nenhuma mensalidade ativa (serviço 72/102) no Financeiro, em nenhum escritório (PHD Contábil, Negócios ou Digital).");
     if (!m.ativo && cob.length)
       for (const s of cob) add("cobranca_encerrado", m, m.cod, s, `Encerrado em ${String(m.fim ?? "").slice(0, 10).split("-").reverse().join("/")}; ainda cobra ${brl(+s.valor || 0)}.`, `:${s.codigoservicoescrit}:${s.codigocliente}`);
-    if (m.ativo && cob.length) {
+    if (m.ativo && cob.length > 1) {
+      // Mais de uma mensalidade ativa (72 e 102 são as duas mensalidade MEI, em qualquer escritório):
+      // é duplicidade. Lista cada cobrança (escritório, cliente, serviço, início, valor e descrição)
+      // para achar no Questor. Não repete como "salão diferente": a lista já mostra quem paga cada uma.
+      const lista = cob.map((s) =>
+        `${ESCRITORIOS_MEI[s.codigoescrit] ?? `esc. ${s.codigoescrit}`} · serviço ${s.codigoservicoescrit} · cliente ${s.codigocliente} - ${String(s.cliente_nome ?? "").slice(0, 30)} · desde ${String(s.competinicialvalid ?? "").slice(0, 10).split("-").reverse().join("/")} · ${brl(+s.valor || 0)} · “${String(s.compldescr ?? "").trim().slice(0, 40)}”`).join("; ");
+      add("cobranca_duplicada", m, m.cod, cob[0], `${cob.length} mensalidades ativas: ${lista}.`, ":mensal");
+    } else if (m.ativo && cob.length === 1) {
+      const s = cob[0];
       const avulso = !m.salaoCod || m.salaoCod === AVULSO_SALAO;
-      for (const s of cob) {
-        // Paga o salão do cadastro, ou o próprio MEI (cliente financeiro dele): os dois valem.
-        const pagadorOk = avulso || s.codigocliente === m.salaoCod || (!!m.codigocliente && s.codigocliente === m.codigocliente);
-        if (!pagadorOk) add("pagador_diferente", m, m.cod, s, `Cadastro: salão ${m.salaoCod} - ${m.salao}. Cobrança no cliente ${s.codigocliente}.`, `:${s.codigocliente}`);
-      }
-      const porServ = new Map<number, number>();
-      for (const s of cob) porServ.set(s.codigoservicoescrit, (porServ.get(s.codigoservicoescrit) ?? 0) + 1);
-      for (const [serv, n] of porServ) if (n > 1) {
-        // Mostra cada cobrança (escritório, cliente, início, valor e descrição) para achar no Questor.
-        const lista = cob.filter((s) => s.codigoservicoescrit === serv).map((s) =>
-          `${ESCRITORIOS_MEI[s.codigoescrit] ?? `esc. ${s.codigoescrit}`} · cliente ${s.codigocliente} · desde ${String(s.competinicialvalid ?? "").slice(0, 10).split("-").reverse().join("/")} · ${brl(+s.valor || 0)} · “${String(s.compldescr ?? "").trim().slice(0, 40)}”`).join("; ");
-        add("cobranca_duplicada", m, m.cod, cob.find((s) => s.codigoservicoescrit === serv), `${n} mensalidades ativas do serviço ${serv}: ${lista}.`, `:${serv}`);
-      }
+      // Paga o salão do cadastro, ou o próprio MEI (cliente financeiro dele): os dois valem.
+      const pagadorOk = avulso || s.codigocliente === m.salaoCod || (!!m.codigocliente && s.codigocliente === m.codigocliente);
+      if (!pagadorOk) add("pagador_diferente", m, m.cod, s, `Cadastro: salão ${m.salaoCod} - ${m.salao}. Cobrança no cliente ${s.codigocliente}.`, `:${s.codigocliente}`);
     }
   }
   for (const [cod, cob] of porMei) if (!meis.has(cod))
