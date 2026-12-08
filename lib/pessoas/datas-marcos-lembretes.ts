@@ -3,6 +3,7 @@
 //
 // Três lembretes, todos ligados/desligados em lembretes_config (nascem desligados):
 //   • resumo_mes   — dia 01: aniversariantes e tempo de casa do mês;
+//   • resumo_semana — toda segunda: aniversariantes e tempo de casa da semana (seg a dom);
 //   • tempo_casa   — no dia em que alguém completa tempo de casa (1 ano e múltiplos de 5 em destaque);
 //   • experiencia  — resumo ao RH N dias antes (padrão: 7) e no dia dos 90 dias; formulário de avaliação
 //                    ao encarregado do setor, com cobrança até ele responder (avaliacao-experiencia.ts).
@@ -64,6 +65,46 @@ export function montarResumoMes(ano: number, mes: number, pessoas: PessoaDatas[]
     { texto: "Ver na agenda", url: LINK_AGENDA }
   );
   return { assunto: `Pessoas: aniversariantes e tempo de casa de ${nome}`, html };
+}
+
+export interface DataDaSemana { data: string; nome: string; tipo: "aniversario" | "casa"; anos?: number; marco?: boolean }
+
+/** Aniversários e tempo de casa de 7 dias a partir de `inicio` (pode atravessar a virada do mês). */
+export function datasDaSemana(inicio: string, pessoas: PessoaDatas[]): DataDaSemana[] {
+  const r: DataDaSemana[] = [];
+  for (let i = 0; i < 7; i++) {
+    const data = somaDias(inicio, i);
+    const { a, m, d } = partes(data);
+    for (const x of aniversariantesDoMes(a, m, pessoas)) if (x.dia === d) r.push({ data, nome: x.nome, tipo: "aniversario" });
+    for (const x of tempoDeCasaDoMes(a, m, pessoas)) if (x.dia === d) r.push({ data, nome: x.nome, tipo: "casa", anos: x.anos, marco: x.marco });
+  }
+  return r;
+}
+
+const DIAS_SEMANA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+const diaSemana = (data: string) => { const { a, m, d } = partes(data); return DIAS_SEMANA[new Date(Date.UTC(a, m - 1, d)).getUTCDay()]; };
+
+/** Resumo da semana: aniversariantes e tempo de casa de segunda a domingo. */
+export function montarResumoSemana(segunda: string, pessoas: PessoaDatas[]): EmailMontado {
+  const domingo = somaDias(segunda, 6);
+  const lista = datasDaSemana(segunda, pessoas);
+  const ddmm = (iso: string) => dataBR(iso).slice(0, 5);
+  const tabela = (itens: DataDaSemana[], vazio: string, comTempo: boolean) => !itens.length
+    ? `<p style="color:#68717e"><em>${vazio}</em></p>`
+    : `<table style="width:100%;border-collapse:collapse"><tr><th style="${TH}">Dia</th><th style="${TH}">Colaborador</th>${comTempo ? `<th style="${TH}">Tempo</th>` : ""}</tr>${
+      itens.map((x) => {
+        const td = x.marco ? TD_MARCO : TD;
+        return `<tr><td style="${td}">${ddmm(x.data)} (${diaSemana(x.data)})</td><td style="${td}">${esc(x.nome)}</td>${
+          comTempo ? `<td style="${td}">${rotuloAnos(x.anos ?? 0)}${x.marco ? SELO : ""}</td>` : ""}</tr>`;
+      }).join("")}</table>`;
+  const html = layoutEmail(
+    `Semana de ${ddmm(segunda)} a ${ddmm(domingo)}`,
+    `<p>As datas desta semana para você não deixar passar nenhuma.</p>
+     <h3 style="margin:18px 0 4px;font-size:15px">🎂 Aniversariantes</h3>${tabela(lista.filter((x) => x.tipo === "aniversario"), "Nenhum aniversariante nesta semana.", false)}
+     <h3 style="margin:18px 0 4px;font-size:15px">🏢 Tempo de casa</h3>${tabela(lista.filter((x) => x.tipo === "casa"), "Ninguém faz aniversário de empresa nesta semana.", true)}`,
+    { texto: "Ver na agenda", url: LINK_AGENDA }
+  );
+  return { assunto: `Pessoas: datas da semana (${ddmm(segunda)} a ${ddmm(domingo)})`, html };
 }
 
 /** Quem completa tempo de casa hoje. */
@@ -154,6 +195,9 @@ export async function executarLembretes(hoje: string = hojeSP()): Promise<{
       if (aniversariantesDoMes(ano, mes, pessoas).length || tempoDeCasaDoMes(ano, mes, pessoas).length) {
         email = montarResumoMes(ano, mes, pessoas);
       }
+    } else if (c.chave === "resumo_semana" && diaSemana(hoje) === "segunda") {
+      referencia = hoje;
+      if (datasDaSemana(hoje, pessoas).length) email = montarResumoSemana(hoje, pessoas);
     } else if (c.chave === "tempo_casa") {
       referencia = hoje;
       const hojeLista = tempoDeCasaDoMes(ano, mes, pessoas).filter((x) => x.dia === dia);
@@ -225,6 +269,11 @@ export async function enviarPreviaLembrete(chave: string, para: string, hoje: st
   let email: EmailMontado;
   if (chave === "resumo_mes") {
     email = montarResumoMes(ano, mes, pessoas);
+  } else if (chave === "resumo_semana") {
+    // Segunda-feira desta semana (ou hoje, se já for segunda).
+    const { a: aa, m: mm, d: dd } = partes(hoje);
+    const dow = new Date(Date.UTC(aa, mm - 1, dd)).getUTCDay();
+    email = montarResumoSemana(somaDias(hoje, -((dow + 6) % 7)), pessoas);
   } else if (chave === "tempo_casa") {
     // Hoje pode não ter ninguém: usa o próximo aniversário de empresa do mês.
     const lista = tempoDeCasaDoMes(ano, mes, pessoas);

@@ -52,6 +52,8 @@ const PUBLIC_PATHS = [
   // Avaliação de experiência: o encarregado responde por link no e-mail (token secreto), sem login
   "/avaliacao-experiencia/",
   "/api/avaliacao-experiencia/",
+  // Agenda de aniversários/tempo de casa assinada pelo Outlook (token secreto na URL), sem login
+  "/api/pessoas/agenda.ics",
 ];
 
 /** Domínio corporativo autorizado a entrar no hub. */

@@ -120,7 +120,7 @@ export async function carregarLembretes(): Promise<LembreteConfig[]> {
   if (!sb) return [];
   const { data } = await sb.from("lembretes_config")
     .select("chave,titulo,descricao,ativo,antecedencia_dias,destinatarios").order("chave");
-  const ordem = ["resumo_mes", "tempo_casa", "experiencia"];
+  const ordem = ["resumo_mes", "resumo_semana", "tempo_casa", "experiencia"];
   return ((data ?? []) as LembreteConfig[]).sort((a, b) => ordem.indexOf(a.chave) - ordem.indexOf(b.chave));
 }
 
