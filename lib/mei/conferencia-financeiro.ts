@@ -28,6 +28,24 @@ interface ServFixo {
 export async function calcularDivergencias(): Promise<{ divergencias: Divergencia[]; carteiraAtiva: number; cobrados: number }> {
   const [carteira, sf] = await Promise.all([listaMEI(), q("/financeiro/servicos-fixos")]);
   if (sf.status !== 200) throw new Error(`Questor /financeiro/servicos-fixos ${sf.status}`);
+  // DIAGNÓSTICO TEMPORÁRIO: quais serviços fixos vigentes existem nos outros escritórios (2 e 893),
+  // para descobrir os códigos da mensalidade MEI lá. Sai assim que os códigos forem confirmados.
+  try {
+    const todos = (sf.json.dados ?? []) as (ServFixo & { competinicialvalid?: string | null })[];
+    const resumo = new Map<string, { n: number; comMei: number; ex: string[] }>();
+    for (const x of todos) {
+      if (x.competfinalvalid) continue;
+      const k = `escrit=${x.codigoescrit} serv=${x.codigoservicoescrit}`;
+      const r = resumo.get(k) ?? { n: 0, comMei: 0, ex: [] };
+      r.n++; if (x.codigoempresa_mei) r.comMei++;
+      if (r.ex.length < 3) r.ex.push(`${x.codigocliente}-${String(x.cliente_nome).slice(0, 25)} | ${String(x.compldescr ?? "").slice(0, 30)} | mei=${x.codigoempresa_mei ?? "-"}`);
+      resumo.set(k, r);
+    }
+    console.log("[diag-mei-fin] total", todos.length, "escritorios", [...new Set(todos.map((x) => x.codigoescrit))].join(","));
+    for (const [k, r] of [...resumo].sort((a, b) => b[1].comMei - a[1].comMei).slice(0, 40)) {
+      console.log(`[diag-mei-fin] ${k} vigentes=${r.n} comMei=${r.comMei} :: ${r.ex.join(" || ")}`);
+    }
+  } catch { /* só diagnóstico */ }
   const servicos = ((sf.json.dados ?? []) as ServFixo[]).filter(
     (x) => x.codigoempresa_mei && !x.competfinalvalid && x.codigoescrit === 1 && [72, 102].includes(x.codigoservicoescrit),
   );
