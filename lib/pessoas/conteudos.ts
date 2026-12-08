@@ -100,11 +100,7 @@ export const AREAS: AreaPessoas[] = [
     cor: "oklch(0.62 0.13 150)",
     secoes: [
       { id: "equipe", titulo: "Setor e Nome", resumo: "Relação das pessoas organizada por setor.", especial: "pessoas" },
-      { id: "meu-perfil", titulo: "Meu perfil", resumo: "Preencha seus dados: foto, histórico, formação, cursos e gostos.", rota: "/m/pessoas/meu-perfil" },
-      { id: "sobre-mim", titulo: "Sobre mim", resumo: "Apresente-se: gostos, hobbies e curiosidades.", rota: "/m/pessoas/meu-perfil" },
-      { id: "formacao", titulo: "Formação acadêmica", resumo: "Cadastre suas formações, com grau, instituição e período.", rota: "/m/pessoas/meu-perfil" },
-      { id: "cursos", titulo: "Cursos e eventos", resumo: "Cursos, congressos, seminários e apresentações.", rota: "/m/pessoas/meu-perfil" },
-      { id: "espaco-cultural", titulo: "Espaço cultural", resumo: "Livros, feiras e apresentações que fazem parte da sua história.", rota: "/m/pessoas/meu-perfil" },
+      { id: "meu-perfil", titulo: "Meu perfil", resumo: "Foto, sobre mim, formação acadêmica, cursos e eventos e espaço cultural — tudo num lugar só.", rota: "/m/pessoas/meu-perfil" },
     ],
   },
   {
