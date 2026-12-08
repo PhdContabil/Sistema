@@ -105,10 +105,16 @@ export interface MensalidadeMei {
 /**
  * Mensalidades MEI vigentes dos três escritórios. A API devolve só o escritório 1 sem parâmetro,
  * então pede um por um (?codigoescrit=). O MEI vem dos 4 primeiros caracteres do compldescr
- * (codigoempresa_mei); quando não vem (comum na PHD Digital, onde a descrição é só o nome),
- * cai no cliente financeiro do próprio MEI (`meiPorCliente`).
+ * (codigoempresa_mei); quando a descrição começa com "[DICDATABASE]", lê o código depois dele; e quando
+ * não há código (comum na PHD Digital), cai no cliente financeiro do próprio MEI (`meiPorCliente`).
  */
-export async function mensalidadesMei(meiPorCliente: Map<number, number>): Promise<{ dados: MensalidadeMei[]; falhas: string[] }> {
+/** Código do MEI no início da descrição, ignorando marcadores como "[DICDATABASE]": "[DICDATABASE] 3737 - BRENDA" -> 3737. */
+export function codigoMeiDaDescricao(compl: string | null | undefined): number | null {
+  const m = String(compl ?? "").match(/^\s*(?:\[[^\]]*\]\s*)*(\d{1,4})\s*-/);
+  return m ? Number(m[1]) : null;
+}
+
+export async function mensalidadesMei(meiPorCliente: Map<number, number>, codigosMei?: Set<number>): Promise<{ dados: MensalidadeMei[]; falhas: string[] }> {
   const dados: MensalidadeMei[] = [];
   const falhas: string[] = [];
   for (const esc of Object.keys(ESCRITORIOS_MEI).map(Number)) {
@@ -116,7 +122,12 @@ export async function mensalidadesMei(meiPorCliente: Map<number, number>): Promi
     if (r.status !== 200) { falhas.push(`${ESCRITORIOS_MEI[esc]} (${r.status})`); continue; }
     for (const x of (r.json.dados ?? []) as MensalidadeMei[]) {
       if (x.codigoescrit !== esc || x.competfinalvalid || !SERVICOS_MENSALIDADE.includes(x.codigoservicoescrit)) continue;
-      const mei = x.codigoempresa_mei || meiPorCliente.get(x.codigocliente) || null;
+      // 1) o que a API já separou; 2) o código depois de "[DICDATABASE]" (só se for um MEI da carteira);
+      // 3) o cliente financeiro do próprio MEI.
+      const daDescricao = codigoMeiDaDescricao(x.compldescr);
+      const mei = x.codigoempresa_mei
+        || (daDescricao && (!codigosMei || codigosMei.has(daDescricao)) ? daDescricao : null)
+        || meiPorCliente.get(x.codigocliente) || null;
       if (mei) dados.push({ ...x, codigoempresa_mei: mei });
     }
   }
@@ -170,7 +181,7 @@ async function montarListaMEI(): Promise<MeiItem[]> {
       const cli = m.codigocliente ?? cad.get(m.codigoempresa)?.codigocliente;
       if (cli) meiPorCliente.set(Number(cli), m.codigoempresa);
     }
-    const { dados } = await mensalidadesMei(meiPorCliente);
+    const { dados } = await mensalidadesMei(meiPorCliente, new Set((me.json.dados ?? []).map((m: Json) => Number(m.codigoempresa))));
     for (const x of dados) {
       const a = mensal.get(x.codigoempresa_mei!) ?? { valor: 0, desde: null, nf: false };
       a.valor += +x.valor || 0;

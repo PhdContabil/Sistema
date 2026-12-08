@@ -26,7 +26,7 @@ export async function calcularDivergencias(): Promise<{ divergencias: Divergenci
   const carteira = await listaMEI();
   const meiPorCliente = new Map<number, number>();
   for (const m of carteira) if (m.codigocliente) meiPorCliente.set(m.codigocliente, m.cod);
-  const { dados: servicos, falhas } = await mensalidadesMei(meiPorCliente);
+  const { dados: servicos, falhas } = await mensalidadesMei(meiPorCliente, new Set(carteira.map((m) => m.cod)));
   if (falhas.length === Object.keys(ESCRITORIOS_MEI).length) throw new Error(`Questor /financeiro/servicos-fixos sem resposta: ${falhas.join(", ")}`);
   if (falhas.length) throw new Error(`Não consegui ler as mensalidades de: ${falhas.join(", ")}. Tente atualizar de novo.`);
   const porMei = new Map<number, ServFixo[]>();
@@ -36,7 +36,7 @@ export async function calcularDivergencias(): Promise<{ divergencias: Divergenci
   const out: Divergencia[] = [];
   const add = (tipo: TipoDiv, m: MeiItem | undefined, cod: number, s: ServFixo | undefined, detalhe: string, extra = "") =>
     out.push({
-      chave: `${tipo}:${cod}${extra}`, tipo, cod, nome: m?.razao || s?.compldescr?.replace(/^\d+\s*-\s*/, "") || String(cod),
+      chave: `${tipo}:${cod}${extra}`, tipo, cod, nome: m?.razao || s?.compldescr?.replace(/^\s*(?:\[[^\]]*\]\s*)*\d+\s*-\s*/, "") || String(cod),
       salaoCadastro: m ? (m.salao || "—") : "—",
       pagador: s ? `${s.codigocliente} - ${s.cliente_nome}${s.codigoescrit !== 1 ? ` (${ESCRITORIOS_MEI[s.codigoescrit] ?? `escritório ${s.codigoescrit}`})` : ""}` : "—",
       valor: s ? Math.round((+s.valor || 0) * 100) / 100 : 0, detalhe,
