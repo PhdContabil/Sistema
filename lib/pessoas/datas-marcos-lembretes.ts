@@ -3,6 +3,7 @@
 //
 // Três lembretes, todos ligados/desligados em lembretes_config (nascem desligados):
 //   • resumo_mes   — dia 01: aniversariantes e tempo de casa do mês;
+//   • agenda_outlook — todo dia: aniversários e tempo de casa como eventos na agenda do Outlook (agenda-outlook.ts);
 //   • resumo_semana — toda segunda: aniversariantes e tempo de casa da semana (seg a dom);
 //   • tempo_casa   — no dia em que alguém completa tempo de casa (1 ano e múltiplos de 5 em destaque);
 //   • experiencia  — resumo ao RH N dias antes (padrão: 7) e no dia dos 90 dias; formulário de avaliação
@@ -17,6 +18,7 @@ import { admin } from "./ferias";
 import { enviarEmail, layoutEmail } from "./notificar";
 import { getFuncionariosAtivos } from "../questor";
 import { carregarLembretes, carregarPessoasDatas, RESPONSAVEIS_CONTROLE, type LembreteConfig } from "./datas-marcos-dados";
+import { sincronizarAgendaOutlook, type ResultadoAgenda } from "./agenda-outlook";
 import { avaliacoesPendentes, emailCobranca, emailPedido, garantirAvaliacoes } from "./avaliacao-experiencia";
 import {
   aniversariantesDoMes, fimExperienciaEm, hojeSP, MESES, partes, rotuloAnos, somaDias, tempoDeCasaDoMes,
@@ -177,6 +179,7 @@ async function registrarResultado(chave: string, referencia: string, texto: stri
 export async function executarLembretes(hoje: string = hojeSP()): Promise<{
   sincronizacao: ResultadoSincronizacao | { erro: string };
   enviados: ResultadoLembrete[];
+  agenda?: ResultadoAgenda[];
 }> {
   let sincronizacao: ResultadoSincronizacao | { erro: string };
   try { sincronizacao = await sincronizarAdmissoesQuestor(); }
@@ -186,7 +189,12 @@ export async function executarLembretes(hoje: string = hojeSP()): Promise<{
   const enviados: ResultadoLembrete[] = [];
   const { a: ano, m: mes, d: dia } = partes(hoje);
 
+  let agenda: ResultadoAgenda[] | undefined;
   for (const c of config.filter((x) => x.ativo && x.destinatarios.length)) {
+    if (c.chave === "agenda_outlook") {
+      agenda = await sincronizarAgendaOutlook(c.destinatarios, pessoas, hoje);
+      continue;
+    }
     let email: EmailMontado | null = null;
     let referencia = "";
 
@@ -256,7 +264,7 @@ export async function executarLembretes(hoje: string = hojeSP()): Promise<{
     await registrarResultado(c.chave, referencia, `${r.ok}/${c.destinatarios.length} e-mails`);
     enviados.push({ chave: c.chave, referencia, enviados: r.ok, falhas: r.falhas });
   }
-  return { sincronizacao, enviados };
+  return { sincronizacao, enviados, agenda };
 }
 
 /**
@@ -285,6 +293,8 @@ export async function enviarPreviaLembrete(chave: string, para: string, hoje: st
       .sort((x, y) => (x.fim_experiencia ?? "").localeCompare(y.fim_experiencia ?? ""));
     if (!ativos.length) throw new Error("Ninguém está em período de experiência agora para montar a prévia.");
     email = montarFimExperiencia(hoje, [ativos[0]]);
+  } else if (chave === "agenda_outlook") {
+    throw new Error("Este não é um e-mail: quando ligado, as datas entram sozinhas na agenda do Outlook dos destinatários (no próximo envio das 8h30).");
   } else {
     throw new Error("Lembrete desconhecido.");
   }
