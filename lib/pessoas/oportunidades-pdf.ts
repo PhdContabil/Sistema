@@ -10,6 +10,108 @@ export const CONTATO_FONE = "(11) 98787-0111";
 export interface VagaPdf {
   titulo: string; area?: string | null; nivel?: string | null;
   atribuicoes?: string[] | null; conhecimentos?: string[] | null; habilidades?: string[] | null;
+  regime?: string | null; modalidade?: string | null; horario?: string | null;
+  local_trabalho?: string | null; remuneracao?: string | null;
+  beneficios?: string[] | null; beneficios_obs?: string | null;
+}
+
+export type Icone = "calendario" | "relogio" | "documento" | "local" | "cifrao" | "presente"
+  | "onibus" | "talheres" | "saude" | "dente" | "escudo" | "xicara" | "haltere" | "check";
+
+/** Itens do bloco "Informações da Vaga" (só os preenchidos), na ordem do modelo. */
+export function infoVaga(v: VagaPdf): [Icone, string, string][] {
+  const it: [Icone, string, string | null | undefined][] = [
+    ["calendario", "Modalidade", v.modalidade], ["relogio", "Horário", v.horario],
+    ["documento", "Regime de contratação", v.regime], ["local", "Local", v.local_trabalho],
+    ["cifrao", "Remuneração", v.remuneracao],
+  ];
+  return it.filter((x) => (x[2] ?? "").trim()).map(([a, b, c]) => [a, b, String(c).trim()]);
+}
+
+/** Ícone do benefício pelo texto. */
+export function iconeBeneficio(b: string): Icone {
+  const s = b.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  if (/odonto|dent/.test(s)) return "dente";
+  if (/saude|medic/.test(s)) return "saude";
+  if (/\bvt\b|transporte|onibus|fretado/.test(s)) return "onibus";
+  if (/\bv[ra]\b|refei|alimenta/.test(s)) return "talheres";
+  if (/seguro/.test(s)) return "escudo";
+  if (/cafe|lanche/.test(s)) return "xicara";
+  if (/plr|particip|bonus|lucro/.test(s)) return "cifrao";
+  if (/gym|totalpass|academia|wellhub/.test(s)) return "haltere";
+  return "check";
+}
+
+/** Ícones de linha azuis (primitivas do jsPDF). (x, y) = canto superior esquerdo, s = lado. */
+function icone(doc: jsPDF, nome: Icone, x: number, y: number, s: number, k: number) {
+  doc.setDrawColor(AZ); doc.setLineWidth(1.1 * k);
+  const cx = x + s / 2, cy = y + s / 2;
+  const poli = (p: [number, number][], fechar = false) => {
+    const q = fechar ? [...p, p[0]] : p;
+    for (let i = 1; i < q.length; i++) doc.line(x + q[i - 1][0] * s, y + q[i - 1][1] * s, x + q[i][0] * s, y + q[i][1] * s);
+  };
+  switch (nome) {
+    case "calendario":
+      doc.roundedRect(x, y + s * 0.12, s, s * 0.88, s * 0.1, s * 0.1, "S");
+      poli([[0, 0.38], [1, 0.38]]); poli([[0.28, 0], [0.28, 0.24]]); poli([[0.72, 0], [0.72, 0.24]]);
+      break;
+    case "relogio":
+      doc.circle(cx, cy, s / 2, "S"); poli([[0.5, 0.2], [0.5, 0.5], [0.72, 0.62]]);
+      break;
+    case "documento":
+      poli([[0.15, 0], [0.62, 0], [0.85, 0.24], [0.85, 1], [0.15, 1]], true);
+      poli([[0.62, 0], [0.62, 0.24], [0.85, 0.24]]);
+      poli([[0.3, 0.45], [0.7, 0.45]]); poli([[0.3, 0.62], [0.7, 0.62]]); poli([[0.3, 0.79], [0.58, 0.79]]);
+      break;
+    case "local":
+      doc.circle(cx, y + s * 0.37, s * 0.33, "S"); doc.circle(cx, y + s * 0.37, s * 0.11, "S");
+      poli([[0.21, 0.52], [0.5, 1], [0.79, 0.52]]);
+      break;
+    case "cifrao":
+      doc.circle(cx, cy, s / 2, "S");
+      doc.setTextColor(AZ); doc.setFont("helvetica", "bold"); doc.setFontSize(s * 0.78);
+      doc.text("$", cx, cy + s * 0.27, { align: "center" });
+      break;
+    case "presente":
+      doc.rect(x + s * 0.08, y + s * 0.42, s * 0.84, s * 0.58, "S");
+      doc.rect(x, y + s * 0.24, s, s * 0.18, "S");
+      poli([[0.5, 0.24], [0.5, 1]]);
+      doc.circle(x + s * 0.36, y + s * 0.12, s * 0.12, "S"); doc.circle(x + s * 0.64, y + s * 0.12, s * 0.12, "S");
+      break;
+    case "onibus":
+      doc.roundedRect(x + s * 0.1, y, s * 0.8, s * 0.82, s * 0.12, s * 0.12, "S");
+      poli([[0.1, 0.45], [0.9, 0.45]]); poli([[0.1, 0.18], [0.9, 0.18]]);
+      doc.circle(x + s * 0.3, y + s * 0.64, s * 0.06, "S"); doc.circle(x + s * 0.7, y + s * 0.64, s * 0.06, "S");
+      poli([[0.22, 0.82], [0.22, 1]]); poli([[0.78, 0.82], [0.78, 1]]);
+      break;
+    case "talheres":
+      poli([[0.15, 0], [0.15, 0.3], [0.45, 0.3], [0.45, 0]]); poli([[0.3, 0], [0.3, 1]]);
+      poli([[0.75, 1], [0.75, 0], [0.88, 0.2], [0.88, 0.55], [0.75, 0.55]]);
+      break;
+    case "saude":
+      poli([[0.5, 0.95], [0.08, 0.5], [0.04, 0.3], [0.12, 0.12], [0.3, 0.06], [0.5, 0.22], [0.7, 0.06], [0.88, 0.12], [0.96, 0.3], [0.92, 0.5]], true);
+      poli([[0.22, 0.48], [0.38, 0.48], [0.45, 0.34], [0.55, 0.62], [0.62, 0.48], [0.78, 0.48]]);
+      break;
+    case "dente":
+      poli([[0.12, 0.12], [0.32, 0.02], [0.5, 0.1], [0.68, 0.02], [0.88, 0.12], [0.88, 0.45], [0.72, 1], [0.6, 1], [0.5, 0.62], [0.4, 1], [0.28, 1], [0.12, 0.45]], true);
+      break;
+    case "escudo":
+      poli([[0.5, 0], [0.92, 0.16], [0.86, 0.6], [0.5, 1], [0.14, 0.6], [0.08, 0.16]], true);
+      poli([[0.3, 0.5], [0.45, 0.65], [0.72, 0.36]]);
+      break;
+    case "xicara":
+      poli([[0.08, 0.35], [0.7, 0.35], [0.64, 0.85], [0.14, 0.85]], true);
+      doc.circle(x + s * 0.76, y + s * 0.52, s * 0.12, "S");
+      poli([[0, 1], [0.86, 1]]); poli([[0.3, 0], [0.3, 0.22]]); poli([[0.48, 0], [0.48, 0.22]]);
+      break;
+    case "haltere":
+      poli([[0.22, 0.5], [0.78, 0.5]]);
+      doc.rect(x + s * 0.06, y + s * 0.2, s * 0.16, s * 0.6, "S"); doc.rect(x + s * 0.78, y + s * 0.2, s * 0.16, s * 0.6, "S");
+      poli([[0, 0.38], [0, 0.62]]); poli([[1, 0.38], [1, 0.62]]);
+      break;
+    default:
+      doc.circle(cx, cy, s / 2, "S"); poli([[0.28, 0.52], [0.44, 0.68], [0.74, 0.36]]);
+  }
 }
 
 const AZ = "#1F4E9E", AZE = "#0F2D5C", CL = "#EEF3FB", TX = "#1F2937", CI = "#6B7280";
@@ -31,11 +133,11 @@ function pontuar(itens: string[]): string[] {
 
 /** Sempre 1 página: se o conteúdo não couber, reduz fontes e espaços até caber. */
 export function gerarPdfVaga(v: VagaPdf): Buffer {
-  for (let k = 1; k >= 0.6; k -= 0.04) {
+  for (let k = 1; k >= 0.5; k -= 0.04) {
     const r = desenhar(v, k);
     if (r.cabe) return r.buf;
   }
-  return desenhar(v, 0.6).buf;
+  return desenhar(v, 0.5).buf;
 }
 
 function desenhar(v: VagaPdf, k: number): { cabe: boolean; buf: Buffer } {
@@ -87,7 +189,66 @@ function desenhar(v: VagaPdf, k: number): { cabe: boolean; buf: Buffer } {
   };
 
   const atr = v.atribuicoes ?? [], con = v.conhecimentos ?? [], hab = v.habilidades ?? [];
-  y = H - 275;
+  y = H - 262;
+  // Informações da vaga (5 itens lado a lado)
+  const info = infoVaga(v);
+  if (info.length) {
+    doc.setTextColor(AZ); doc.setFont("helvetica", "bold"); doc.setFontSize(11.5 * k);
+    doc.text("INFORMAÇÕES DA VAGA", 40, Y(y));
+    doc.setDrawColor(AZ); doc.setLineWidth(1.2); doc.line(40, Y(y - 5), 68, Y(y - 5));
+    const t = Y(y - 18 * k), cw = (W - 80) / info.length, s = 16 * k;
+    let hMax = s;
+    info.forEach(([ic, rot, val], i) => {
+      const x = 40 + i * cw;
+      icone(doc, ic, x, t, s, k);
+      doc.setTextColor(AZE); doc.setFont("helvetica", "bold"); doc.setFontSize(9.5 * k);
+      const rs = doc.splitTextToSize(rot, cw - s - 10 * k) as string[];
+      rs.forEach((l, j) => doc.text(l, x + s + 6 * k, t + 8 * k + j * 11 * k));
+      doc.setTextColor(TX); doc.setFont("helvetica", "normal"); doc.setFontSize(9 * k);
+      const ls = doc.splitTextToSize(val, cw - s - 10 * k) as string[];
+      const v0 = t + 21 * k + (rs.length - 1) * 11 * k;
+      ls.forEach((l, j) => doc.text(l, x + s + 6 * k, v0 + j * 11 * k));
+      hMax = Math.max(hMax, v0 - t + (ls.length - 1) * 11 * k + 4 * k);
+    });
+    y = y - 18 * k - hMax - 16 * k;
+  }
+  // Benefícios (fundo azul claro, grade de 4 colunas)
+  const ben = (v.beneficios ?? []).map((b) => b.trim()).filter(Boolean);
+  if (ben.length) {
+    const t0 = Y(y), pad = 12 * k, cols = 4, gap = 8 * k;
+    const cw = (W - 80 - 2 * pad - (cols - 1) * gap) / cols, s = 14 * k;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9 * k);
+    const linhas = ben.map((b) => doc.splitTextToSize(b, cw - s - 8 * k) as string[]);
+    const rows: number[] = [];
+    for (let r = 0; r * cols < ben.length; r++) {
+      const n = Math.max(...linhas.slice(r * cols, r * cols + cols).map((l) => l.length));
+      rows.push(Math.max(s, 10 * k + (n - 1) * 11 * k) + 9 * k);
+    }
+    const obs = (v.beneficios_obs ?? "").trim();
+    const topo = pad + (obs ? 32 * k : 20 * k) + 6 * k;
+    const bh = topo + rows.reduce((a, b) => a + b, 0) + pad - 9 * k;
+    doc.setFillColor(CL); doc.roundedRect(40, t0, W - 80, bh, 10, 10, "F");
+    icone(doc, "presente", 40 + pad, t0 + pad, s, k);
+    doc.setTextColor(AZE); doc.setFont("helvetica", "bold"); doc.setFontSize(11.5 * k);
+    doc.text("BENEFÍCIOS", 40 + pad + s + 8 * k, t0 + pad + 11 * k);
+    if (obs) {
+      doc.setTextColor(CI); doc.setFont("helvetica", "italic"); doc.setFontSize(9 * k);
+      doc.text(obs.replace(/\.?$/, "."), 40 + pad + s + 8 * k, t0 + pad + 24 * k);
+    }
+    let rt = t0 + topo;
+    rows.forEach((rh, r) => {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (i >= ben.length) break;
+        const x = 40 + pad + c * (cw + gap);
+        icone(doc, iconeBeneficio(ben[i]), x, rt, s, k);
+        doc.setTextColor(TX); doc.setFont("helvetica", "normal"); doc.setFontSize(9 * k);
+        linhas[i].forEach((l, j) => doc.text(l, x + s + 7 * k, rt + 10 * k + j * 11 * k));
+      }
+      rt += rh;
+    });
+    y = y - bh - 26 * k;
+  } else y -= 8 * k;
   if (atr.length) y = secao("Atribuições do cargo", atr, y);
   if (con.length && hab.length) {
     const cw = (W - 100) / 2;
@@ -98,7 +259,7 @@ function desenhar(v: VagaPdf, k: number): { cabe: boolean; buf: Buffer } {
   else if (hab.length) y = secao("Habilidades e atitudes", hab, y);
   y -= 5;
 
-  const cabe = y - 100 >= 36;
+  const cabe = y - 62 >= 42;
 
   // contato (bloco claro, borda azul fina)
   const bh = 62;
@@ -125,9 +286,6 @@ function desenhar(v: VagaPdf, k: number): { cabe: boolean; buf: Buffer } {
   doc.setTextColor(TX); doc.setFont("helvetica", "bold"); doc.setFontSize(11);
   doc.text(CONTATO_FONE, fx + 20, Y(iy - 15));
   doc.link(fx, Y(iy), 150, 22, { url: "https://wa.me/5511987870111" });
-  doc.setTextColor(CI); doc.setFont("helvetica", "italic"); doc.setFontSize(9);
-  doc.text("Espaço confidencial: manifestar interesse não significa remanejamento imediato ou futuro, mas ajuda a PHD", 40, Y(y - bh - 16));
-  doc.text("a conhecer seus interesses, habilidades e objetivos de desenvolvimento profissional.", 40, Y(y - bh - 28));
 
   // rodapé (em todas as páginas)
   {
