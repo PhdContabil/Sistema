@@ -116,85 +116,94 @@ export default function ConferenciaMeiFinanceiro({ modo }: { modo: "mei" | "fina
 
   const card: React.CSSProperties = { border: "1px solid var(--line, #2a3756)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 4 };
 
+  const nomeMes = (c: string) => { const [a, m] = c.split("-").map(Number); return new Date(a, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); };
+  const meisComProblema = new Set((d?.divergencias ?? []).map((x) => x.cod)).size;
+  const filtrando = filtroTipo !== "todos" || filtroPrio !== "todos" || filtroSalao !== "todos" || !!busca || filtroSit !== "todos";
+  const chip = (ativo: boolean): React.CSSProperties => ({
+    display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 12px", borderRadius: 999, cursor: "pointer", fontSize: 13, color: "inherit",
+    border: ativo ? "1px solid #5b8def" : "1px solid var(--line, #2a3756)", background: ativo ? "rgba(91,141,239,.18)" : "transparent",
+  });
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <label style={{ fontSize: 13 }}>Competência <input type="month" className="search" value={comp} onChange={(e) => setComp(e.target.value)} style={{ marginLeft: 6 }} /></label>
-        <button className="btn" onClick={() => void carregar()} disabled={carregando}>{carregando ? "Carregando…" : "Atualizar"}</button>
-        {false && d?.edita && (d?.ok
-          ? <button className="btn" onClick={() => void darOk(false)}>Retirar OK</button>
-          : <button className="btn primary" onClick={() => void darOk(true)}>Dar OK da competência</button>)}
-        {msg && <span style={{ color: "#e0645c", fontSize: 13 }}>{msg}</span>}
+      {/* Cabeçalho: o que é e de quando são os dados */}
+      <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <strong style={{ fontSize: 16 }}>
+            {d && !d.error ? `${meisComProblema} MEI${meisComProblema === 1 ? "" : "s"} com divergência entre o cadastro e o Financeiro` : "Divergências entre o cadastro MEI e o Financeiro"}
+          </strong>
+          <span style={{ fontSize: 12, opacity: 0.7 }}>
+            {modo === "mei"
+              ? "Situação de agora: compara a carteira do setor MEI com as mensalidades ativas no Questor Financeiro. Corrigiu o cadastro? O MEI sai da lista ao atualizar."
+              : `Mês de referência da conferência: ${nomeMes(comp)}${d?.ok ? " (lista congelada no OK do setor MEI)" : " (dados de agora do Questor)"}.`}
+          </span>
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          {modo === "financeiro" && (
+            <label style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>Mês de referência
+              <input type="month" className="search" value={comp} onChange={(e) => setComp(e.target.value)} />
+            </label>
+          )}
+          <button className="btn" onClick={() => void carregar()} disabled={carregando}>{carregando ? "Atualizando…" : "Atualizar"}</button>
+        </div>
       </div>
+      {msg && <span style={{ color: "#e0645c", fontSize: 13 }}>{msg}</span>}
 
       {d?.error && <p style={{ color: "#e0645c" }}>{d.error}</p>}
       {d && !d.error && (
         <>
           {comStatus && <div style={{ ...card, flexDirection: "row", alignItems: "center", gap: 12, borderColor: d.ok ? "#2fa66a" : "#e0a03a" }}>
-            <strong style={{ color: d.ok ? "#2fa66a" : "#e0a03a", fontSize: 16 }}>{d.ok ? "✓ OK do setor MEI" : "Aguardando OK do setor MEI"}</strong>
-            <span style={{ fontSize: 13, opacity: 0.85 }}>
-              {d.ok ? `por ${nomeEmail(d.ok_por)} em ${dataHora(d.ok_em)}${d.obs ? ` — ${d.obs}` : ""}. Lista congelada no momento do OK.` : `${pendentes} item(ns) pendente(s). A lista é calculada ao vivo com os dados do Questor.`}
-            </span>
+            <strong style={{ color: d.ok ? "#2fa66a" : "#e0a03a", fontSize: 15 }}>{d.ok ? "✓ OK do setor MEI" : "Sem OK do setor MEI neste mês"}</strong>
+            {d.ok && <span style={{ fontSize: 13, opacity: 0.85 }}>por {nomeEmail(d.ok_por)} em {dataHora(d.ok_em)}{d.obs ? ` — ${d.obs}` : ""}</span>}
           </div>}
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
-            <div style={card}><span style={{ fontSize: 12, opacity: 0.7 }}>MEIs ATIVOS NO SETOR</span><strong style={{ fontSize: 22 }}>{d.carteiraAtiva}</strong></div>
-            <div style={card}><span style={{ fontSize: 12, opacity: 0.7 }}>MEIs COM MENSALIDADE</span><strong style={{ fontSize: 22 }}>{d.cobrados}</strong></div>
-            {Object.entries(d.tipos).map(([k, t]) => (
-              <button key={k} title={t.explica} onClick={() => setFiltroTipo(filtroTipo === k ? "todos" : k)}
-                style={{ ...card, textAlign: "left", cursor: "pointer", background: filtroTipo === k ? "rgba(91,141,239,.15)" : "transparent", color: "inherit" }}>
-                <span style={{ fontSize: 12, opacity: 0.7 }}>{t.nome.toUpperCase()}</span><strong style={{ fontSize: 22 }}>{porTipo[k] ?? 0}</strong>
+          {/* Um filtro por tipo de problema, com a prioridade na cor */}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button style={chip(filtroTipo === "todos")} onClick={() => setFiltroTipo("todos")}>Todos <b>{d.divergencias.length}</b></button>
+            {Object.entries(d.tipos).filter(([k]) => porTipo[k]).sort((x, y) => PRIO[prioDe(x[0])].ordem - PRIO[prioDe(y[0])].ordem).map(([k, t]) => (
+              <button key={k} title={t.explica} style={chip(filtroTipo === k)} onClick={() => setFiltroTipo(filtroTipo === k ? "todos" : k)}>
+                <span style={{ width: 8, height: 8, borderRadius: 999, background: PRIO[prioDe(k)].bg }} />
+                {t.nome} <b>{porTipo[k]}</b>
               </button>
             ))}
           </div>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <span style={{ fontSize: 12, opacity: 0.7 }}>{comStatus ? "Pendentes por prioridade:" : "Por prioridade:"}</span>
-            {(Object.keys(PRIO) as Prio[]).map((p) => (
-              <button key={p} onClick={() => setFiltroPrio(filtroPrio === p ? "todos" : p)} title={PRIO[p].explica}
-                style={{ background: PRIO[p].bg, color: PRIO[p].cor, border: filtroPrio === p ? "2px solid var(--fg, #fff)" : "2px solid transparent", borderRadius: 999, padding: "4px 12px", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>
-                {PRIO[p].nome} · {porPrio[p] ?? 0}
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <input className="search" style={{ flex: "1 1 260px" }} placeholder="Buscar por código, nome do MEI, salão, quem paga ou observação…" value={busca} onChange={(e) => setBusca(e.target.value)} />
-            <select className="search" style={{ flex: "0 1 280px" }} value={filtroSalao} onChange={(e) => setFiltroSalao(e.target.value)}>
+            <input className="search" style={{ flex: "1 1 280px" }} placeholder="Buscar MEI, código, salão ou quem paga…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            <select className="search" style={{ flex: "0 1 300px" }} value={filtroSalao} onChange={(e) => setFiltroSalao(e.target.value)}>
               <option value="todos">Todos os salões</option>
               {saloes.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
-            <select className="search" style={{ flex: "0 0 auto" }} value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
-              <option value="todos">Todas as divergências</option>
-              {Object.entries(d.tipos).map(([k, t]) => <option key={k} value={k}>{t.nome}</option>)}
-            </select>
-            <button className="btn" onClick={limpar}>Limpar filtros</button>
+            {comStatus && (
+              <select className="search" style={{ flex: "0 0 auto" }} value={filtroSit} onChange={(e) => setFiltroSit(e.target.value)}>
+                <option value="todos">Todas as situações</option>
+                {(["pendente", "ajustado", "justificado"] as const).map((x) => <option key={x} value={x}>{SIT[x].nome}</option>)}
+              </select>
+            )}
+            {filtrando && <button className="btn" onClick={limpar}>Limpar</button>}
+            <span style={{ fontSize: 12, opacity: 0.7 }}>{lista.length} de {d.divergencias.length}</span>
           </div>
-
-          {comStatus && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {["todos", "pendente", "ajustado", "justificado"].map((s) => (
-              <button key={s} className={`btn ${filtroSit === s ? "primary" : ""}`} onClick={() => setFiltroSit(s)}>
-                {s === "todos" ? "Todas" : SIT[s as Div["situacao"]].nome}
-              </button>
+          <div style={{ display: "flex", gap: 14, fontSize: 12, opacity: 0.8 }}>
+            {(Object.keys(PRIO) as Prio[]).map((p) => (
+              <span key={p} title={PRIO[p].explica} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 999, background: PRIO[p].bg }} />{PRIO[p].nome}: {PRIO[p].explica}
+              </span>
             ))}
-            <span style={{ fontSize: 13, opacity: 0.7, alignSelf: "center" }}>{lista.length} item(ns)</span>
-          </div>}
+          </div>
 
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead><tr style={{ textAlign: "left", color: "var(--muted)" }}>
-                {["Prioridade", "Divergência", "MEI", "Salão no cadastro", "Quem paga", "Valor", "Detalhe", ...(comStatus ? ["Situação"] : []), ...(podeEditar ? ["Tratar"] : [])].map((h) => <th key={h} style={{ padding: "6px 8px", fontWeight: 500 }}>{h}</th>)}
+                {["", "MEI", "Problema", "Salão no cadastro → quem paga", "Valor", ...(comStatus ? ["Situação"] : []), ...(podeEditar ? ["Tratar"] : [])].map((h) => <th key={h} style={{ padding: "6px 8px", fontWeight: 500 }}>{h}</th>)}
               </tr></thead>
               <tbody>
                 {lista.map((x) => (
                   <tr key={x.chave} style={{ borderTop: "1px solid var(--line, #2a3756)", verticalAlign: "top" }}>
-                    <td style={{ padding: "6px 8px" }}><Tag p={prioDe(x.tipo)} /></td>
-                    <td style={{ padding: "6px 8px" }}>{d.tipos[x.tipo]?.nome ?? x.tipo}</td>
-                    <td style={{ padding: "6px 8px" }}><b>{x.cod}</b> {x.nome}</td>
-                    <td style={{ padding: "6px 8px" }}>{x.salaoCadastro}</td>
-                    <td style={{ padding: "6px 8px" }}>{x.pagador}</td>
-                    <td style={{ padding: "6px 8px", textAlign: "right" }}>{x.valor ? brl(x.valor) : "—"}</td>
-                    <td style={{ padding: "6px 8px" }}>{x.detalhe}</td>
+                    <td style={{ padding: "8px" }}><Tag p={prioDe(x.tipo)} /></td>
+                    <td style={{ padding: "8px" }}><b>{x.cod}</b> {x.nome}</td>
+                    <td style={{ padding: "8px" }}><div style={{ fontWeight: 600 }}>{d.tipos[x.tipo]?.nome ?? x.tipo}</div><div style={{ opacity: 0.7, fontSize: 12 }}>{x.detalhe}</div></td>
+                    <td style={{ padding: "8px", fontSize: 12 }}><div>{x.salaoCadastro}</div><div style={{ opacity: 0.7 }}>→ {x.pagador}</div></td>
+                    <td style={{ padding: "8px", textAlign: "right", whiteSpace: "nowrap" }}>{x.valor ? brl(x.valor) : "—"}</td>
                     {comStatus && <td style={{ padding: "6px 8px" }}>
                       <span style={{ color: SIT[x.situacao].cor, fontWeight: 600 }}>{SIT[x.situacao].nome}</span>
                       {x.nota && <div style={{ opacity: 0.8 }}>{x.nota}</div>}
@@ -209,7 +218,7 @@ export default function ConferenciaMeiFinanceiro({ modo }: { modo: "mei" | "fina
                     )}
                   </tr>
                 ))}
-                {!lista.length && <tr><td colSpan={9} style={{ padding: 12, opacity: 0.7 }}>Nenhuma divergência neste filtro.</td></tr>}
+                {!lista.length && <tr><td colSpan={7} style={{ padding: 12, opacity: 0.7 }}>Nenhuma divergência neste filtro.</td></tr>}
               </tbody>
             </table>
           </div>
