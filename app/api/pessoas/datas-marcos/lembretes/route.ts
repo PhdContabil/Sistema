@@ -1,11 +1,14 @@
 // Lembretes de Datas e Marcos: o RH liga/desliga e pede uma prévia no próprio e-mail.
 import { NextResponse } from "next/server";
 import { admin } from "@/lib/pessoas/ferias";
-import { quemEstaAqui } from "@/lib/pessoas/datas-marcos-dados";
 import { enviarPreviaLembrete } from "@/lib/pessoas/datas-marcos-lembretes";
+import { carregarLembretes, carregarPessoasDatas, quemEstaAqui } from "@/lib/pessoas/datas-marcos-dados";
+import { sincronizarAgendaOutlook } from "@/lib/pessoas/agenda-outlook";
+import { hojeSP } from "@/lib/pessoas/datas-marcos";
 
 export const dynamic = "force-dynamic";
-const CHAVES = ["resumo_mes", "tempo_casa", "experiencia"];
+export const maxDuration = 60;
+const CHAVES = ["resumo_mes", "resumo_semana", "agenda_outlook", "tempo_casa", "experiencia"];
 
 async function exigeRH() {
   const q = await quemEstaAqui();
@@ -38,6 +41,15 @@ export async function POST(req: Request) {
   let b: { chave?: string };
   try { b = await req.json(); } catch { return NextResponse.json({ error: "Dados inválidos." }, { status: 400 }); }
   if (!b.chave || !CHAVES.includes(b.chave)) return NextResponse.json({ error: "Dados inválidos." }, { status: 400 });
+  // Agenda do Outlook não é e-mail: "sincronizar agora" grava os eventos já, sem esperar as 8h30.
+  if (b.chave === "agenda_outlook") {
+    const c = (await carregarLembretes()).find((x) => x.chave === "agenda_outlook");
+    if (!c?.ativo) return NextResponse.json({ error: "Ligue o item primeiro." }, { status: 400 });
+    const res = await sincronizarAgendaOutlook(c.destinatarios, await carregarPessoasDatas(), hojeSP());
+    const falhas = res.filter((x) => x.erro);
+    const resumo = res.map((x) => `${x.email.split("@")[0]}: ${x.erro ? `erro (${x.erro})` : `${x.criados} criado(s), ${x.removidos} removido(s)`}`).join(" · ");
+    return NextResponse.json(falhas.length ? { error: resumo } : { ok: true, resumo }, { status: falhas.length ? 502 : 200 });
+  }
   try {
     const r = await enviarPreviaLembrete(b.chave, q.email);
     return NextResponse.json({ ok: r.ok, assunto: r.assunto, para: q.email });
