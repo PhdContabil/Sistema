@@ -33,7 +33,7 @@ export function eventosDesejados(hoje: string, pessoas: PessoaDatas[]): Desejado
   return r;
 }
 
-export interface ResultadoAgenda { email: string; criados: number; removidos: number; erro?: string }
+export interface ResultadoAgenda { email: string; criados: number; removidos: number; pendentes?: number; erro?: string }
 
 async function graph(token: string, metodo: string, caminho: string, corpo?: unknown): Promise<Response> {
   return fetch(`${GRAPH}${caminho}`, {
@@ -44,7 +44,13 @@ async function graph(token: string, metodo: string, caminho: string, corpo?: unk
   });
 }
 
+/** Para antes do limite da função (60 s na Vercel): o que faltar entra na próxima rodada. */
+const ORCAMENTO_MS = 45_000;
+const EM_PARALELO = 4;
+
 export async function sincronizarAgendaOutlook(destinos: string[], pessoas: PessoaDatas[], hoje: string): Promise<ResultadoAgenda[]> {
+  const inicio = Date.now();
+  const temTempo = () => Date.now() - inicio < ORCAMENTO_MS;
   const sb = admin();
   if (!sb || !destinos.length) return [];
   const token = await tokenGraph(await obterCredenciaisMS());
@@ -70,9 +76,9 @@ export async function sincronizarAgendaOutlook(destinos: string[], pessoas: Pess
         res.removidos++;
       }
 
-      // 2) Cria o que falta.
-      for (const d of desejados) {
-        if (ja.has(d.ref)) continue;
+      // 2) Cria o que falta, alguns por vez, enquanto houver tempo.
+      const faltam = desejados.filter((d) => !ja.has(d.ref));
+      const criar = async (d: Desejado) => {
         const r = await graph(token, "POST", `/users/${encodeURIComponent(email)}/events`, {
           subject: d.titulo,
           body: { contentType: "HTML", content: `${d.detalhe}<br><small>Criado automaticamente pelo Núcleo Contábil (Pessoas › Datas e Marcos).</small>` },
@@ -92,7 +98,13 @@ export async function sincronizarAgendaOutlook(destinos: string[], pessoas: Pess
         const ev = await r.json();
         await sb.from("pessoas_agenda_outlook").insert({ email, ref: d.ref, data: d.data, titulo: d.titulo, graph_id: ev.id });
         res.criados++;
+      };
+      let i = 0;
+      while (i < faltam.length && temTempo()) {
+        await Promise.all(faltam.slice(i, i + EM_PARALELO).map(criar));
+        i += EM_PARALELO;
       }
+      if (i < faltam.length) res.pendentes = faltam.length - i;
     } catch (e) {
       res.erro = e instanceof Error ? e.message : "falha";
     }

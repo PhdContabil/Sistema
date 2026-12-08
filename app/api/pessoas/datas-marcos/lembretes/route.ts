@@ -47,7 +47,7 @@ export async function POST(req: Request) {
     if (!c?.ativo) return NextResponse.json({ error: "Ligue o item primeiro." }, { status: 400 });
     const res = await sincronizarAgendaOutlook(c.destinatarios, await carregarPessoasDatas(), hojeSP());
     const falhas = res.filter((x) => x.erro);
-    const resumo = res.map((x) => `${x.email.split("@")[0]}: ${x.erro ? `erro (${x.erro})` : `${x.criados} criado(s), ${x.removidos} removido(s)`}`).join(" · ");
+    const resumo = res.map((x) => `${x.email.split("@")[0]}: ${x.erro ? `erro (${x.erro})` : `${x.criados} criado(s), ${x.removidos} removido(s)${x.pendentes ? `, faltam ${x.pendentes} (clique de novo)` : ""}`}`).join(" · ");
     return NextResponse.json(falhas.length ? { error: resumo } : { ok: true, resumo }, { status: falhas.length ? 502 : 200 });
   }
   try {
