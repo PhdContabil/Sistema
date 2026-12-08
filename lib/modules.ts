@@ -128,7 +128,6 @@ export const MODULES: ModuleDef[] = [
     apps: [
       { name: "Painel MEI", desc: "Indicadores da carteira, direto do Power BI.", href: "/m/mei/painel" },
       { name: "Sistema MEI", desc: "Clientes, ficha, avulsos, notas e relatórios da carteira MEI. Setor MEI, Diretoria e T.I.", href: "/m/mei/sistema" },
-      { name: "Conferência Financeiro", desc: "Mensalidades MEI no Financeiro x carteira do setor: divergências e OK da competência.", href: "/m/mei/conferencia-financeiro" },
     ],
   },
   {

@@ -13,6 +13,7 @@ import { RelatorioParceria } from "./Parceria";
 import { SenhasLista } from "./Senhas";
 import Notas, { EmitirNota } from "./Notas";
 import Painel from "./Painel";
+import ConferenciaMeiFinanceiro from "@/components/apps/ConferenciaMeiFinanceiro";
 import OSMei from "./OSMei";
 import Contratos from "./Contratos";
 import CadastroEmpresaTab from "@/components/apps/paralegal/CadastroEmpresaTab";
@@ -23,7 +24,7 @@ const MENU: { grupo: string; itens: string[] }[] = [
   { grupo: "Painel", itens: ["Início", "Tarefas"] },
   { grupo: "Cadastros", itens: ["Cliente Mensal", "Cliente Avulso", "Usuários", "Serviços"] },
   { grupo: "Gestão de serviços", itens: ["Gerar O.S.", "Tabela de preço", "Contratos PHD", "Notas MEI"] },
-  { grupo: "Controle e relatórios", itens: ["Ficha / Clientes", "Senhas Prefeitura", "Senhas Nacional", "Valores Mensal", "Dados MEI", "Salão x MEI", "Parceria (Sindicato)", "Consulta financeiro", "Controle BI"] },
+  { grupo: "Controle e relatórios", itens: ["Ficha / Clientes", "Senhas Prefeitura", "Senhas Nacional", "Valores Mensal", "Dados MEI", "Salão x MEI", "Parceria (Sindicato)", "Consulta financeiro", "Divergências Financeiro", "Controle BI"] },
   { grupo: "Migração", itens: ["Situação"] },
 ];
 
@@ -123,6 +124,7 @@ export default function SistemaMei() {
           {tela === "Salão x MEI" && <SalaoMei mei={mei} />}
           {tela === "Parceria (Sindicato)" && <RelatorioParceria mei={mei} abrir={setFicha} />}
           {tela === "Consulta financeiro" && <ConsultaFinanceiro />}
+          {tela === "Divergências Financeiro" && <ConferenciaMeiFinanceiro modo="mei" />}
           {tela === "Controle BI" && <div style={st.card}><p>O “Controle BI” do Access é o mesmo painel Power BI que já está no Núcleo.</p><Link href="/m/mei/painel" style={st.btnP}>Abrir Painel MEI</Link></div>}
           {tela === "Situação" && <Situacao chaves={chaves} />}
         </>

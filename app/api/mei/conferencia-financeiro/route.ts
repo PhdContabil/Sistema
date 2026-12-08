@@ -9,7 +9,7 @@ import { calcularDivergencias, TIPOS } from "@/lib/mei/conferencia-financeiro";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const APP_MEI = "Conferência Financeiro";
+const APP_MEI = "Sistema MEI"; // a conferência fica dentro do Sistema MEI (tela "Divergências Financeiro")
 const APP_FIN = "Conferência MEI";
 const SITUACOES = ["pendente", "ajustado", "justificado"];
 const competenciaAtual = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
