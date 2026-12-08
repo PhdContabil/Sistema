@@ -49,6 +49,8 @@ export interface Secao {
   nota?: string;
   /** Arquivos para baixar, listados no fim da tela. */
   anexos?: Anexo[];
+  /** Título acima dos anexos. Padrão: "Para baixar". */
+  rotuloAnexos?: string;
 }
 
 export interface Anexo {
@@ -114,7 +116,19 @@ export const AREAS: AreaPessoas[] = [
       { id: "reunioes", titulo: "Reuniões", resumo: "Agenda de reuniões: data, local e horário.", rota: "/m/pessoas/reunioes" },
       {
         id: "confraternizacao", titulo: "Confraternização", resumo: "Agenda dos encontros e álbum de fotos.",
-        itens: [{ id: "agenda", titulo: "Agenda e fotos", resumo: "Datas dos encontros e arquivo de fotos.", pendente: true, nota: "Preenchido manualmente." }],
+        itens: [{
+          id: "agenda", titulo: "Agenda e fotos", resumo: "Datas dos encontros e arquivo de fotos.",
+          // Fotos ficam no SharePoint (site Pessoas), não no Núcleo: o
+          // armazenamento do Supabase é pequeno demais pra álbum de evento.
+          texto: "As fotos dos nossos encontros ficam guardadas no SharePoint da PHD, numa pasta para cada evento. Clique abaixo para abrir o álbum (entre com o seu login da PHD, se pedir).",
+          rotuloAnexos: "Álbum de fotos",
+          anexos: [{
+            titulo: "Fotos dos eventos PHD",
+            descricao: "Pasta no SharePoint, site Pessoas, uma subpasta por evento.",
+            href: "https://phdcontabil.sharepoint.com/sites/Pessoas/Documentos%20Compartilhados/Eventos%20PHD",
+            formato: "FOTOS",
+          }],
+        }],
       },
     ],
   },

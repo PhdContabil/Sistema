@@ -10,7 +10,7 @@ export default function Conteudo({ secao }: { secao: Secao }) {
 
       {secao.anexos?.length ? (
         <div className="ct-anexos">
-          <div className="section-label mono">Para baixar</div>
+          <div className="section-label mono">{secao.rotuloAnexos ?? "Para baixar"}</div>
           {secao.anexos.map((a) => (
             <a key={a.href} className="ct-anexo" href={a.href} target="_blank" rel="noopener noreferrer">
               <span className="ct-anexo-ic mono">{a.formato ?? "PDF"}</span>
