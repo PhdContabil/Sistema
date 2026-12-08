@@ -2,6 +2,7 @@
 
 // Tela inicial do Sistema MEI: números do dia a dia e atalhos.
 import { useEffect, useMemo, useState } from "react";
+import { filtroDivergencia } from "@/components/apps/ConferenciaMeiFinanceiro";
 import { ler, st, brl, dt, hojeISO, primeiroDiaMes, ultimoDiaMes, type Mei } from "./ui";
 
 interface TarefaP { id: number; codigoempresa: number; razao: string; servico_descricao: string; responsavel_nome: string; data_servico: string | null }
@@ -19,13 +20,15 @@ function Numero({ titulo, valor, detalhe, cor, onClick }: { titulo: string; valo
 }
 
 export default function Painel({ mei, ir, abrirFicha }: { mei: Mei[]; ir: (tela: string) => void; abrirFicha: (m: Mei) => void }) {
-  const [abertas, setAbertas] = useState<TarefaP[] | null>(null);
+  const [div, setDiv] = useState<{ tipo: string; cod: number }[] | null>(null);
+  const [divTipos, setDivTipos] = useState<Record<string, { nome: string }>>({});
   const [oss, setOss] = useState<OSP[] | null>(null);
   const [saidasNucleo, setSaidasNucleo] = useState<{ cod: number; lancada_em: string; data_encerramento: string }[]>([]);
   const hoje = hojeISO(); const ini = primeiroDiaMes(); const fim = ultimoDiaMes();
 
   useEffect(() => {
-    ler<{ dados: TarefaP[] }>("/mei/tarefas", { status: "Em Aberto", de: "2000-01-01", ate: "2100-12-31", limit: 1000 }).then((j) => setAbertas(j.dados ?? [])).catch(() => setAbertas([]));
+    fetch("/api/mei/conferencia-financeiro", { cache: "no-store" }).then((r) => r.json())
+      .then((j) => { setDiv(j.divergencias ?? []); setDivTipos(j.tipos ?? {}); }).catch(() => setDiv([]));
     ler<{ dados: OSP[] }>("/mei/os", { de: ini, ate: fim, limit: 500 }).then((j) => setOss(j.dados ?? [])).catch(() => setOss([]));
     fetch("/api/mei/saidas").then((r) => r.json()).then((j) => setSaidasNucleo(j.dados ?? [])).catch(() => null);
   }, [ini, fim]);
@@ -38,7 +41,13 @@ export default function Painel({ mei, ir, abrirFicha }: { mei: Mei[]; ir: (tela:
       mensal: ativos.reduce((a, m) => a + (m.mensal || 0), 0),
     };
   }, [mei, ini, fim]);
-  const vencidas = (abertas ?? []).filter((t) => (t.data_servico ?? "9999") < hoje);
+  const meisDiv = new Set((div ?? []).map((d) => d.cod)).size;
+  const porTipo = useMemo(() => {
+    const m = new Map<string, Set<number>>();
+    for (const d of div ?? []) m.set(d.tipo, (m.get(d.tipo) ?? new Set()).add(d.cod));
+    return [...m.entries()].map(([tipo, s]) => ({ tipo, n: s.size })).sort((a, b) => b.n - a.n);
+  }, [div]);
+  const abrirDiv = (tipo?: string) => { filtroDivergencia.tipo = tipo ?? "todos"; ir("Divergências Financeiro"); };
   const totalOS = (oss ?? []).reduce((a, o) => a + (o.valortt || 0), 0);
   const porCod = useMemo(() => new Map(mei.map((m) => [m.cod, m])), [mei]);
   // Entradas = O.S. do tipo MEI emitidas no mês (é assim que o setor registra um profissional novo,
@@ -83,10 +92,9 @@ export default function Painel({ mei, ir, abrirFicha }: { mei: Mei[]; ir: (tela:
 
   return (
     <div style={{ display: "grid", gap: 14 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
         <Numero titulo="MEIs ativos" valor={n.ativos} detalhe={`${n.bloqueados} bloqueado(s)`} onClick={() => ir("Ficha / Clientes")} />
-        <Numero titulo="Tarefas em aberto" valor={abertas === null ? "…" : abertas.length} detalhe="clique para abrir o painel" onClick={() => ir("Tarefas")} />
-        <Numero titulo="Tarefas vencidas" valor={abertas === null ? "…" : vencidas.length} cor={vencidas.length ? "#dc2626" : "#16a34a"} detalhe={vencidas.length ? "precisam de atenção" : "tudo em dia"} onClick={() => ir("Tarefas")} />
+        <Numero titulo="MEIs com divergência" valor={div === null ? "…" : meisDiv} cor={meisDiv ? "#dc2626" : "#16a34a"} detalhe={meisDiv ? "cadastro x Financeiro · clique para ver" : "tudo batendo"} onClick={() => abrirDiv()} />
         <Numero titulo={`O.S. de ${mes}`} valor={oss === null ? "…" : oss.length} detalhe={oss === null ? "" : brl(totalOS)} onClick={() => ir("Gerar O.S.")} />
         <Numero titulo="Entradas no mês" valor={oss === null ? "…" : novos.length} cor="#16a34a" detalhe="O.S. de MEI no mês" />
         <Numero titulo="Saídas no mês" valor={saidas.length} cor="#a16207" detalhe="encerramentos lançados no mês" />
@@ -95,17 +103,17 @@ export default function Painel({ mei, ir, abrirFicha }: { mei: Mei[]; ir: (tela:
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 12 }}>
         <div style={{ ...st.card, margin: 0 }}>
-          <h3 style={{ margin: "0 0 8px", fontSize: 14 }}>Tarefas vencidas</h3>
-          {abertas === null ? <p style={st.mut}>Carregando…</p> : vencidas.length === 0 ? <p style={st.mut}>Nenhuma tarefa vencida.</p> : (
+          <h3 style={{ margin: "0 0 8px", fontSize: 14 }}>MEIs com divergência no Financeiro</h3>
+          {div === null ? <p style={st.mut}>Carregando…</p> : porTipo.length === 0 ? <p style={st.mut}>Nenhuma divergência: cadastro e Financeiro batem.</p> : (
             <div style={{ display: "grid" }}>
-              {[...vencidas].sort((a, b) => String(a.data_servico).localeCompare(String(b.data_servico))).slice(0, 8).map((t) => (
-                <button key={t.id} onClick={() => { const m = porCod.get(t.codigoempresa); if (m) abrirFicha(m); }}
+              {porTipo.map(({ tipo, n: q }) => (
+                <button key={tipo} onClick={() => abrirDiv(tipo)}
                   style={{ display: "flex", gap: 10, justifyContent: "space-between", padding: "7px 0", border: "none", borderBottom: "1px solid var(--border)", background: "none", cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit", fontSize: 13 }}>
-                  <span><b>{t.codigoempresa} - {t.razao}</b><br /><span style={st.mut}>{t.servico_descricao} · {t.responsavel_nome}</span></span>
-                  <span style={{ color: "#b91c1c", whiteSpace: "nowrap" }}>{dt(t.data_servico)}</span>
+                  <span>{divTipos[tipo]?.nome ?? tipo}</span>
+                  <b style={{ color: "#dc2626" }}>{q}</b>
                 </button>
               ))}
-              {vencidas.length > 8 && <button style={{ ...st.btn, marginTop: 8 }} onClick={() => ir("Tarefas")}>Ver as {vencidas.length}</button>}
+              <button style={{ ...st.btn, marginTop: 8 }} onClick={() => abrirDiv()}>Ver todos os {meisDiv} MEIs</button>
             </div>
           )}
         </div>
