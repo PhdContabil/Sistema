@@ -92,6 +92,37 @@ export async function invalidarListaMEI() {
     await supabaseAdmin().storage.from(BUCKET_CACHE).remove([ARQ_CACHE]);
   } catch { /* ignora */ }
 }
+/** Escritórios do Questor que cobram mensalidade MEI (serviços fixos 72/102): PHD Contábil, PHD Negócios e PHD Digital. */
+export const ESCRITORIOS_MEI: Record<number, string> = { 1: "PHD Contábil", 2: "PHD Negócios", 893: "PHD Digital" };
+const SERVICOS_MENSALIDADE = [72, 102];
+
+export interface MensalidadeMei {
+  codigoescrit: number; codigocliente: number; cliente_nome: string; codigoservicoescrit: number;
+  compldescr: string | null; codigoempresa_mei: number | null; valor: number;
+  competinicialvalid: string | null; competfinalvalid: string | null;
+}
+
+/**
+ * Mensalidades MEI vigentes dos três escritórios. A API devolve só o escritório 1 sem parâmetro,
+ * então pede um por um (?codigoescrit=). O MEI vem dos 4 primeiros caracteres do compldescr
+ * (codigoempresa_mei); quando não vem (comum na PHD Digital, onde a descrição é só o nome),
+ * cai no cliente financeiro do próprio MEI (`meiPorCliente`).
+ */
+export async function mensalidadesMei(meiPorCliente: Map<number, number>): Promise<{ dados: MensalidadeMei[]; falhas: string[] }> {
+  const dados: MensalidadeMei[] = [];
+  const falhas: string[] = [];
+  for (const esc of Object.keys(ESCRITORIOS_MEI).map(Number)) {
+    const r = await q("/financeiro/servicos-fixos", esc === 1 ? {} : { codigoescrit: esc });
+    if (r.status !== 200) { falhas.push(`${ESCRITORIOS_MEI[esc]} (${r.status})`); continue; }
+    for (const x of (r.json.dados ?? []) as MensalidadeMei[]) {
+      if (x.codigoescrit !== esc || x.competfinalvalid || !SERVICOS_MENSALIDADE.includes(x.codigoservicoescrit)) continue;
+      const mei = x.codigoempresa_mei || meiPorCliente.get(x.codigocliente) || null;
+      if (mei) dados.push({ ...x, codigoempresa_mei: mei });
+    }
+  }
+  return { dados, falhas };
+}
+
 export const AVULSO_SALAO = 53278;
 const ATIVO_ATE = "2100-12-31";
 const hojeBR = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
@@ -102,8 +133,8 @@ const hojeBR = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 
  * - ativo: dataencerativ = 31/12/2100 (o Access não usa a data de hoje);
  * - salão: Val(apelidoestab) = codigopessoafin; 53278 = avulso;
  * - bloqueado: último segmento = 2;
- * - mensalidade: servicofixo codigoescrit 1, serviço 72/102, sem competfinalvalid, MEI = 4 primeiros
- *   caracteres do compldescr (sem "plano B" pelos serviços do próprio MEI — o Access não tem).
+ * - mensalidade: servicofixo dos escritórios 1, 2 e 893 (mensalidadesMei), serviço 72/102, sem competfinalvalid,
+ *   MEI = 4 primeiros caracteres do compldescr ou, sem isso, o cliente financeiro do próprio MEI.
  * Os dados cadastrais (endereço, sócio, IE/IM, CNAE) vêm de /empresas/cadastro.
  */
 export async function listaMEI(forcar = false): Promise<MeiItem[]> {
@@ -134,14 +165,18 @@ async function montarListaMEI(): Promise<MeiItem[]> {
 
   const mensal = new Map<number, { valor: number; desde: string | null; nf: boolean }>();
   try {
-    const sf = await q("/financeiro/servicos-fixos");
-    if (sf.status === 200) for (const x of sf.json.dados ?? []) {
-      if (!x.codigoempresa_mei || x.competfinalvalid || x.codigoescrit !== 1 || ![72, 102].includes(x.codigoservicoescrit)) continue;
-      const a = mensal.get(x.codigoempresa_mei) ?? { valor: 0, desde: null, nf: false };
+    const meiPorCliente = new Map<number, number>();
+    for (const m of me.json.dados ?? []) {
+      const cli = m.codigocliente ?? cad.get(m.codigoempresa)?.codigocliente;
+      if (cli) meiPorCliente.set(Number(cli), m.codigoempresa);
+    }
+    const { dados } = await mensalidadesMei(meiPorCliente);
+    for (const x of dados) {
+      const a = mensal.get(x.codigoempresa_mei!) ?? { valor: 0, desde: null, nf: false };
       a.valor += +x.valor || 0;
       if (!a.desde || (x.competinicialvalid && x.competinicialvalid < a.desde)) a.desde = x.competinicialvalid ?? a.desde;
       if (x.codigoservicoescrit === 102) a.nf = true;
-      mensal.set(x.codigoempresa_mei, a);
+      mensal.set(x.codigoempresa_mei!, a);
     }
   } catch { /* segue sem mensalidade */ }
 

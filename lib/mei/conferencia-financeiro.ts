@@ -1,9 +1,9 @@
 // Conferência MEI x Financeiro — SERVIDOR.
 // Cruza a carteira do setor MEI (listaMEI) com as mensalidades MEI lançadas no Questor
-// Financeiro (serviços fixos 72/102, escritório 1, sem competência final) e lista só o
+// Financeiro (serviços fixos 72/102 dos escritórios 1, 2 e 893, sem competência final) e lista só o
 // que diverge. O setor MEI (Carla) trata cada item e dá o OK da competência; o Financeiro
 // só acompanha, em modo leitura. Estado em mei_conf_fin e mei_conf_fin_itens (Supabase).
-import { listaMEI, q, AVULSO_SALAO, type MeiItem } from "@/lib/mei/questor-mei";
+import { listaMEI, mensalidadesMei, AVULSO_SALAO, ESCRITORIOS_MEI, type MeiItem, type MensalidadeMei } from "@/lib/mei/questor-mei";
 
 export type TipoDiv = "sem_cobranca" | "cobranca_encerrado" | "cobranca_fora_carteira" | "pagador_diferente" | "cobranca_duplicada";
 
@@ -20,50 +20,15 @@ export interface Divergencia {
   salaoCadastro: string; pagador: string; valor: number; detalhe: string;
 }
 
-interface ServFixo {
-  codigoescrit: number; codigocliente: number; cliente_nome: string; codigoservicoescrit: number;
-  compldescr: string | null; codigoempresa_mei: number | null; valor: number; competfinalvalid: string | null;
-}
+type ServFixo = MensalidadeMei;
 
 export async function calcularDivergencias(): Promise<{ divergencias: Divergencia[]; carteiraAtiva: number; cobrados: number }> {
-  const [carteira, sf] = await Promise.all([listaMEI(), q("/financeiro/servicos-fixos")]);
-  if (sf.status !== 200) throw new Error(`Questor /financeiro/servicos-fixos ${sf.status}`);
-  // DIAGNÓSTICO TEMPORÁRIO: quais serviços fixos vigentes existem nos outros escritórios (2 e 893),
-  // para descobrir os códigos da mensalidade MEI lá. Sai assim que os códigos forem confirmados.
-  try {
-    const todos = (sf.json.dados ?? []) as (ServFixo & { competinicialvalid?: string | null })[];
-    const resumo = new Map<string, { n: number; comMei: number; ex: string[] }>();
-    for (const x of todos) {
-      if (x.competfinalvalid) continue;
-      const k = `escrit=${x.codigoescrit} serv=${x.codigoservicoescrit}`;
-      const r = resumo.get(k) ?? { n: 0, comMei: 0, ex: [] };
-      r.n++; if (x.codigoempresa_mei) r.comMei++;
-      if (r.ex.length < 3) r.ex.push(`${x.codigocliente}-${String(x.cliente_nome).slice(0, 25)} | ${String(x.compldescr ?? "").slice(0, 30)} | mei=${x.codigoempresa_mei ?? "-"}`);
-      resumo.set(k, r);
-    }
-    for (const esc of [2, 893]) {
-      const t = await q("/financeiro/servicos-fixos", { codigoescrit: esc });
-      const d = (t.json?.dados ?? []) as ServFixo[];
-      const rs = new Map<number, { n: number; comMei: number; ex: string[] }>();
-      for (const x of d) {
-        if (x.competfinalvalid) continue;
-        const r = rs.get(x.codigoservicoescrit) ?? { n: 0, comMei: 0, ex: [] };
-        r.n++; if (x.codigoempresa_mei) r.comMei++;
-        if (r.ex.length < 3) r.ex.push(`${x.codigocliente}-${String(x.cliente_nome).slice(0, 25)} | ${String(x.compldescr ?? "").slice(0, 30)} | mei=${x.codigoempresa_mei ?? "-"} | R$${x.valor}`);
-        rs.set(x.codigoservicoescrit, r);
-      }
-      for (const [serv, r] of [...rs].sort((a, b) => b[1].comMei - a[1].comMei || b[1].n - a[1].n).slice(0, 15)) {
-        console.log(`[diag-mei-fin3] escrit=${esc} serv=${serv} vigentes=${r.n} comMei=${r.comMei} :: ${r.ex.join(" || ")}`);
-      }
-    }
-    console.log("[diag-mei-fin] total", todos.length, "escritorios", [...new Set(todos.map((x) => x.codigoescrit))].join(","));
-    for (const [k, r] of [...resumo].sort((a, b) => b[1].comMei - a[1].comMei).slice(0, 40)) {
-      console.log(`[diag-mei-fin] ${k} vigentes=${r.n} comMei=${r.comMei} :: ${r.ex.join(" || ")}`);
-    }
-  } catch { /* só diagnóstico */ }
-  const servicos = ((sf.json.dados ?? []) as ServFixo[]).filter(
-    (x) => x.codigoempresa_mei && !x.competfinalvalid && x.codigoescrit === 1 && [72, 102].includes(x.codigoservicoescrit),
-  );
+  const carteira = await listaMEI();
+  const meiPorCliente = new Map<number, number>();
+  for (const m of carteira) if (m.codigocliente) meiPorCliente.set(m.codigocliente, m.cod);
+  const { dados: servicos, falhas } = await mensalidadesMei(meiPorCliente);
+  if (falhas.length === Object.keys(ESCRITORIOS_MEI).length) throw new Error(`Questor /financeiro/servicos-fixos sem resposta: ${falhas.join(", ")}`);
+  if (falhas.length) throw new Error(`Não consegui ler as mensalidades de: ${falhas.join(", ")}. Tente atualizar de novo.`);
   const porMei = new Map<number, ServFixo[]>();
   for (const s of servicos) porMei.set(s.codigoempresa_mei!, [...(porMei.get(s.codigoempresa_mei!) ?? []), s]);
   const meis = new Map<number, MeiItem>(carteira.map((m) => [m.cod, m]));
@@ -72,13 +37,14 @@ export async function calcularDivergencias(): Promise<{ divergencias: Divergenci
   const add = (tipo: TipoDiv, m: MeiItem | undefined, cod: number, s: ServFixo | undefined, detalhe: string, extra = "") =>
     out.push({
       chave: `${tipo}:${cod}${extra}`, tipo, cod, nome: m?.razao || s?.compldescr?.replace(/^\d+\s*-\s*/, "") || String(cod),
-      salaoCadastro: m ? (m.salao || "—") : "—", pagador: s ? `${s.codigocliente} - ${s.cliente_nome}` : "—",
+      salaoCadastro: m ? (m.salao || "—") : "—",
+      pagador: s ? `${s.codigocliente} - ${s.cliente_nome}${s.codigoescrit !== 1 ? ` (${ESCRITORIOS_MEI[s.codigoescrit] ?? `escritório ${s.codigoescrit}`})` : ""}` : "—",
       valor: s ? Math.round((+s.valor || 0) * 100) / 100 : 0, detalhe,
     });
 
   for (const m of carteira) {
     const cob = porMei.get(m.cod) ?? [];
-    if (m.ativo && !cob.length) add("sem_cobranca", m, m.cod, undefined, "Nenhuma mensalidade ativa (serviço 72/102) no Financeiro.");
+    if (m.ativo && !cob.length) add("sem_cobranca", m, m.cod, undefined, "Nenhuma mensalidade ativa (serviço 72/102) no Financeiro, em nenhum escritório (PHD Contábil, Negócios ou Digital).");
     if (!m.ativo && cob.length)
       for (const s of cob) add("cobranca_encerrado", m, m.cod, s, `Encerrado em ${String(m.fim ?? "").slice(0, 10).split("-").reverse().join("/")}; ainda cobra ${brl(+s.valor || 0)}.`, `:${s.codigoservicoescrit}:${s.codigocliente}`);
     if (m.ativo && cob.length) {
