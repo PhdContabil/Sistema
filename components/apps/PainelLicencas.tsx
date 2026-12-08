@@ -34,7 +34,7 @@ const NOME_TIPO: Record<TipoLicenca, string> = { visa: "VISA", cli: "C.L.I.", mu
 
 const ROTULO_CAMPO: Record<string, string> = {
   visa: "VISA", cli: "C.L.I.", municipal: "Municipal", conselho_venc: "Conselho de classe (vencimento)", conselho: "Conselho",
-  inscricao: "Inscrição", observacoes: "Observações", municipio: "Município", uf: "UF", cnae: "CNAE", cadastro: "Cadastro",
+  inscricao: "Inscrição", observacoes: "Observações", municipio: "Município", uf: "UF", cnae: "CNAE", cadastro: "Cadastro", exclusao: "Exclusão",
 };
 const semAcento = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const hoje = () => new Date().toLocaleDateString("sv-SE");
@@ -118,6 +118,10 @@ export default function PainelLicencas() {
   const [historico, setHistorico] = useState<LinhaHistorico[] | null>(null);
   const [soPreencher, setSoPreencher] = useState(false);
   const [avisoSync, setAvisoSync] = useState<string | null>(null);
+  const [excluindo, setExcluindo] = useState(false);
+  const [motivoExclusao, setMotivoExclusao] = useState("Empresa baixada / encerrada");
+  const [erroExclusao, setErroExclusao] = useState<string | null>(null);
+  const [salvandoExclusao, setSalvandoExclusao] = useState(false);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -152,12 +156,12 @@ export default function PainelLicencas() {
   const h = hoje();
 
   // Aba "Todas as Empresas": cada linha com a situação calculada.
-  const todas: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "todas" && e.ativa_questor && !e.mei)
+  const todas: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "todas" && e.ativa_questor && !e.mei && !e.excluida)
     .map((e) => ({ ...e, sit: situacaoEmpresa(e, h, diasAlerta) }))
     .filter((e) => e.sit.geral !== "pessoa_fisica"), [empresas, h, diasAlerta]);
 
   // Aba "Serviços médicos": só VISA e C.L.I. (não tem coluna Municipal).
-  const medicos: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "medicos")
+  const medicos: Linha[] = useMemo(() => empresas.filter((e) => e.aba === "medicos" && !e.excluida)
     .map((e) => ({ ...e, sit: situacaoEmpresa({ visa: e.visa, cli: e.cli, municipal: "Não se aplica" }, h, diasAlerta) })),
   [empresas, h, diasAlerta]);
 
@@ -170,6 +174,9 @@ export default function PainelLicencas() {
   // Ao abrir outra empresa: sai da edição e busca o histórico dela.
   useEffect(() => {
     setEditando(false);
+    setExcluindo(false);
+    setErroExclusao(null);
+    setMotivoExclusao("Empresa baixada / encerrada");
     setHistorico(null);
     if (detalheId == null) return;
     let vivo = true;
@@ -183,6 +190,26 @@ export default function PainelLicencas() {
     setEditando(false);
     fetch(`/api/paralegal/licencas/${nova.id}`, { cache: "no-store" }).then((r) => r.json()).then((j) => setHistorico(j.historico ?? [])).catch(() => {});
   }, []);
+
+  async function confirmarExclusao() {
+    if (detalheId == null) return;
+    setSalvandoExclusao(true);
+    setErroExclusao(null);
+    try {
+      const r = await fetch(`/api/paralegal/licencas/${detalheId}`, {
+        method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motivo: motivoExclusao }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Não foi possível excluir.");
+      const id = detalheId;
+      setEmpresas((lista) => lista.map((e) => (e.id === id ? { ...e, excluida: true, excluida_motivo: motivoExclusao.trim() } : e)));
+      setDetalheId(null);
+    } catch (e) {
+      setErroExclusao(e instanceof Error ? e.message : "Não foi possível excluir.");
+    } finally {
+      setSalvandoExclusao(false);
+    }
+  }
 
   const municipios = useMemo(() => [...new Set(todas.map((e) => e.municipio).filter((m): m is string => !!m))]
     .sort((a, b) => a.localeCompare(b, "pt-BR")), [todas]);
@@ -758,13 +785,31 @@ export default function PainelLicencas() {
                 <h3>{detalhe.empresa}</h3>
                 <div className={s.empresaSub}>{cnpjTexto(detalhe.cnpj)} · cód. {detalhe.cod_empresa}{detalhe.filial > 1 && ` · filial ${detalhe.filial}`}</div>
               </div>
-              {!editando && <button className={s.botao} onClick={() => setEditando(true)}>Editar</button>}
+              {!editando && !excluindo && <button className={s.botao} onClick={() => setEditando(true)}>Editar</button>}
+              {!editando && !excluindo && <button className={`${s.botao} ${s.perigo}`} onClick={() => setExcluindo(true)}>Excluir</button>}
               <button className={s.avisoFechar} onClick={() => setDetalheId(null)} aria-label="Fechar">×</button>
             </div>
             <div className={s.lateralCorpo}>
               {editando ? (
                 <PainelLicencasEditor empresa={detalhe} sit={detalhe.sit} conselhosConhecidos={conselhosConhecidos} onSalvo={aoSalvar} onCancelar={() => setEditando(false)} />
               ) : (<>
+              {excluindo && (
+                <div className={`${s.aviso} ${s.erro}`} style={{ display: "grid", gap: 8 }}>
+                  <strong>Excluir esta empresa do Painel de Licenças?</strong>
+                  <span>Ela some das listas, dos números e do relatório mensal. Nada é apagado: o histórico fica guardado e o T.I. consegue trazer de volta se precisar.</span>
+                  <label className={s.campo}>
+                    <span className={s.campoRotulo}>Motivo</span>
+                    <input className={l.entrada} value={motivoExclusao} maxLength={300} onChange={(e) => setMotivoExclusao(e.target.value)} />
+                  </label>
+                  {erroExclusao && <span>{erroExclusao}</span>}
+                  <div className={s.acoes}>
+                    <button className={`${s.botao} ${s.perigo}`} onClick={confirmarExclusao} disabled={salvandoExclusao || !motivoExclusao.trim()}>
+                      {salvandoExclusao ? "Excluindo…" : "Confirmar exclusão"}
+                    </button>
+                    <button className={s.botao} onClick={() => { setExcluindo(false); setErroExclusao(null); }} disabled={salvandoExclusao}>Cancelar</button>
+                  </div>
+                </div>
+              )}
               {detalhe.a_preencher && (
                 <div className={`${s.aviso} ${s.info}`}>Esta empresa entrou do Questor e ainda não foi preenchida. Clique em <strong>Editar</strong> para informar as licenças.</div>
               )}
@@ -808,7 +853,7 @@ export default function PainelLicencas() {
                   <ul className={l.historico}>
                     {historico.map((h) => (
                       <li key={h.id}>
-                        <b>{ROTULO_CAMPO[h.campo] ?? h.campo}</b>: {h.campo === "cadastro" ? h.valor_depois : <>“{h.valor_antes || "(vazio)"}” → “{h.valor_depois || "(vazio)"}”</>}
+                        <b>{ROTULO_CAMPO[h.campo] ?? h.campo}</b>: {h.campo === "cadastro" || h.campo === "exclusao" ? h.valor_depois : <>“{h.valor_antes || "(vazio)"}” → “{h.valor_depois || "(vazio)"}”</>}
                         <br />{(h.usuario ?? "—").split("@")[0]} · {new Date(h.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
                       </li>
                     ))}
