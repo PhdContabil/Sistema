@@ -104,12 +104,13 @@ export const AREAS: AreaPessoas[] = [
     ],
   },
   {
-    id: "comunicacao", titulo: "Comunicação", resumo: "Férias, ausências e reuniões.",
+    id: "comunicacao", titulo: "Comunicação", resumo: "Férias, ausências, reuniões e os eventos da PHD.",
     cor: "oklch(0.62 0.13 200)",
     secoes: [
       { id: "ferias", titulo: "Férias", resumo: "Solicite seus períodos e acompanhe a aprovação.", rota: "/m/pessoas/ferias" },
       { id: "ausencias", titulo: "Ausências", resumo: "Solicitação de banco de horas e demais ausências.", rota: "/m/pessoas/ausencias" },
       { id: "reunioes", titulo: "Reuniões", resumo: "Agenda de reuniões: data, local e horário.", rota: "/m/pessoas/reunioes" },
+      { id: "programacao-eventos", titulo: "Programação - Eventos", resumo: "Agenda dos eventos da PHD: próximos encontros, programação e histórico com fotos.", especial: "evento" },
     ],
   },
   {
@@ -166,7 +167,6 @@ export const AREAS: AreaPessoas[] = [
       },
       { id: "seguranca-trabalho", titulo: "Segurança do trabalho", resumo: "Laudos e normas de segurança da PHD.", pendente: true, nota: "Explicação dos laudos existentes." },
       { id: "seguro-vida", titulo: "Seguro de vida", resumo: "Regras da apólice, para quando precisar.", pendente: true, nota: "Regras da apólice a serem descritas." },
-      { id: "programacao-eventos", titulo: "Programação - Eventos", resumo: "Agenda dos eventos da PHD: próximos encontros, confirmação de presença e histórico.", especial: "evento" },
     ],
   },
   {
