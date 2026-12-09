@@ -384,7 +384,7 @@ export default function Inadimplentes() {
                       <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
                         {c.tit.length >= 2 && <button type="button" className="btn" onClick={() => setCarta({ razao: c.razao, qtd: c.tit.length, original: c.original, atualizado: c.atualizado })}>Carta de cobrança</button>}
                         {c.codigoempresa
-                          ? <a className="btn" href={`/m/financeiro/confissao-divida?codigoempresa=${c.codigoempresa}`}>Termo de Confissão de Dívida →</a>
+                          ? <><a className="btn" href={`/m/financeiro/confissao-divida?codigoempresa=${c.codigoempresa}`}>Termo de Confissão de Dívida →</a> <a className="btn" href={`/m/financeiro/distrato?codigoempresa=${c.codigoempresa}`}>Distrato →</a></>
                           : <span style={{ fontSize: 12, color: "var(--muted)" }}>Cliente sem empresa vinculada no Questor: escolha manualmente no Termo de Confissão.</span>}
                       </div>
                     </td>

@@ -1,0 +1,64 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+const hoje = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Distrato de Prestação de Serviços Profissionais (modelo 9 do Access), com dados do Questor. */
+export default function Distrato({ inicial }: { inicial: number | null }) {
+  const [cod, setCod] = useState(inicial ? String(inicial) : "");
+  const [data, setData] = useState(hoje());
+  const [mes, setMes] = useState(hoje().slice(0, 7));
+  const [texto, setTexto] = useState("");
+  const [info, setInfo] = useState("");
+  const [erro, setErro] = useState("");
+  const [carregando, setCarregando] = useState(false);
+  const caixa = useRef<HTMLDivElement>(null);
+
+  async function gerar() {
+    setErro(""); setInfo(""); setCarregando(true);
+    try {
+      const r = await fetch("/api/financeiro/distrato", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigoempresa: cod, dataIso: data, mesVigencia: mes }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? "Erro ao gerar.");
+      setTexto(j.texto); setInfo(`${j.razao} · ${j.boletos} boleto(s) em aberto no Questor`);
+    } catch (e) { setErro(e instanceof Error ? e.message : String(e)); setTexto(""); }
+    setCarregando(false);
+  }
+  useEffect(() => { if (inicial) void gerar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function imprimir() {
+    const corpo = caixa.current?.innerText ?? texto;
+    const w = window.open("", "_blank");
+    if (!w) { alert("O navegador bloqueou a janela de impressão. Permita pop-ups para gerar o PDF."); return; }
+    w.document.write(
+      '<!DOCTYPE html><html lang="pt-br"><head><meta charset="UTF-8"><title>Distrato de Prestação de Serviços Profissionais</title><style>' +
+      "@page { size: A4; margin: 2.3cm 2cm; } body { font-family: 'Times New Roman', Times, serif; font-size: 13px; color: #111; line-height: 1.45; max-width: 800px; margin: 0 auto; } .t { white-space: pre-wrap; text-align: justify; }" +
+      "</style></head><body><div class=\"t\">" + esc(corpo) + "</div><script>window.onload=function(){window.print();};</script></body></html>");
+    w.document.close();
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>Código da empresa
+          <input className="search" value={cod} onChange={(e) => setCod(e.target.value.replace(/\D/g, ""))} placeholder="ex.: 1475" style={{ width: 140 }} onKeyDown={(e) => e.key === "Enter" && void gerar()} /></label>
+        <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>Data do distrato
+          <input className="search" type="date" value={data} onChange={(e) => setData(e.target.value)} /></label>
+        <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>Último mês de vigência
+          <input className="search" type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>
+        <button className="btn primary" onClick={() => void gerar()} disabled={!cod || carregando}>{carregando ? "Gerando…" : "Gerar distrato"}</button>
+        {texto && <button className="btn" onClick={imprimir}>Imprimir / PDF</button>}
+      </div>
+      {erro && <p style={{ color: "#e0645c", margin: 0 }}>{erro}</p>}
+      {info && <p style={{ fontSize: 13, opacity: 0.75, margin: 0 }}>{info}. Dá para editar o texto abaixo antes de imprimir.</p>}
+      {texto && (
+        <div ref={caixa} contentEditable suppressContentEditableWarning
+          style={{ whiteSpace: "pre-wrap", textAlign: "justify", lineHeight: 1.5, fontFamily: "'Times New Roman', serif", fontSize: 14, background: "#fbfbf8", color: "#111", borderRadius: 10, padding: "28px 34px", maxWidth: 860 }}>
+          {texto}
+        </div>
+      )}
+    </div>
+  );
+}
