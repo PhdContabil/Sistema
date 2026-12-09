@@ -26,6 +26,30 @@ export interface OS {
 
 const TIPOS = ["MEI", "Avulso", "Cancelamento", "Desenquadramento"];
 const FIXOS = [72, 102];
+// Escritórios que cobram mensalidade MEI (a API devolve só o 1 sem ?codigoescrit).
+const ESCRITORIOS_MEI: Record<number, string> = { 1: "PHD Contábil", 2: "PHD Negócios", 893: "PHD Digital" };
+type FixoVigente = { codigoescrit: number; codigocliente: number; cliente_nome?: string; codigoservicoescrit: number; compldescr?: string | null; codigoempresa_mei?: number | null; competinicialvalid?: string | null; competfinalvalid?: string | null; valor: number };
+/** Código do MEI no início da descrição, ignorando marcadores como "[DICDATABASE]". */
+const codigoDaDescricao = (c?: string | null) => { const x = String(c ?? "").match(/^\s*(?:\[[^\]]*\]\s*)*(\d{1,4})\s*-/); return x ? Number(x[1]) : null; };
+/**
+ * Mensalidades MEI (72 ou 102) ainda vigentes em `data` para este MEI, em QUALQUER cliente (salão ou o
+ * próprio MEI) e em qualquer escritório. 72 e 102 são a mesma mensalidade (102 = com NF): ter as duas,
+ * ou a mesma em dois clientes, é cobrança em dobro.
+ */
+async function mensalidadesVigentesDoMei(questor: number, clienteDoMei: number | null, data: string): Promise<FixoVigente[]> {
+  const out: FixoVigente[] = [];
+  for (const esc of Object.keys(ESCRITORIOS_MEI).map(Number)) {
+    const j = await ler<{ dados: FixoVigente[] }>("/financeiro/servicos-fixos", esc === 1 ? {} : { codigoescrit: esc });
+    for (const x of j.dados ?? []) {
+      if (x.codigoescrit !== esc || !FIXOS.includes(x.codigoservicoescrit)) continue;
+      if (x.competfinalvalid && x.competfinalvalid < data) continue;
+      const doMei = Number(x.codigoempresa_mei) === questor || codigoDaDescricao(x.compldescr) === questor
+        || (!!clienteDoMei && x.codigocliente === clienteDoMei && !x.codigoempresa_mei && !codigoDaDescricao(x.compldescr));
+      if (doMei) out.push(x);
+    }
+  }
+  return out;
+}
 const PERIODO = "1;2;3;4;5;6;7;8;9;10;11;12";
 const POR_PAGINA = 50;
 const vazio = (): OS => ({ data: hojeISO(), codigo: null, tipo: "MEI", questor: null, razao: "", cnpj: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", cep: "",
@@ -244,6 +268,7 @@ function FormOS({ os, mei, servicos, fechar, baixarPdf, email }: { os: OS | null
       const out = [`O.S. ${gravada.nos ?? ""}: ${res.texto}`];
       // Cobrança no Questor (só na O.S. nova, como o ostroca).
       if (nova && cobrado) {
+        let vigentes: FixoVigente[] | null = null;
         for (let i = 0; i < 4; i++) {
           const cod = Number(servs[i]); const valor = Number(vals[i] ?? 0);
           if (!cod || (i > 0 && valor <= 0)) continue;
@@ -252,16 +277,22 @@ function FormOS({ os, mei, servicos, fechar, baixarPdf, email }: { os: OS | null
           // (vários MEIs do mesmo salão). Como o Access, usa o próximo dia livre.
           const fixo = (dia: string) => api("POST", "/cadastro/servico-fixo", { corpo: { codigocliente: cobrado, codigoservicoescrit: cod, competinicialvalid: dia, valorservicofixo: valor, periodoservicofixo: PERIODO, compldescr: i === 0 ? `${questor} - ${String(o.razao).slice(0, 40)}` : String(questor), observacaoservicofixo: `${questor} - ${o.razao}`.slice(0, 250), codigoescrit: 1, codigousuario: 19 }, idempotencia: `osmei-${gravada.nos}-fixo-${cod}-${dia}` });
           let diaFixo: string = String(o.datainicio);
-          // Não duplica mensalidade: se este MEI já tem o mesmo serviço vigente nesse cliente, não lança.
+          // Não duplica mensalidade: se este MEI já tem mensalidade (72 OU 102) vigente em QUALQUER cliente
+          // (salão ou o próprio MEI) e escritório — inclusive a lançada agora mesmo nesta O.S. —, não lança.
+          // Para trocar (salão -> profissional, 72 -> 102, reajuste), encerre a antiga no Financeiro antes.
           if (FIXOS.includes(cod) && questor) {
-            try {
-              const j = await ler<{ dados: (Fixo & { codigocliente?: number; codigoempresa_mei?: number | null; competfinalvalid?: string | null })[] }>("/financeiro/servicos-fixos", { salao: cobrado });
-              const vigente = (j.dados ?? []).find((x) => x.codigoservicoescrit === cod && Number(x.codigoempresa_mei) === Number(questor) && (!x.competfinalvalid || x.competfinalvalid >= String(o.datainicio)));
-              if (vigente) {
-                out.push(`Cobrança serviço ${i + 1} (${cod}) NÃO lançada: o MEI ${questor} já tem essa mensalidade vigente no cliente ${cobrado} desde ${String(vigente.competinicialvalid ?? "").split("-").reverse().join("/")} (${brl(vigente.valor)}). Se for reajuste, encerre a antiga no financeiro e lance a nova.`);
+            if (vigentes === null) {
+              try { vigentes = await mensalidadesVigentesDoMei(Number(questor), baixado ? null : Number(o.codigo) || null, String(o.datainicio)); }
+              catch (e) {
+                out.push(`Cobrança serviço ${i + 1} (${cod}) NÃO lançada: não consegui conferir se o MEI ${questor} já tem mensalidade (${e instanceof Error ? e.message : "erro"}). Tente salvar a cobrança de novo pelo Financeiro.`);
                 continue;
               }
-            } catch { /* sem a conferência, segue e o Questor recusa duplicata na mesma data */ }
+            }
+            const ja = vigentes[0];
+            if (ja) {
+              out.push(`Cobrança serviço ${i + 1} (${cod}) NÃO lançada: o MEI ${questor} já tem mensalidade vigente — serviço ${ja.codigoservicoescrit} no cliente ${ja.codigocliente}${ja.cliente_nome ? ` (${ja.cliente_nome})` : ""}, ${ESCRITORIOS_MEI[ja.codigoescrit] ?? `escritório ${ja.codigoescrit}`}, desde ${String(ja.competinicialvalid ?? "").slice(0, 10).split("-").reverse().join("/")} (${brl(ja.valor)}). Se for troca de salão/profissional, de 72 para 102 ou reajuste, encerre a antiga no Financeiro e lance a nova.`);
+              continue;
+            }
           }
           let rc: Awaited<ReturnType<typeof fixo>> = FIXOS.includes(cod)
             ? await fixo(diaFixo)
@@ -275,6 +306,8 @@ function FormOS({ os, mei, servicos, fechar, baixarPdf, email }: { os: OS | null
           }
           if (FIXOS.includes(cod) && diaFixo !== String(o.datainicio) && rc.status < 300) out.push(`Início da mensalidade ajustado para ${diaFixo.split("-").reverse().join("/")} (a data ${String(o.datainicio).split("-").reverse().join("/")} já estava usada por outro MEI nesse cliente).`);
           const x = resumoGravacao(rc);
+          // A mensalidade lançada agora conta como vigente: um segundo 72/102 na mesma O.S. não entra.
+          if (FIXOS.includes(cod) && x.ok && vigentes) vigentes.push({ codigoescrit: 1, codigocliente: Number(cobrado), codigoservicoescrit: cod, competinicialvalid: diaFixo, valor });
           out.push(`Cobrança serviço ${i + 1} (${cod}, ${FIXOS.includes(cod) ? "fixo mensal" : "variável"}, ${brl(valor)}, cliente ${cobrado}): ${x.ok ? x.texto : mensagemErro(rc)}`);
         }
       }
