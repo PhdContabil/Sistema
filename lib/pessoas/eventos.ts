@@ -39,6 +39,8 @@ export interface EventoPHD {
 
 export const PASTA_FOTOS = "https://phdcontabil.sharepoint.com/sites/Pessoas/Documentos%20Compartilhados/Eventos%20PHD";
 
+// Padrão: todo evento novo ganha, no mesmo momento do cadastro, uma pasta em
+// SharePoint › Pessoas › Eventos PHD chamada "AAAA-MM-DD Nome do evento" (ver CLAUDE.md).
 export const EVENTOS_PHD: EventoPHD[] = [
   {
     id: "aniversario-phd-17-anos",
