@@ -95,7 +95,7 @@ export default function EventoConfraternizacao({ inicial = 0 }: { inicial?: numb
         </div>
         <div className="evc-acoes">
           <button className="btn" onClick={() => ir(2)}>Como chegar</button>
-          <a className="btn" href={`${BASE}/convite.jpg`} download="Convite Confraternizacao PHD 2026.jpg">Baixar convite</a>
+          <a className="btn" href={`${BASE}/Festa%20de%20Confraternizacao%20PHD%202026.pdf`} download="Festa de Confraternizacao PHD 2026.pdf">Baixar convite (PDF)</a>
         </div>
       </div>
 
