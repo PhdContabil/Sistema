@@ -42,7 +42,8 @@ export interface Solicitacao {
 }
 
 export interface DadosReembolso {
-  forma: "pix" | "conta" | "vt";
+  forma: "pix" | "conta" | "vt" | "recibo";
+  tipo_doc?: "cpf" | "cnpj";
   pix_tipo?: string; pix_chave?: string;
   banco?: string; agencia?: string; conta?: string;
   titular?: string; documento?: string;
@@ -53,27 +54,30 @@ export function montarReembolso(categoria: string, r: unknown): { erro: string }
   const x = (r ?? {}) as Record<string, unknown>;
   const t = (k: string, max = 120) => String(x[k] ?? "").trim().slice(0, max);
   const titular = t("titular"), documento = t("documento", 30);
-  // Vale-transporte: só o CPF de quem recebe (vai para o recibo).
-  if (categoria === "vt") {
-    if (!documento) return { erro: "Vale-transporte: informe o CPF de quem vai receber." };
-    return { dados: { forma: "vt", titular, documento } };
+  const tipo_doc: "cpf" | "cnpj" = x.tipo_doc === "cnpj" ? "cnpj" : "cpf";
+  const digitos = documento.replace(/\D/g, "");
+  const docOk = tipo_doc === "cnpj" ? digitos.length === 14 : digitos.length === 11;
+  // Todas as categorias têm recibo: CPF ou CNPJ de quem recebe (pedido da Eloiza/Débora, 09/12/2026).
+  if (categoria !== "reembolso") {
+    if (!docOk) return { erro: `Informe o ${tipo_doc.toUpperCase()} de quem vai receber (vai no recibo).` };
+    return { dados: { forma: "recibo", tipo_doc, titular, documento } };
   }
-  if (categoria !== "reembolso") return { dados: null };
+  if (documento && !docOk) return { erro: `Reembolso: ${tipo_doc.toUpperCase()} do titular inválido.` };
   if (x.forma === "conta") {
     const banco = t("banco"), agencia = t("agencia", 20), conta = t("conta", 30);
     if (!banco || !agencia || !conta || !titular) return { erro: "Reembolso: preencha banco, agência, conta e o nome do titular." };
-    return { dados: { forma: "conta", banco, agencia, conta, titular, documento } };
+    return { dados: { forma: "conta", banco, agencia, conta, titular, documento, tipo_doc } };
   }
   const pix_chave = t("pix_chave", 140);
   if (!pix_chave) return { erro: "Reembolso: informe a chave Pix." };
   if (!titular) return { erro: "Reembolso: informe o nome do titular da chave Pix." };
-  return { dados: { forma: "pix", pix_tipo: t("pix_tipo", 20) || "outra", pix_chave, titular, documento } };
+  return { dados: { forma: "pix", pix_tipo: t("pix_tipo", 20) || "outra", pix_chave, titular, documento, tipo_doc } };
 }
 
 export function textoReembolso(d: DadosReembolso | null | undefined): string {
   if (!d) return "";
   const tit = `${d.titular ?? ""}${d.documento ? ` (${d.documento})` : ""}`;
-  if (d.forma === "vt") return `CPF: ${d.documento ?? ""}${d.titular ? ` · ${d.titular}` : ""}`;
+  if (d.forma === "vt" || d.forma === "recibo") return `${(d.tipo_doc ?? "cpf").toUpperCase()}: ${d.documento ?? ""}${d.titular ? ` · ${d.titular}` : ""}`;
   return d.forma === "conta"
     ? `Conta: ${d.banco} · ag. ${d.agencia} · conta ${d.conta} · titular ${tit}`
     : `Pix (${d.pix_tipo}): ${d.pix_chave} · titular ${tit}`;

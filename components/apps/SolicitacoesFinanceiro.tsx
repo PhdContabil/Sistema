@@ -24,9 +24,9 @@ interface Solic {
   reembolso?: Reemb | null;
   recibo?: (DadosRecibo & { por?: string; em?: string }) | null;
 }
-type Reemb = { forma: "pix" | "conta" | "vt"; pix_tipo?: string; pix_chave?: string; banco?: string; agencia?: string; conta?: string; titular?: string; documento?: string };
+type Reemb = { tipo_doc?: "cpf" | "cnpj"; forma: "pix" | "conta" | "vt" | "recibo"; pix_tipo?: string; pix_chave?: string; banco?: string; agencia?: string; conta?: string; titular?: string; documento?: string };
 const REEMB_VAZIO: Reemb = { forma: "pix", pix_tipo: "cpf", pix_chave: "", banco: "", agencia: "", conta: "", titular: "", documento: "" };
-const textoReemb = (d: Reemb) => d.forma === "vt" ? `CPF: ${d.documento ?? ""}${d.titular ? ` · ${d.titular}` : ""}` : d.forma === "conta"
+const textoReemb = (d: Reemb) => d.forma === "vt" || d.forma === "recibo" ? `${(d.tipo_doc ?? "cpf").toUpperCase()}: ${d.documento ?? ""}${d.titular ? ` · ${d.titular}` : ""}` : d.forma === "conta"
   ? `${d.banco} · agência ${d.agencia} · conta ${d.conta}`
   : `Pix (${({ cpf: "CPF", email: "e-mail", telefone: "celular", aleatoria: "chave aleatória" } as Record<string, string>)[d.pix_tipo ?? ""] ?? d.pix_tipo}): ${d.pix_chave}`;
 interface Anexo { id: number; nome: string | null; tipo: string | null; criado_em: string; criado_por: string }
@@ -136,7 +136,7 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
     if (!itens.some((x) => x.item.trim())) { setErro("Informe o nome de pelo menos um item."); return; }
     setEnviando(true); setErro("");
     try {
-      const r = await fetch(editar ? `/api/financeiro/solicitacoes/${editar.id}` : "/api/financeiro/solicitacoes", { method: editar ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoria, itens, reembolso: categoria === "reembolso" || categoria === "vt" ? reemb : null }) });
+      const r = await fetch(editar ? `/api/financeiro/solicitacoes/${editar.id}` : "/api/financeiro/solicitacoes", { method: editar ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoria, itens, reembolso: reemb }) });
       const j = await r.json();
       if (!r.ok) { setErro(j.error ?? `Erro ${r.status}`); return; }
       if (editar) j.id = editar.id;
@@ -179,12 +179,17 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
           <button type="button" className="btn" onClick={() => setItens([...itens, { ...ITEM_VAZIO }])}>+ Adicionar outro item</button>
           <span style={{ fontSize: 13 }}>Total: <b>{brl(total)}</b></span>
         </div>
-        {categoria === "vt" && (
+        {categoria !== "reembolso" && (
           <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
             <div style={{ fontSize: 13, fontWeight: 600 }}>Dados para o recibo</div>
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr)", gap: 8 }}>
-              <label style={campo}>Nome completo<input className="search" style={cabe} value={reemb.titular ?? ""} onChange={(e) => setReemb({ ...reemb, titular: e.target.value })} /></label>
-              <label style={campo}>CPF *<input className="search" style={cabe} inputMode="numeric" placeholder="000.000.000-00" value={reemb.documento ?? ""} onChange={(e) => setReemb({ ...reemb, documento: e.target.value })} /></label>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,0.7fr) minmax(0,1.2fr)", gap: 8 }}>
+              <label style={campo}>{reemb.tipo_doc === "cnpj" ? "Razão social" : "Nome completo"}<input className="search" style={cabe} value={reemb.titular ?? ""} onChange={(e) => setReemb({ ...reemb, titular: e.target.value })} /></label>
+              <label style={campo}>Documento
+                <select className="search" style={cabe} value={reemb.tipo_doc ?? "cpf"} onChange={(e) => setReemb({ ...reemb, tipo_doc: e.target.value as "cpf" | "cnpj" })}>
+                  <option value="cpf">CPF</option><option value="cnpj">CNPJ</option>
+                </select>
+              </label>
+              <label style={campo}>{reemb.tipo_doc === "cnpj" ? "CNPJ" : "CPF"} *<input className="search" style={cabe} inputMode="numeric" placeholder={reemb.tipo_doc === "cnpj" ? "00.000.000/0000-00" : "000.000.000-00"} value={reemb.documento ?? ""} onChange={(e) => setReemb({ ...reemb, documento: e.target.value })} /></label>
             </div>
           </div>
         )}
@@ -213,7 +218,7 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
             )}
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr)", gap: 8 }}>
               <label style={campo}>Nome do titular *<input className="search" style={cabe} value={reemb.titular} onChange={(e) => setReemb({ ...reemb, titular: e.target.value })} /></label>
-              <label style={campo}>CPF do titular<input className="search" style={cabe} value={reemb.documento} onChange={(e) => setReemb({ ...reemb, documento: e.target.value })} /></label>
+              <label style={campo}>CPF/CNPJ do titular<input className="search" style={cabe} value={reemb.documento} onChange={(e) => { const v = e.target.value; setReemb({ ...reemb, documento: v, tipo_doc: v.replace(/\D/g, "").length > 11 ? "cnpj" : "cpf" }); }} /></label>
             </div>
           </div>
         )}
@@ -287,21 +292,7 @@ function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
     } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
   }
   const tag = nomeEmpresaCurto(f.empresa_colaborador);
-  // Compra não tem recibo (pedido da Eloiza): fica só a empresa pagadora.
-  if (s.categoria === "compra") {
-    return (
-      <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
-        <div style={{ fontSize: 13, fontWeight: 600 }}>Pagamento <span style={{ fontWeight: 400, color: "var(--muted)" }}>· só Financeiro e T.I.</span></div>
-        <label style={campo}>Empresa pagadora
-          <select className="search" style={cabe} value={f.pagadora || ""} onChange={(e) => void escolherPagadora(Number(e.target.value))}>
-            <option value="">Selecione…</option>
-            {EMPRESAS_PAGADORAS.map((e) => <option key={e.codigo} value={e.codigo}>{nomeEmpresaCurto(e.codigo)} ({e.codigo})</option>)}
-          </select>
-        </label>
-        {erro && <div className="banner error">{erro}</div>}
-      </div>
-    );
-  }
+  // Recibo vale para todas as categorias (Eloiza, 09/12/2026).
   return (
     <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
       <div style={{ fontSize: 13, fontWeight: 600 }}>Pagamento e recibo <span style={{ fontWeight: 400, color: "var(--muted)" }}>· só Financeiro e T.I.</span></div>
@@ -312,7 +303,7 @@ function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
           <datalist id="fin-colabs">{colabs.map((c) => <option key={`${c.codigoempresa}-${c.nome}`} value={c.nome}>{nomeEmpresaCurto(c.codigoempresa)}</option>)}</datalist>
           <span style={{ fontSize: 12, color: tag ? "var(--text)" : "var(--muted)" }}>{tag ? `Registrado na ${tag} (${f.empresa_colaborador})` : "Não encontrado entre os funcionários da PHD Contábil/Digital"}</span>
         </label>
-        <label style={campo}>CPF<input className="search" style={cabe} value={f.cpf} onChange={(e) => setF({ ...f, cpf: e.target.value })} /></label>
+        <label style={campo}>CPF/CNPJ<input className="search" style={cabe} value={f.cpf} onChange={(e) => setF({ ...f, cpf: e.target.value })} /></label>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,0.6fr)", gap: 8 }}>
         <label style={campo}>Empresa pagadora *
