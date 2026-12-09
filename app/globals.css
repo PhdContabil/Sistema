@@ -3096,3 +3096,9 @@ tr.fpg-alerta td { background: color-mix(in srgb, #dc2626 7%, transparent); }
 }
 @media (max-width: 820px) { .evf-fotos .f1 { left: 2%; } }
 .evf-recado .evf-card { align-self: center; margin-top: 0; }
+/* convite: fotos maiores, no estilo da arte original (a de baixo cobre só a pontinha da de cima) */
+.evf-fotos .f1 { width: 70%; top: -2%; left: 2%; transform: rotate(-4deg); }
+.evf-fotos .f2 { width: 86%; bottom: 3%; right: 4%; transform: rotate(3deg); }
+@media (max-width: 820px) { .evf-fotos .f1 { width: 70%; left: 2%; top: 4%; } .evf-fotos .f2 { width: 82%; right: 7%; bottom: 9%; } }
+@media (max-width: 820px) { .evf-fotos { min-height: 400px; } .evf-fotos .f1 { top: 0; } .evf-fotos .f2 { bottom: 4%; } }
+@media (max-width: 820px) { .evf-fotos { min-height: 330px; } }
