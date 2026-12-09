@@ -202,7 +202,8 @@ export async function capturarNotas(cnpjEntrada: string, nsuInicial = 0, orcamen
       const tipoDoc = String(campo(d, "TipoDocumento") ?? "").toUpperCase();
       const chave = String(campo(d, "ChaveAcesso") ?? "") || tag(xml, "chNFSe");
       if (tipoDoc === "EVENTO" || /<(?:\w+:)?pedRegEvento/.test(xml)) {
-        if (/101101/.test(xml)) canceladas.push(tag(xml, "chNFSe") || chave);
+        // 101101 = cancelamento; 105102 = cancelamento por substituição (a nota substituta vem à parte)
+        if (/101101|105102/.test(xml)) canceladas.push(tag(xml, "chNFSe") || chave);
         continue;
       }
       if (!/<(?:\w+:)?infNFSe/.test(xml)) continue;
