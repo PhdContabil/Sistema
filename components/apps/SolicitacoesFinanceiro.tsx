@@ -185,11 +185,11 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,0.7fr) minmax(0,1.2fr)", gap: 8 }}>
               <label style={campo}>{reemb.tipo_doc === "cnpj" ? "Razão social" : "Nome completo"}<input className="search" style={cabe} value={reemb.titular ?? ""} onChange={(e) => setReemb({ ...reemb, titular: e.target.value })} /></label>
               <label style={campo}>Documento
-                <select className="search" style={cabe} value={reemb.tipo_doc ?? "cpf"} onChange={(e) => setReemb({ ...reemb, tipo_doc: e.target.value as "cpf" | "cnpj" })}>
+                <select className="search" style={cabe} value={reemb.tipo_doc ?? "cpf"} onChange={(e) => { const tipo = e.target.value as "cpf" | "cnpj"; setReemb({ ...reemb, tipo_doc: tipo, documento: mascaraDoc(reemb.documento ?? "", tipo) }); }}>
                   <option value="cpf">CPF</option><option value="cnpj">CNPJ</option>
                 </select>
               </label>
-              <label style={campo}>{reemb.tipo_doc === "cnpj" ? "CNPJ" : "CPF"} *<input className="search" style={cabe} inputMode="numeric" placeholder={reemb.tipo_doc === "cnpj" ? "00.000.000/0000-00" : "000.000.000-00"} value={reemb.documento ?? ""} onChange={(e) => setReemb({ ...reemb, documento: e.target.value })} /></label>
+              <label style={campo}>{reemb.tipo_doc === "cnpj" ? "CNPJ" : "CPF"} *<input className="search" style={cabe} inputMode="numeric" placeholder={reemb.tipo_doc === "cnpj" ? "00.000.000/0000-00" : "000.000.000-00"} value={reemb.documento ?? ""} maxLength={reemb.tipo_doc === "cnpj" ? 18 : 14} onChange={(e) => setReemb({ ...reemb, documento: mascaraDoc(e.target.value, reemb.tipo_doc ?? "cpf") })} /></label>
             </div>
           </div>
         )}
@@ -218,7 +218,7 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
             )}
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr)", gap: 8 }}>
               <label style={campo}>Nome do titular *<input className="search" style={cabe} value={reemb.titular} onChange={(e) => setReemb({ ...reemb, titular: e.target.value })} /></label>
-              <label style={campo}>CPF/CNPJ do titular<input className="search" style={cabe} value={reemb.documento} onChange={(e) => { const v = e.target.value; setReemb({ ...reemb, documento: v, tipo_doc: v.replace(/\D/g, "").length > 11 ? "cnpj" : "cpf" }); }} /></label>
+              <label style={campo}>CPF/CNPJ do titular<input className="search" style={cabe} value={reemb.documento} maxLength={18} onChange={(e) => { const v = mascaraDoc(e.target.value); setReemb({ ...reemb, documento: v, tipo_doc: v.replace(/\D/g, "").length > 11 ? "cnpj" : "cpf" }); }} /></label>
             </div>
           </div>
         )}
@@ -231,6 +231,14 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
       </div>
     </Modal>
   );
+}
+
+/** Só números, no máximo 11 (CPF) ou 14 (CNPJ) dígitos, já com a máscara. Sem tipo: decide pelo tamanho. */
+function mascaraDoc(v: string, tipo?: "cpf" | "cnpj"): string {
+  const d = v.replace(/\D/g, "").slice(0, tipo === "cpf" ? 11 : 14);
+  if (tipo === "cnpj" || (!tipo && d.length > 11))
+    return d.replace(/^(\d{2})(\d)/, "$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1/$2").replace(/(\d{4})(\d)/, "$1-$2");
+  return d.replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2");
 }
 
 const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
@@ -303,7 +311,7 @@ function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
           <datalist id="fin-colabs">{colabs.map((c) => <option key={`${c.codigoempresa}-${c.nome}`} value={c.nome}>{nomeEmpresaCurto(c.codigoempresa)}</option>)}</datalist>
           <span style={{ fontSize: 12, color: tag ? "var(--text)" : "var(--muted)" }}>{tag ? `Registrado na ${tag} (${f.empresa_colaborador})` : "Não encontrado entre os funcionários da PHD Contábil/Digital"}</span>
         </label>
-        <label style={campo}>CPF/CNPJ<input className="search" style={cabe} value={f.cpf} onChange={(e) => setF({ ...f, cpf: e.target.value })} /></label>
+        <label style={campo}>CPF/CNPJ<input className="search" style={cabe} maxLength={18} value={f.cpf} onChange={(e) => setF({ ...f, cpf: mascaraDoc(e.target.value) })} /></label>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,0.6fr)", gap: 8 }}>
         <label style={campo}>Empresa pagadora *
