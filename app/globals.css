@@ -3102,3 +3102,6 @@ tr.fpg-alerta td { background: color-mix(in srgb, #dc2626 7%, transparent); }
 @media (max-width: 820px) { .evf-fotos .f1 { width: 70%; left: 2%; top: 4%; } .evf-fotos .f2 { width: 82%; right: 7%; bottom: 9%; } }
 @media (max-width: 820px) { .evf-fotos { min-height: 400px; } .evf-fotos .f1 { top: 0; } .evf-fotos .f2 { bottom: 4%; } }
 @media (max-width: 820px) { .evf-fotos { min-height: 330px; } }
+
+.evl-historico-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
+.evl-historico-topo .section-label { margin: 0; }

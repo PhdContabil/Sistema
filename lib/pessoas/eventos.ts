@@ -33,7 +33,7 @@ export interface EventoPHD {
   pagina?: "circuito" | "confraternizacao";
 }
 
-const PASTA_FOTOS = "https://phdcontabil.sharepoint.com/sites/Pessoas/Documentos%20Compartilhados/Eventos%20PHD";
+export const PASTA_FOTOS = "https://phdcontabil.sharepoint.com/sites/Pessoas/Documentos%20Compartilhados/Eventos%20PHD";
 
 export const EVENTOS_PHD: EventoPHD[] = [
   {
@@ -46,7 +46,8 @@ export const EVENTOS_PHD: EventoPHD[] = [
     cor: "#d99a00",
     resumo: "Um dia especial para celebrarmos juntos o encerramento de mais um ano. Local, transporte, horários e roteiro aqui.",
     // Sem confirmação de presença: é em dia de expediente e todos vão.
-    fotos: `${PASTA_FOTOS}`,
+    // Pasta que o Júnior cria depois da festa (Eventos PHD > 2026-12-17 Confraternização).
+    fotos: `${PASTA_FOTOS}/2026-12-17%20Confraterniza%C3%A7%C3%A3o`,
     pagina: "confraternizacao",
   },
   {

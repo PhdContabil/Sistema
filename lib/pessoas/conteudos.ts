@@ -104,28 +104,12 @@ export const AREAS: AreaPessoas[] = [
     ],
   },
   {
-    id: "comunicacao", titulo: "Comunicação", resumo: "Férias, ausências, reuniões e confraternizações.",
+    id: "comunicacao", titulo: "Comunicação", resumo: "Férias, ausências e reuniões.",
     cor: "oklch(0.62 0.13 200)",
     secoes: [
       { id: "ferias", titulo: "Férias", resumo: "Solicite seus períodos e acompanhe a aprovação.", rota: "/m/pessoas/ferias" },
       { id: "ausencias", titulo: "Ausências", resumo: "Solicitação de banco de horas e demais ausências.", rota: "/m/pessoas/ausencias" },
       { id: "reunioes", titulo: "Reuniões", resumo: "Agenda de reuniões: data, local e horário.", rota: "/m/pessoas/reunioes" },
-      {
-        id: "confraternizacao", titulo: "Confraternização", resumo: "Agenda dos encontros e álbum de fotos.",
-        itens: [{
-          id: "agenda", titulo: "Agenda e fotos", resumo: "Datas dos encontros e arquivo de fotos.",
-          // Fotos ficam no SharePoint (site Pessoas), não no Núcleo: o
-          // armazenamento do Supabase é pequeno demais pra álbum de evento.
-          texto: "As fotos dos nossos encontros ficam guardadas no SharePoint da PHD, numa pasta para cada evento. Clique abaixo para abrir o álbum (entre com o seu login da PHD, se pedir).",
-          rotuloAnexos: "Álbum de fotos",
-          anexos: [{
-            titulo: "Fotos dos eventos PHD",
-            descricao: "Pasta no SharePoint, site Pessoas, uma subpasta por evento.",
-            href: "https://phdcontabil.sharepoint.com/sites/Pessoas/Documentos%20Compartilhados/Eventos%20PHD",
-            formato: "FOTOS",
-          }],
-        }],
-      },
     ],
   },
   {
