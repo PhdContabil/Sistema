@@ -56,5 +56,5 @@ export async function POST(req: Request) {
   if (!email.startsWith("marcio@")) {
     await avisarControle(`${quem} cancelou as férias de ${pessoa?.nome ?? "colaborador"} (${sol.setor}): ${resumo}.`, "Férias canceladas");
   }
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, soNucleo: !!q.soNucleo });
 }

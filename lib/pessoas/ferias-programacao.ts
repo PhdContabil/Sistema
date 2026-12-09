@@ -1,8 +1,8 @@
 // Programação de férias pelo líder / RH e controle de períodos aquisitivos — SERVIDOR.
 import { admin, temVisaoDeGestores, formatarPeriodos, type PeriodoFerias } from "./ferias";
-import { ehControleFerias, casarNomes, limiteSugerido, EMPRESAS_PHD, CONTROLE_FERIAS, SOCIOS_SEM_FERIAS } from "./ferias-controle";
+import { ehControleFerias, casarNomes, limiteSugerido, EMPRESAS_PHD, CONTROLE_FERIAS, SOCIOS_SEM_FERIAS, feriasLancadasNoQuestor, semDuplicar } from "./ferias-controle";
 import { enviarEmail, notificarTeams, layoutEmail } from "./notificar";
-import { getFeriasAVencer } from "../questor";
+import { getFeriasAVencer, getFeriasFuncionario } from "../questor";
 import { enviarFeriasAoQuestor, type ResultadoQuestor } from "./ferias-questor";
 
 const BASE = process.env.NEXT_PUBLIC_APP_URL || "https://system-contabilidade.vercel.app";
@@ -37,8 +37,8 @@ export interface PessoaControle {
   }[];
   programacoes: {
     id: number; status: string; origem: string; aquisitivo_id: number | null;
-    programado_por: string | null;
-    periodos: { inicio: string; fim: string; questor_prog_id?: number | null; questor_data_pagamento?: string | null; questor_erro?: string | null }[];
+    programado_por: string | null; lancada_questor: boolean;
+    periodos: { inicio: string; fim: string; dias_abono?: number | null; questor_ref?: string | null; questor_prog_id?: number | null; questor_data_pagamento?: string | null; questor_erro?: string | null }[];
   }[];
 }
 
@@ -59,7 +59,7 @@ export async function listarControle(papel: Papel): Promise<PessoaControle[]> {
       .select("id,pessoa_id,inicio_aquisitivo,fim_aquisitivo,limite_gozo,saldo,origem,observacao,codigoempresa")
       .in("pessoa_id", ids).order("inicio_aquisitivo"),
     sb.from("ferias_solicitacoes")
-      .select("id,pessoa_id,status,origem,aquisitivo_id,programado_por,ferias_periodos(inicio,fim,questor_prog_id,questor_data_pagamento,questor_erro)")
+      .select("id,pessoa_id,status,origem,aquisitivo_id,programado_por,lancada_questor,ferias_periodos(inicio,fim,dias_abono,questor_ref,questor_prog_id,questor_data_pagamento,questor_erro)")
       .in("pessoa_id", ids).in("status", ["pendente", "aprovada"]),
   ]);
 
@@ -72,8 +72,9 @@ export async function listarControle(papel: Papel): Promise<PessoaControle[]> {
     })),
     programacoes: (sols ?? []).filter((s) => s.pessoa_id === p.id).map((s) => ({
       id: s.id, status: s.status, origem: s.origem, aquisitivo_id: s.aquisitivo_id,
-      programado_por: s.programado_por,
-      periodos: ((s as unknown as { ferias_periodos: { inicio: string; fim: string }[] }).ferias_periodos ?? []),
+      programado_por: s.programado_por, lancada_questor: !!s.lancada_questor,
+      periodos: [...((s as unknown as { ferias_periodos: { inicio: string; fim: string }[] }).ferias_periodos ?? [])]
+        .sort((a, b) => a.inicio.localeCompare(b.inicio)),
     })),
   }));
 }
@@ -84,7 +85,12 @@ export async function listarControle(papel: Papel): Promise<PessoaControle[]> {
  */
 export async function programarFerias(
   papel: Papel,
-  campos: { pessoa_id: number; periodos: PeriodoFerias[]; observacao?: string | null; aquisitivo_id?: number | null }
+  campos: {
+    pessoa_id: number; periodos: (PeriodoFerias & { dias_abono?: number | null })[]; observacao?: string | null;
+    aquisitivo_id?: number | null;
+    /** Já lançada no Questor pelo DP: só registra no Núcleo (sem POST ao Questor). */
+    ja_no_questor?: boolean;
+  }
 ): Promise<{ erro?: string; questor?: ResultadoQuestor }> {
   const sb = admin();
   if (!sb) return { erro: "Banco indisponível." };
@@ -97,7 +103,19 @@ export async function programarFerias(
 
   const periodos = (campos.periodos ?? []).filter((p) => p?.inicio && p?.fim);
   if (periodos.length === 0) return { erro: "Informe ao menos um período." };
+  const re = /^\d{4}-\d{2}-\d{2}$/;
+  if (periodos.some((p) => !re.test(p.inicio) || !re.test(p.fim))) return { erro: "Datas inválidas." };
   if (periodos.some((p) => p.fim < p.inicio)) return { erro: "A data final não pode ser anterior à inicial." };
+  if (periodos.length > 3) return { erro: "No máximo três períodos (CLT art. 134)." };
+  const ordenados = [...periodos].sort((a, b) => a.inicio.localeCompare(b.inicio));
+  if (ordenados.some((p, i) => i > 0 && p.inicio <= ordenados[i - 1].fim)) return { erro: "Os períodos se sobrepõem." };
+  if (periodos.some((p) => p.dias_abono != null && (p.dias_abono < 0 || p.dias_abono > 10))) return { erro: "Abono pecuniário: de 0 a 10 dias." };
+  // Mesmo início já registrado para a pessoa: evita duplicar.
+  const { data: jaTem } = await sb.from("ferias_periodos")
+    .select("inicio,ferias_solicitacoes!inner(pessoa_id,status)")
+    .eq("ferias_solicitacoes.pessoa_id", pessoa.id).in("ferias_solicitacoes.status", ["pendente", "aprovada"])
+    .in("inicio", periodos.map((p) => p.inicio));
+  if ((jaTem ?? []).length > 0) return { erro: `Já há férias de ${pessoa.nome} começando em ${(jaTem ?? []).map((x) => x.inicio.split("-").reverse().join("/")).join(", ")}.` };
 
   const origem = papel.controle ? "rh" : "lider";
   const agora = new Date().toISOString();
@@ -112,11 +130,12 @@ export async function programarFerias(
     origem,
     programado_por: papel.email,
     aquisitivo_id: campos.aquisitivo_id ?? null,
+    lancada_questor: !!campos.ja_no_questor,
   }).select("id").single();
   if (error || !sol) return { erro: error?.message ?? "Falha ao salvar." };
 
   const { error: e2 } = await sb.from("ferias_periodos").insert(
-    periodos.map((p) => ({ solicitacao_id: sol.id, inicio: p.inicio, fim: p.fim }))
+    periodos.map((p) => ({ solicitacao_id: sol.id, inicio: p.inicio, fim: p.fim, dias_abono: p.dias_abono || null }))
   );
   if (e2) {
     await sb.from("ferias_solicitacoes").delete().eq("id", sol.id);
@@ -145,6 +164,7 @@ export async function programarFerias(
     await avisarControle(`${papel.perfil?.nome ?? papel.email} programou as férias de ${pessoa.nome} (${pessoa.setor}): ${formatarPeriodos(periodos)}.`, "Férias programadas");
   }
   // Leva para a programação de férias do Questor (não desfaz se falhar).
+  if (campos.ja_no_questor) return {};
   return { questor: await enviarFeriasAoQuestor(sol.id, papel.email) };
 }
 
@@ -221,6 +241,87 @@ export async function importarDoQuestor(papel: Papel) {
     lidos: dados.length, importados,
     semVinculo: [...semVinculo], antigos: [...antigos], semPeriodo,
   };
+}
+
+/**
+ * Lê no Questor (só GET /rh/ferias/funcionario) as férias já lançadas — recibos
+ * de gozo e programações — de cada funcionário vinculado e registra no Núcleo
+ * como programadas (origem 'questor', lancada_questor), sem duplicar o que o
+ * Núcleo já tem. Atualiza também o saldo dos períodos aquisitivos (saldo 0 =
+ * quitado). Não envia nada ao Questor nem avisa ninguém.
+ */
+export async function sincronizarFeriasDoQuestor(papel: Papel) {
+  const sb = admin();
+  if (!sb) throw new Error("Banco indisponível.");
+  if (!papel.programa) throw new Error("Sem acesso.");
+
+  const { data: aqs } = await sb.from("ferias_aquisitivos")
+    .select("id,pessoa_id,codigoempresa,codigofunc,inicio_aquisitivo,saldo")
+    .not("codigofunc", "is", null).not("codigoempresa", "is", null);
+  const funcs = new Map<string, { pessoa_id: number; codigoempresa: number; codigofunc: number; aqs: { id: number; inicio: string }[] }>();
+  for (const a of aqs ?? []) {
+    const k = `${a.pessoa_id}-${a.codigoempresa}-${a.codigofunc}`;
+    const f = funcs.get(k) ?? { pessoa_id: a.pessoa_id, codigoempresa: a.codigoempresa, codigofunc: a.codigofunc, aqs: [] as { id: number; inicio: string }[] };
+    f.aqs.push({ id: a.id, inicio: a.inicio_aquisitivo });
+    funcs.set(k, f);
+  }
+  const { data: pessoas } = await sb.from("pessoas_perfil").select("id,nome,setor,email").in("id", [...new Set([...funcs.values()].map((f) => f.pessoa_id))]);
+  const pessoaDe = new Map((pessoas ?? []).map((p) => [p.id, p]));
+  const hoje = new Date().toISOString().slice(0, 10);
+  const agora = new Date().toISOString();
+
+  let importadas = 0, saldos = 0;
+  const falhas: string[] = [];
+  const nomes = new Set<string>();
+  const lista = [...funcs.values()];
+  // Poucos por vez para não sobrecarregar a API do Questor.
+  for (let i = 0; i < lista.length; i += 5) {
+    await Promise.all(lista.slice(i, i + 5).map(async (f) => {
+      const pessoa = pessoaDe.get(f.pessoa_id);
+      if (!pessoa) return;
+      let r;
+      try { r = await getFeriasFuncionario(f.codigoempresa, f.codigofunc); }
+      catch (e) { falhas.push(`${pessoa.nome}: ${e instanceof Error ? e.message : "erro"}`); return; }
+
+      // Saldo dos períodos que o Núcleo acompanha.
+      for (const a of f.aqs) {
+        const per = (r.periodos ?? []).find((x) => x.datainicial === a.inicio);
+        if (!per) continue;
+        const { error } = await sb.from("ferias_aquisitivos")
+          .update({ saldo: Number(per.saldo), questor_sincronizado_em: agora }).eq("id", a.id);
+        if (!error) saldos++;
+      }
+
+      const itens = feriasLancadasNoQuestor(f.codigoempresa, f.codigofunc, r, f.aqs.map((a) => a.inicio), hoje);
+      if (itens.length === 0) return;
+      const { data: existentes } = await sb.from("ferias_periodos")
+        .select("inicio,questor_ref,ferias_solicitacoes!inner(pessoa_id,status)")
+        .eq("ferias_solicitacoes.pessoa_id", f.pessoa_id).in("ferias_solicitacoes.status", ["pendente", "aprovada"]);
+      for (const it of semDuplicar(itens, existentes ?? [])) {
+        const aq = f.aqs.find((a) => a.inicio === it.aquisitivoInicio);
+        const { data: sol, error } = await sb.from("ferias_solicitacoes").insert({
+          pessoa_id: f.pessoa_id, solicitante: String(pessoa.email ?? papel.email).toLowerCase(), setor: pessoa.setor,
+          observacao: it.tipo === "recibo" ? "Lançada no Questor (recibo calculado pelo DP)" : "Lançada no Questor (programação)",
+          status: "aprovada", aprovador: "questor", avaliado_em: agora, origem: "questor",
+          programado_por: `questor (${papel.email})`, aquisitivo_id: aq?.id ?? null, lancada_questor: true,
+        }).select("id").single();
+        if (error || !sol) { falhas.push(`${pessoa.nome}: ${error?.message ?? "falha ao gravar"}`); continue; }
+        const { error: e2 } = await sb.from("ferias_periodos").insert({
+          solicitacao_id: sol.id, inicio: it.inicio, fim: it.fim, dias_abono: it.dias_abono || null,
+          questor_ref: it.ref, questor_codigoempresa: f.codigoempresa, questor_data_pagamento: it.data_pagamento,
+        });
+        if (e2) { await sb.from("ferias_solicitacoes").delete().eq("id", sol.id); falhas.push(`${pessoa.nome}: ${e2.message}`); continue; }
+        if (it.fim >= hoje) {
+          await sb.from("eventos_agenda").insert({
+            tipo: "ferias", titulo: `Férias: ${pessoa.nome}`, pessoa_id: f.pessoa_id,
+            inicio: it.inicio, fim: it.fim, detalhe: pessoa.setor, origem: `ferias:${sol.id}`,
+          });
+        }
+        importadas++; nomes.add(pessoa.nome);
+      }
+    }));
+  }
+  return { funcionarios: lista.length, importadas, saldos, pessoas: [...nomes].sort(), falhas };
 }
 
 /** Avisa o controle de férias (Márcio) no Teams quando férias são aprovadas ou programadas. */

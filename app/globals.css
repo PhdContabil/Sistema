@@ -2409,6 +2409,15 @@ tr.fpg-alerta td { background: color-mix(in srgb, #dc2626 7%, transparent); }
 .fpg-q.ok { color: #16a34a; }
 .fpg-q.erro { color: #dc2626; }
 .fpg-reenviar { margin-left: 6px; padding: 2px 8px; font-size: 11px; }
+/* Programar férias: tabela sem rolagem lateral (o formulário fica acima dela) */
+table.grid.fpg-tabela th, table.grid.fpg-tabela td { white-space: normal; }
+table.grid.fpg-tabela td.fpg-botoes { white-space: nowrap; }
+table.grid.fpg-tabela tr.fpg-aberta td { box-shadow: inset 0 0 0 9999px color-mix(in srgb, var(--accent) 8%, transparent); }
+.fpg-contadores { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.fpg-cont { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12px; cursor: pointer; }
+.fpg-cont.ativo { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.fpg-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.fpg-check input { margin-top: 3px; }
 
 /* Financeiro › Emissão NFS-e PHD */
 .nfse-pausa .fp-acoes { display: flex; flex-wrap: wrap; gap: 8px; }

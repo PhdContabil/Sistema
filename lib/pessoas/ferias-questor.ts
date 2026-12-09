@@ -33,8 +33,9 @@ export async function enviarFeriasAoQuestor(solicitacaoId: number, usuario: stri
   if (!sb) { res.falhas.push("Banco indisponível."); return res; }
 
   const { data: sol } = await sb.from("ferias_solicitacoes")
-    .select("id,pessoa_id,status,aquisitivo_id").eq("id", solicitacaoId).maybeSingle();
-  if (!sol || sol.status !== "aprovada") return res;
+    .select("id,pessoa_id,status,aquisitivo_id,lancada_questor").eq("id", solicitacaoId).maybeSingle();
+  // "Já lançada no Questor" (ou importada de lá): só fica no Núcleo, não duplica no Questor.
+  if (!sol || sol.status !== "aprovada" || sol.lancada_questor) return res;
 
   // Funcionário no Questor: o do período aquisitivo vinculado; senão o mais
   // recente importado do Questor para a pessoa.
@@ -45,7 +46,7 @@ export async function enviarFeriasAoQuestor(solicitacaoId: number, usuario: stri
   const base = vinculado ?? (aqs ?? [])[0];
 
   const { data: periodos } = await sb.from("ferias_periodos")
-    .select("id,inicio,fim,questor_prog_id").eq("solicitacao_id", sol.id).order("inicio");
+    .select("id,inicio,fim,questor_prog_id,dias_abono").eq("solicitacao_id", sol.id).order("inicio");
   const pendentes = (periodos ?? []).filter((p) => !p.questor_prog_id);
   if (pendentes.length === 0) return res;
 
@@ -68,6 +69,7 @@ export async function enviarFeriasAoQuestor(solicitacaoId: number, usuario: stri
       codigofunccontr: base.codigofunc as number,
       inicio: p.inicio,
       dias_ferias: Math.min(30, diasEntre(p.inicio, p.fim)),
+      ...(p.dias_abono ? { dias_abono: p.dias_abono } : {}),
       // Período aquisitivo só quando a programação foi feita para um específico;
       // senão a API usa o mais antigo aberto, já concluído e com saldo.
       datainicial_periodo: vinculado ? vinculado.inicio_aquisitivo : null,
@@ -103,9 +105,12 @@ export async function enviarFeriasAoQuestor(solicitacaoId: number, usuario: stri
  * Se o DP já calculou o recibo, a API devolve 409: aí nada é cancelado e a
  * mudança tem de ser feita no Questor.
  */
-export async function excluirFeriasDoQuestor(solicitacaoId: number, usuario: string): Promise<{ ok: boolean; erro?: string }> {
+export async function excluirFeriasDoQuestor(solicitacaoId: number, usuario: string): Promise<{ ok: boolean; erro?: string; soNucleo?: boolean }> {
   const sb = admin();
   if (!sb) return { ok: false, erro: "Banco indisponível." };
+  // Lançada no Questor por fora do Núcleo: o Núcleo não mexe lá (o DP ajusta no Questor).
+  const { data: sol } = await sb.from("ferias_solicitacoes").select("lancada_questor").eq("id", solicitacaoId).maybeSingle();
+  if (sol?.lancada_questor) return { ok: true, soNucleo: true };
   const { data: periodos } = await sb.from("ferias_periodos")
     .select("id,questor_prog_id").eq("solicitacao_id", solicitacaoId).not("questor_prog_id", "is", null);
   // Confere todas antes (dry_run): não deixa metade cancelada.
