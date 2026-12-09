@@ -30,7 +30,7 @@ export interface EventoPHD {
   /** Pasta de fotos no SharePoint (site Pessoas > Eventos PHD). */
   fotos?: string;
   /** Página própria já feita (slides etc.). Sem isso, usa a página padrão. */
-  pagina?: "circuito";
+  pagina?: "circuito" | "confraternizacao";
 }
 
 const PASTA_FOTOS = "https://phdcontabil.sharepoint.com/sites/Pessoas/Documentos%20Compartilhados/Eventos%20PHD";
@@ -40,17 +40,14 @@ export const EVENTOS_PHD: EventoPHD[] = [
     id: "confraternizacao-2026",
     titulo: "Festa de Confraternização 2026",
     data: "2026-12-17",
-    horario: "Horário a confirmar",
-    local: "Local a confirmar",
+    horario: "7h às 18h",
+    local: "Sítio Temporada Juquitiba",
     tema: "Fim de ano",
-    cor: "#b8860b",
-    resumo: "Nossa festa de fim de ano: um momento para celebrar as conquistas de 2026 juntos.",
-    texto: [
-      "Chegou a hora de celebrar! A Festa de Confraternização é o nosso encontro de fim de ano para agradecer pelo ano que passou e comemorar tudo o que conquistamos juntos.",
-      "Confirme a sua presença abaixo para ajudar na organização. Horário, local e demais detalhes serão divulgados aqui em breve.",
-    ],
-    inscricao: { tipo: "presenca", encerra: "2026-12-15", acompanhantes: false },
-    fotos: PASTA_FOTOS,
+    cor: "#d99a00",
+    resumo: "Um dia especial para celebrarmos juntos o encerramento de mais um ano. Local, transporte, horários e roteiro aqui.",
+    // Sem confirmação de presença: é em dia de expediente e todos vão.
+    fotos: `${PASTA_FOTOS}`,
+    pagina: "confraternizacao",
   },
   {
     id: "circuito-viva-saude-2026",

@@ -6,6 +6,7 @@
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import EventoCircuito from "./EventoCircuito";
 import EventoPadrao from "./EventoPadrao";
+import EventoConfraternizacao from "./EventoConfraternizacao";
 import { EVENTOS_PHD, eventoPorId, hojeSP, type EventoPHD } from "@/lib/pessoas/eventos";
 
 const MESES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
@@ -48,9 +49,9 @@ export default function EventosPHD() {
       <div className="evl">
         <div className="evl-voltar">
           <button type="button" className="btn" onClick={() => ir()}>← Todos os eventos</button>
-          {ev.fotos && <a className="btn" href={ev.fotos} target="_blank" rel="noopener noreferrer">📷 Fotos do evento ↗</a>}
+          {ev.fotos && ev.data < hoje && <a className="btn" href={ev.fotos} target="_blank" rel="noopener noreferrer">📷 Fotos do evento ↗</a>}
         </div>
-        {ev.pagina === "circuito" ? <EventoCircuito /> : <EventoPadrao evento={ev} />}
+        {ev.pagina === "circuito" ? <EventoCircuito /> : ev.pagina === "confraternizacao" ? <EventoConfraternizacao /> : <EventoPadrao evento={ev} />}
       </div>
     );
   }
