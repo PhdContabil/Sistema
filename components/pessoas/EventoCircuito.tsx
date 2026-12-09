@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { eventoPorId, hojeSP } from "@/lib/pessoas/eventos";
 
 // 1º Circuito PHD Viva com Saúde. Slides 1–4 vêm do PowerPoint (imagens); o
 // slide 5 é a própria tela de inscrição, com a lista de quem já entrou.
@@ -15,6 +16,7 @@ const SLIDES = [
   { src: `${BASE}/slide-4.jpg`, alt: "Kit da ação: camiseta, squeeze, ecobag e medalha" },
 ];
 const TOTAL = SLIDES.length + 1;
+const ENCERRADO = hojeSP() > (eventoPorId(EVENTO)?.inscricao?.encerra ?? "9999");
 
 const MODALIDADES = [
   { id: "3km", titulo: "3 km", sub: "Caminhada em família", cor: "#d6336c" },
@@ -102,7 +104,7 @@ export default function EventoCircuito() {
           <span className="evc-chip">Parque Villa-Lobos</span>
         </div>
         <div className="evc-acoes">
-          <button className="btn" onClick={() => ir(TOTAL - 1)}>Inscrever-se</button>
+          <button className="btn" onClick={() => ir(TOTAL - 1)}>{ENCERRADO ? "Ver participantes" : "Inscrever-se"}</button>
           <a className="btn" href={PDF} download>Baixar em PDF</a>
         </div>
       </div>
@@ -140,12 +142,13 @@ export default function EventoCircuito() {
                 </div>
 
                 {msg && <div className={`banner ${msg.tipo === "ok" ? "ok" : "error"}`}>{msg.texto}</div>}
-                <div className="evc-botoes">
+                {ENCERRADO && <div className="banner ok">Este evento já aconteceu e as inscrições estão encerradas. Obrigado a todos que participaram!</div>}
+                {!ENCERRADO && <div className="evc-botoes">
                   <button type="submit" className="btn primary" disabled={salvando || !carregado}>
                     {salvando ? "Salvando…" : minha ? "Atualizar inscrição" : "Quero participar"}
                   </button>
                   {minha && <button type="button" className="btn" disabled={salvando} onClick={() => enviar("DELETE")}>Cancelar inscrição</button>}
-                </div>
+                </div>}
               </form>
 
               <div className="evc-lista">

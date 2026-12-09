@@ -1,14 +1,19 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/societario/supabase-server";
 import { admin } from "@/lib/pessoas/ferias";
+import { EVENTOS_PHD, hojeSP } from "@/lib/pessoas/eventos";
 
 export const dynamic = "force-dynamic";
 
-// Eventos com inscrição aberta. Um id por evento; a lista é pública para
+// Eventos com inscrição: cadastro em lib/pessoas/eventos.ts. A lista é pública para
 // todos os logados (a ideia é incentivar: todo mundo vê quem já se inscreveu).
-const EVENTOS: Record<string, { modalidades: string[]; encerra: string }> = {
-  "circuito-viva-saude-2026": { modalidades: ["3km", "5km", "10km"], encerra: "2026-11-06" },
-};
+const EVENTOS: Record<string, { modalidades: string[]; encerra: string; acompanhantes: boolean }> = Object.fromEntries(
+  EVENTOS_PHD.filter((e) => e.inscricao).map((e) => [e.id, {
+    modalidades: e.inscricao!.tipo === "presenca" ? ["presenca"] : (e.inscricao!.modalidades ?? []).map((m) => m.id),
+    encerra: e.inscricao!.encerra,
+    acompanhantes: e.inscricao!.acompanhantes,
+  }]),
+);
 
 async function contexto(evento: string) {
   if (!EVENTOS[evento]) return { erro: NextResponse.json({ error: "Evento não encontrado." }, { status: 404 }) };
@@ -49,16 +54,16 @@ export async function POST(req: Request, { params }: { params: { evento: string 
   const c = await contexto(params.evento);
   if ("erro" in c) return c.erro;
   const ev = EVENTOS[params.evento];
-  if (new Date().toISOString().slice(0, 10) > ev.encerra) {
+  if (hojeSP() > ev.encerra) {
     return NextResponse.json({ error: "As inscrições para este evento já encerraram." }, { status: 409 });
   }
 
   let b: { modalidade?: string; acompanhantes?: number };
   try { b = await req.json(); } catch { return NextResponse.json({ error: "Dados inválidos." }, { status: 400 }); }
   if (!b.modalidade || !ev.modalidades.includes(b.modalidade)) {
-    return NextResponse.json({ error: "Escolha o circuito." }, { status: 400 });
+    return NextResponse.json({ error: ev.modalidades.length > 1 ? "Escolha uma opção." : "Dados inválidos." }, { status: 400 });
   }
-  const acompanhantes = Math.max(0, Math.min(10, Math.trunc(Number(b.acompanhantes) || 0)));
+  const acompanhantes = ev.acompanhantes ? Math.max(0, Math.min(10, Math.trunc(Number(b.acompanhantes) || 0))) : 0;
 
   const { data: perfil } = await c.sb
     .from("pessoas_perfil").select("nome,setor").ilike("email", c.email).maybeSingle();
@@ -77,6 +82,9 @@ export async function POST(req: Request, { params }: { params: { evento: string 
 export async function DELETE(_req: Request, { params }: { params: { evento: string } }) {
   const c = await contexto(params.evento);
   if ("erro" in c) return c.erro;
+  if (hojeSP() > EVENTOS[params.evento].encerra) {
+    return NextResponse.json({ error: "As inscrições para este evento já encerraram." }, { status: 409 });
+  }
   const { error } = await c.sb.from("eventos_inscricoes").delete().eq("evento", params.evento).eq("email", c.email);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(await lista(c.sb, params.evento, c.email));
