@@ -182,7 +182,7 @@ export const AREAS: AreaPessoas[] = [
       },
       { id: "seguranca-trabalho", titulo: "Segurança do trabalho", resumo: "Laudos e normas de segurança da PHD.", pendente: true, nota: "Explicação dos laudos existentes." },
       { id: "seguro-vida", titulo: "Seguro de vida", resumo: "Regras da apólice, para quando precisar.", pendente: true, nota: "Regras da apólice a serem descritas." },
-      { id: "programacao-eventos", titulo: "Programação - Eventos", resumo: "1º Circuito PHD Viva com Saúde — 07/11, Parque Villa-Lobos. Inscreva-se!", especial: "evento" },
+      { id: "programacao-eventos", titulo: "Programação - Eventos", resumo: "Agenda dos eventos da PHD: próximos encontros, confirmação de presença e histórico.", especial: "evento" },
     ],
   },
   {
