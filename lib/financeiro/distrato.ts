@@ -8,12 +8,33 @@ import { aplicarVariaveis, dataExtenso, formatarCep, montarVariaveis } from "@/l
 import type { EmpresaCadastroDetalhado, TituloAberto } from "@/lib/questor";
 
 const MODELO_DISTRATO = 9;
-const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+export const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const mesExtenso = (aaaamm: string) => { const [a, m] = aaaamm.split("-").map(Number); return a && m ? `${MESES[m - 1]}/${a}` : aaaamm; };
 const dataBR = (iso: string) => iso ? iso.slice(0, 10).split("-").reverse().join("/") : "";
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-export interface OpcoesDistrato { dataIso: string; mesVigencia: string; titulos: TituloAberto[] }
+export interface ServicoContrato { descricao: string; competfinalvalid: string | null }
+export interface OpcoesDistrato { dataIso: string; mesVigencia: string; titulos: TituloAberto[]; servicos: ServicoContrato[] }
+
+/**
+ * Serviços do cliente que entram no distrato (Cláusula Quinta), como no Access:
+ * os vigentes e os encerrados no fim do contrato (até 2 meses antes do último encerramento).
+ */
+export function servicosDoDistrato(todos: ServicoContrato[]): ServicoContrato[] {
+  const fins = todos.map((s) => s.competfinalvalid?.slice(0, 7)).filter(Boolean) as string[];
+  const ultimo = fins.sort().at(-1);
+  let corte = "";
+  if (ultimo) { const [a, m] = ultimo.split("-").map(Number); const d = new Date(a, m - 3, 1); corte = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; }
+  const vistos = new Set<string>();
+  return todos.filter((s) => !s.competfinalvalid || s.competfinalvalid.slice(0, 7) >= corte)
+    .filter((s) => { const k = s.descricao.trim().toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; });
+}
+
+/** Último mês de vigência sugerido: sem serviço vigente, o mês do último encerramento; senão o mês atual. */
+export function mesVigenciaSugerido(servicos: ServicoContrato[], hojeMes: string): string {
+  if (!servicos.length || servicos.some((s) => !s.competfinalvalid)) return hojeMes;
+  return servicos.map((s) => s.competfinalvalid!.slice(0, 7)).sort().at(-1)!;
+}
 
 export function gerarDistrato(empresa: EmpresaCadastroDetalhado, o: OpcoesDistrato): string {
   const modelo = MODELOS_CONTRATO.find((m) => m.codigo === MODELO_DISTRATO);
@@ -35,8 +56,9 @@ export function gerarDistrato(empresa: EmpresaCadastroDetalhado, o: OpcoesDistra
 
   const socio = ((empresa.socios ?? []) as Record<string, unknown>[])[0] ?? {};
   const s = (k: string) => String(socio[k] ?? "").trim();
-  const servicos = ((empresa as { servicos?: { descricao?: string; competfinalvalid?: string | null }[] }).servicos ?? [])
-    .filter((x) => !x.competfinalvalid && x.descricao).map((x) => `• ${x.descricao}`);
+  // Como no Access: "<serviço> até: Competência novembro – 2026."
+  const ateComp = (aaaamm: string) => { const [aa, mm] = aaaamm.split("-").map(Number); return `${MESES[mm - 1]} – ${aa}`; };
+  const servicos = o.servicos.map((x) => `${x.descricao.trim()} até: Competência ${ateComp((x.competfinalvalid ?? o.mesVigencia).slice(0, 7))}.`);
   const [a, m] = o.mesVigencia.split("-").map(Number);
   const anterior = new Date(a, m - 2, 1);
   const vars = {
@@ -47,7 +69,7 @@ export function gerarDistrato(empresa: EmpresaCadastroDetalhado, o: OpcoesDistra
     cidadesocio: s("nomemunic"),
     estadosocio: s("siglaestado"),
     ceprespsocio: formatarCep(s("cependersocio")),
-    listaservicosvigentes: servicos.length ? servicos.join("\n") : "• (sem serviços vigentes no Questor)",
+    listaservicosvigentes: servicos.length ? servicos.join("\n") : "(nenhum serviço cadastrado no Financeiro do Questor para este cliente)",
     mesvigencia: mesExtenso(o.mesVigencia),
     mesanterior: `${MESES[anterior.getMonth()]}/${anterior.getFullYear()}`,
   };

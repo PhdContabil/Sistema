@@ -24,9 +24,9 @@ interface Solic {
   reembolso?: Reemb | null;
   recibo?: (DadosRecibo & { por?: string; em?: string }) | null;
 }
-type Reemb = { forma: "pix" | "conta"; pix_tipo?: string; pix_chave?: string; banco?: string; agencia?: string; conta?: string; titular?: string; documento?: string };
+type Reemb = { forma: "pix" | "conta" | "vt"; pix_tipo?: string; pix_chave?: string; banco?: string; agencia?: string; conta?: string; titular?: string; documento?: string };
 const REEMB_VAZIO: Reemb = { forma: "pix", pix_tipo: "cpf", pix_chave: "", banco: "", agencia: "", conta: "", titular: "", documento: "" };
-const textoReemb = (d: Reemb) => d.forma === "conta"
+const textoReemb = (d: Reemb) => d.forma === "vt" ? `CPF: ${d.documento ?? ""}${d.titular ? ` · ${d.titular}` : ""}` : d.forma === "conta"
   ? `${d.banco} · agência ${d.agencia} · conta ${d.conta}`
   : `Pix (${({ cpf: "CPF", email: "e-mail", telefone: "celular", aleatoria: "chave aleatória" } as Record<string, string>)[d.pix_tipo ?? ""] ?? d.pix_tipo}): ${d.pix_chave}`;
 interface Anexo { id: number; nome: string | null; tipo: string | null; criado_em: string; criado_por: string }
@@ -136,7 +136,7 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
     if (!itens.some((x) => x.item.trim())) { setErro("Informe o nome de pelo menos um item."); return; }
     setEnviando(true); setErro("");
     try {
-      const r = await fetch(editar ? `/api/financeiro/solicitacoes/${editar.id}` : "/api/financeiro/solicitacoes", { method: editar ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoria, itens, reembolso: categoria === "reembolso" ? reemb : null }) });
+      const r = await fetch(editar ? `/api/financeiro/solicitacoes/${editar.id}` : "/api/financeiro/solicitacoes", { method: editar ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoria, itens, reembolso: categoria === "reembolso" || categoria === "vt" ? reemb : null }) });
       const j = await r.json();
       if (!r.ok) { setErro(j.error ?? `Erro ${r.status}`); return; }
       if (editar) j.id = editar.id;
@@ -179,6 +179,15 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
           <button type="button" className="btn" onClick={() => setItens([...itens, { ...ITEM_VAZIO }])}>+ Adicionar outro item</button>
           <span style={{ fontSize: 13 }}>Total: <b>{brl(total)}</b></span>
         </div>
+        {categoria === "vt" && (
+          <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Dados para o recibo</div>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr)", gap: 8 }}>
+              <label style={campo}>Nome completo<input className="search" style={cabe} value={reemb.titular ?? ""} onChange={(e) => setReemb({ ...reemb, titular: e.target.value })} /></label>
+              <label style={campo}>CPF *<input className="search" style={cabe} inputMode="numeric" placeholder="000.000.000-00" value={reemb.documento ?? ""} onChange={(e) => setReemb({ ...reemb, documento: e.target.value })} /></label>
+            </div>
+          </div>
+        )}
         {categoria === "reembolso" && (
           <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
             <div style={{ fontSize: 13, fontWeight: 600 }}>Para onde o Financeiro deve devolver o dinheiro</div>
@@ -234,7 +243,8 @@ function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
     pagadora: r0?.pagadora ?? 0,
     valor: r0?.valor ?? Number(s.valor ?? 0),
     data: r0?.data ?? hoje,
-    proveniente: r0?.proveniente ?? `${CATEGORIAS[s.categoria] ?? "Solicitação"} - ${(s.itens?.length ? s.itens.map((x) => x.item) : [s.item]).join(", ")}`.slice(0, 300),
+    // Proveniente de: a referência que o colaborador escreveu na descrição do item (ou o nome do item).
+    proveniente: r0?.proveniente ?? `${CATEGORIAS[s.categoria] ?? "Solicitação"} - ${(s.itens?.length ? s.itens : [{ item: s.item, descricao: s.descricao }]).map((x) => (x.descricao ?? "").trim() || x.item).join("; ")}`.slice(0, 300),
     vias: r0?.vias ?? 1,
   });
   const [ocupado, setOcupado] = useState(false);

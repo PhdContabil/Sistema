@@ -6,10 +6,23 @@ const hoje = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/S
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Distrato de Prestação de Serviços Profissionais (modelo 9 do Access), com dados do Questor. */
-export default function Distrato({ inicial }: { inicial: number | null }) {
-  const [cod, setCod] = useState(inicial ? String(inicial) : "");
+type Emp = { codigoempresa: number; nome: string | null; cnpj: string | null; ativa: boolean };
+
+export default function Distrato({ inicial, empresas }: { inicial: number | null; empresas: Emp[] }) {
+  const rotulo = (e: Emp) => `${e.codigoempresa} - ${e.nome ?? ""}${e.ativa ? "" : " (encerrada)"}`;
+  const ini = inicial ? empresas.find((e) => e.codigoempresa === inicial) : undefined;
+  const [busca, setBusca] = useState(ini ? rotulo(ini) : inicial ? String(inicial) : "");
+  // Aceita "1104", "1104 - NOME" (da lista) ou só parte do nome (se só uma empresa bater).
+  const cod = (() => {
+    const t = busca.trim(); const m = t.match(/^(\d+)/);
+    if (m) return m[1];
+    if (t.length < 3) return "";
+    const n = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const achadas = empresas.filter((e) => (e.nome ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(n));
+    return achadas.length === 1 ? String(achadas[0].codigoempresa) : "";
+  })();
   const [data, setData] = useState(hoje());
-  const [mes, setMes] = useState(hoje().slice(0, 7));
+  const [mes, setMes] = useState(""); // vazio = automático (último encerramento dos serviços)
   const [texto, setTexto] = useState("");
   const [info, setInfo] = useState("");
   const [erro, setErro] = useState("");
@@ -22,7 +35,7 @@ export default function Distrato({ inicial }: { inicial: number | null }) {
       const r = await fetch("/api/financeiro/distrato", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigoempresa: cod, dataIso: data, mesVigencia: mes }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Erro ao gerar.");
-      setTexto(j.texto); setInfo(`${j.razao} · ${j.boletos} boleto(s) em aberto no Questor`);
+      setTexto(j.texto); if (!mes) setMes(j.mesVigencia); setInfo(`${j.razao} · ${j.servicos} serviço(s) do contrato · ${j.boletos} boleto(s) em aberto no Questor`);
     } catch (e) { setErro(e instanceof Error ? e.message : String(e)); setTexto(""); }
     setCarregando(false);
   }
@@ -42,12 +55,14 @@ export default function Distrato({ inicial }: { inicial: number | null }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-        <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>Código da empresa
-          <input className="search" value={cod} onChange={(e) => setCod(e.target.value.replace(/\D/g, ""))} placeholder="ex.: 1475" style={{ width: 140 }} onKeyDown={(e) => e.key === "Enter" && void gerar()} /></label>
+        <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4, flex: "1 1 360px" }}>Empresa (código ou nome)
+          <input className="search" list="distrato-empresas" value={busca} onChange={(e) => { setBusca(e.target.value); setMes(""); }} placeholder="ex.: 1104 ou FOCASP" onKeyDown={(e) => e.key === "Enter" && cod && void gerar()} />
+          <datalist id="distrato-empresas">{empresas.map((e) => <option key={e.codigoempresa} value={rotulo(e)} />)}</datalist>
+          {busca && !cod && <span style={{ fontSize: 11, color: "var(--muted)" }}>Escolha uma empresa da lista ou digite o código.</span>}</label>
         <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>Data do distrato
           <input className="search" type="date" value={data} onChange={(e) => setData(e.target.value)} /></label>
         <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>Último mês de vigência
-          <input className="search" type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>
+          <input className="search" type="month" value={mes} onChange={(e) => setMes(e.target.value)} title="Vazio = automático: mês do último encerramento dos serviços no Questor" /></label>
         <button className="btn primary" onClick={() => void gerar()} disabled={!cod || carregando}>{carregando ? "Gerando…" : "Gerar distrato"}</button>
         {texto && <button className="btn" onClick={imprimir}>Imprimir / PDF</button>}
       </div>

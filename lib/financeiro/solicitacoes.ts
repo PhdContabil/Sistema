@@ -42,7 +42,7 @@ export interface Solicitacao {
 }
 
 export interface DadosReembolso {
-  forma: "pix" | "conta";
+  forma: "pix" | "conta" | "vt";
   pix_tipo?: string; pix_chave?: string;
   banco?: string; agencia?: string; conta?: string;
   titular?: string; documento?: string;
@@ -50,10 +50,15 @@ export interface DadosReembolso {
 
 /** Valida os dados de reembolso. Obrigatório quando a categoria é reembolso. */
 export function montarReembolso(categoria: string, r: unknown): { erro: string } | { dados: DadosReembolso | null } {
-  if (categoria !== "reembolso") return { dados: null };
   const x = (r ?? {}) as Record<string, unknown>;
   const t = (k: string, max = 120) => String(x[k] ?? "").trim().slice(0, max);
   const titular = t("titular"), documento = t("documento", 30);
+  // Vale-transporte: só o CPF de quem recebe (vai para o recibo).
+  if (categoria === "vt") {
+    if (!documento) return { erro: "Vale-transporte: informe o CPF de quem vai receber." };
+    return { dados: { forma: "vt", titular, documento } };
+  }
+  if (categoria !== "reembolso") return { dados: null };
   if (x.forma === "conta") {
     const banco = t("banco"), agencia = t("agencia", 20), conta = t("conta", 30);
     if (!banco || !agencia || !conta || !titular) return { erro: "Reembolso: preencha banco, agência, conta e o nome do titular." };
@@ -68,6 +73,7 @@ export function montarReembolso(categoria: string, r: unknown): { erro: string }
 export function textoReembolso(d: DadosReembolso | null | undefined): string {
   if (!d) return "";
   const tit = `${d.titular ?? ""}${d.documento ? ` (${d.documento})` : ""}`;
+  if (d.forma === "vt") return `CPF: ${d.documento ?? ""}${d.titular ? ` · ${d.titular}` : ""}`;
   return d.forma === "conta"
     ? `Conta: ${d.banco} · ag. ${d.agencia} · conta ${d.conta} · titular ${tit}`
     : `Pix (${d.pix_tipo}): ${d.pix_chave} · titular ${tit}`;
