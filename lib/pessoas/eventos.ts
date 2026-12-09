@@ -29,6 +29,8 @@ export interface EventoPHD {
   inscricao?: InscricaoEvento;
   /** Pasta de fotos no SharePoint (site Pessoas > Eventos PHD). */
   fotos?: string;
+  /** Selo grande ao lado do texto na página padrão (ex.: "17" / "anos de PHD"). */
+  destaque?: { numero: string; rotulo: string; sub?: string; saudacao?: string };
   /** Tipo no calendário do Pessoas (cor/legenda). Padrão: "confraternizacao". */
   tipoAgenda?: "confraternizacao" | "bem_estar" | "outro";
   /** Página própria já feita (slides etc.). Sem isso, usa a página padrão. */
@@ -38,6 +40,26 @@ export interface EventoPHD {
 export const PASTA_FOTOS = "https://phdcontabil.sharepoint.com/sites/Pessoas/Documentos%20Compartilhados/Eventos%20PHD";
 
 export const EVENTOS_PHD: EventoPHD[] = [
+  {
+    id: "aniversario-phd-17-anos",
+    titulo: "Aniversário PHD · 17 anos",
+    data: "2026-12-11",
+    horario: "11h30",
+    local: "Almoço · saída da PHD",
+    tema: "Almoço de aniversário",
+    cor: "#6f7680",
+    resumo: "Almoço de comemoração dos 17 anos da PHD Contábil, nesta sexta-feira, 11/12, às 11h30.",
+    texto: [
+      "Dizem que não pode comemorar aniversário antes da data, mas depois... está super liberado!",
+      "Pois é, pessoal... Jamais deixaríamos passar uma data tão especial: o aniversário daquela que é construída diariamente e existe por causa de cada um(a) de nós: a PHD Contábil!",
+      "Então é issoooo! Nesta sexta-feira, vamos fazer um piquenique comunitário! Tragam suas marmitas. Quem não trouxer, tudo bem... está tudo pago!",
+      "Sexta-feira, às 11h30, sairemos para comemorar\nos 17 anos da PHD Contábil!",
+    ],
+    // Pasta que o Júnior cria depois (Eventos PHD > 2026-12-11 Aniversário PHD 17 anos).
+    fotos: `${PASTA_FOTOS}/2026-12-11%20Anivers%C3%A1rio%20PHD%2017%20anos`,
+    tipoAgenda: "confraternizacao",
+    destaque: { numero: "17", rotulo: "anos de PHD", sub: "30/11/2009 – 30/11/2026", saudacao: "Parabéns, PHD!" },
+  },
   {
     id: "confraternizacao-2026",
     titulo: "Festa de Confraternização 2026",

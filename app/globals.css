@@ -3114,3 +3114,35 @@ table.grid.fpg-tabela tr.fpg-aberta td { box-shadow: inset 0 0 0 9999px color-mi
 
 .evl-historico-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
 .evl-historico-topo .section-label { margin: 0; }
+
+/* Página de evento com selo (ex.: Aniversário PHD 17 anos): cartão branco sobre fundo grafite, detalhes prateados */
+@font-face { font-family: "Cormorant Garamond"; font-style: italic; font-weight: 500; src: url("/fonts/cormorant-italic.woff2") format("woff2"); font-display: swap; }
+.evk { position: relative; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; gap: 36px;
+  padding: 50px 48px 50px 150px; border-radius: 14px; overflow: hidden; color: #fff;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.018) 0 2px, transparent 2px 7px),
+    radial-gradient(120% 90% at 20% 0%, #34343a 0%, #1f1f23 55%, #151518 100%);
+  box-shadow: 0 14px 34px rgba(0,0,0,.22); }
+.evk-cartao { position: relative; z-index: 1; max-width: 560px; background: #fff; color: #2b2b2b; padding: 34px 38px 30px; border-radius: 4px; text-align: center; transform: rotate(-2deg);
+  box-shadow: 10px 12px 0 -2px #d9d9dc, 0 18px 40px rgba(0,0,0,.45); }
+.evk-script { margin: 0; font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; font-weight: 500; font-size: 58px; line-height: 1.05; color: #7d838c; white-space: nowrap; }
+.evk-traco { display: block; width: 110px; height: 12px; margin: 2px auto 16px; }
+.evk-traco path { fill: none; stroke: #9aa0a8; stroke-width: 1.6; stroke-linecap: round; }
+.evk-cartao p { margin: 0 0 12px; font-size: 14.5px; line-height: 1.65; color: #4a4a4a; font-weight: 300; }
+.evk-cartao p.evk-fecho { white-space: pre-line; margin: 18px 0 0; font-style: normal; font-weight: 800; color: #1f1f1f; }
+.evk-selo { position: relative; z-index: 1; align-self: end; justify-self: center; margin-top: 150px; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 26px 34px; line-height: 1;
+  border: 1.5px solid rgba(205,210,218,.75); outline: 1px solid rgba(205,210,218,.3); outline-offset: 6px; }
+.evk-selo img { width: 92px; margin-bottom: 14px; opacity: .95; }
+.evk-selo strong { font-size: 112px; font-weight: 900; letter-spacing: -.04em;
+  background: linear-gradient(160deg, #ffffff 0%, #c9ced6 38%, #8d939c 66%, #eef1f5 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.evk-selo span { margin-top: 6px; font-size: 16px; font-weight: 800; letter-spacing: .22em; text-transform: uppercase; color: #fff; }
+.evk-selo small { margin-top: 12px; font-size: 12px; letter-spacing: .05em; color: #c3c8d0; }
+.evk-canetas { position: absolute; left: 22px; top: 50%; width: 110px; transform: translateY(-50%); filter: drop-shadow(8px 10px 8px rgba(0,0,0,.55)); }
+.evk-doces { position: absolute; right: -10px; top: -8px; width: 240px; filter: drop-shadow(6px 8px 8px rgba(0,0,0,.6)); }
+@media (max-width: 820px) {
+  .evk { grid-template-columns: 1fr; padding: 120px 20px 36px; gap: 34px; }
+  .evk-canetas { display: none; } .evk-doces { width: 210px; right: -16px; top: -10px; }
+  .evk-selo { margin-top: 0; align-self: center; }
+  .evk-cartao { padding: 28px 22px 24px; transform: rotate(-1.2deg); } .evk-script { font-size: 46px; white-space: normal; }
+  .evk-selo strong { font-size: 92px; }
+}
