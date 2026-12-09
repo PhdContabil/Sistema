@@ -29,6 +29,8 @@ export interface EventoPHD {
   inscricao?: InscricaoEvento;
   /** Pasta de fotos no SharePoint (site Pessoas > Eventos PHD). */
   fotos?: string;
+  /** Tipo no calendário do Pessoas (cor/legenda). Padrão: "confraternizacao". */
+  tipoAgenda?: "confraternizacao" | "bem_estar" | "outro";
   /** Página própria já feita (slides etc.). Sem isso, usa a página padrão. */
   pagina?: "circuito" | "confraternizacao";
 }
@@ -68,6 +70,7 @@ export const EVENTOS_PHD: EventoPHD[] = [
       ],
     },
     fotos: `${PASTA_FOTOS}/2026-11-07%20Circuito%20PHD`,
+    tipoAgenda: "bem_estar",
     pagina: "circuito",
   },
 ];
@@ -77,4 +80,23 @@ export const eventoPorId = (id: string) => EVENTOS_PHD.find((e) => e.id === id);
 /** Data de hoje em São Paulo (AAAA-MM-DD). */
 export function hojeSP(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+}
+
+// ── Calendário ────────────────────────────────────────────────────────────────
+// Todo evento daqui aparece sozinho na Agenda do Pessoas (mensal e semana da tela
+// inicial), no DIA DO EVENTO — que nem sempre é a data comemorativa. Não precisa
+// cadastrar de novo em Datas e Marcos.
+
+export interface EventoDoCalendario { id: string; tipo: string; titulo: string; inicio: string; fim: string; detalhe: string | null }
+
+/** Todos os eventos da Programação no formato do calendário. */
+export function eventosPHDParaCalendario(): EventoDoCalendario[] {
+  return EVENTOS_PHD.map((e) => ({
+    id: `phd:evento:${e.id}`,
+    tipo: e.tipoAgenda ?? "confraternizacao",
+    titulo: e.titulo,
+    inicio: e.data,
+    fim: e.data,
+    detalhe: ["Evento PHD", e.horario, e.local].filter(Boolean).join(" · "),
+  }));
 }

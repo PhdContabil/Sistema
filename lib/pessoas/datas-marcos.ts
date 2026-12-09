@@ -63,6 +63,21 @@ export interface ContextoDatas {
   formaturas: Formatura[];
   /** Fim da experiência na agenda: só para quem é do RH. */
   incluirExperiencia?: boolean;
+  /** Eventos da Programação - Eventos (lib/pessoas/eventos.ts), no dia do evento. */
+  programacao?: { id: string; tipo: string; titulo: string; inicio: string; fim: string; detalhe: string | null }[];
+}
+
+const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const PALAVRAS_VAZIAS = new Set(["festa", "evento", "eventos", "dia", "com", "para"]);
+/**
+ * Mesmo evento já cadastrado à mão (mesmo dia e título parecido)? Evita mostrar duas
+ * vezes um evento da Programação que alguém também lançou em Datas e Marcos/agenda.
+ */
+export function mesmoEvento(a: { inicio: string; titulo: string }, b: { inicio: string; titulo: string }): boolean {
+  if (a.inicio !== b.inicio) return false;
+  const tb = semAcento(b.titulo);
+  const pa = semAcento(a.titulo).split(/[^a-z0-9]+/).filter((w) => w.length >= 5 && !PALAVRAS_VAZIAS.has(w));
+  return semAcento(a.titulo) === tb || pa.some((w) => tb.includes(w));
 }
 
 export const MESES = [
@@ -235,6 +250,13 @@ export function eventosDoMes(ano: number, mes: number, ctx: ContextoDatas): Even
     if (data && partes(data).m === mes) {
       ev.push({ id: `gen:data:${d.id}:${data}`, tipo: d.tipo, titulo: d.titulo, inicio: data, fim: data, detalhe: null });
     }
+  }
+
+  // Eventos da Programação - Eventos, no dia do evento (que nem sempre é a data
+  // comemorativa). Se já houver uma data cadastrada à mão no mesmo dia, não duplica.
+  const pref = `${ano}-${p2(mes)}`;
+  for (const e of ctx.programacao ?? []) {
+    if (e.inicio.startsWith(pref) && !ev.some((x) => mesmoEvento(e, x))) ev.push({ ...e });
   }
 
   // Formaturas previstas: só o mês/ano é conhecido, então aparecem no último dia do mês previsto.
