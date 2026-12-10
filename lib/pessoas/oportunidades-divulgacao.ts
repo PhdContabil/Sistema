@@ -5,6 +5,7 @@ import { enviarEmail } from "./notificar";
 import { CONTATO_EMAIL, CONTATO_FONE, gerarPdfVaga, infoVaga, nomeArquivoVaga, type VagaPdf } from "./oportunidades-pdf";
 
 export const EMAIL_DIVULGACAO = "geral@phdcontabil.com.br";
+const SITE = (process.env.NEXT_PUBLIC_SITE_URL || "https://system-contabilidade.vercel.app").replace(/\/$/, "");
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
@@ -34,7 +35,7 @@ function blocoInfo(v: VagaPdf, F: string): string {
   return h;
 }
 
-export function htmlDivulgacao(v: VagaPdf): string {
+export function htmlDivulgacao(v: VagaPdf & { id?: string; surpresa?: boolean | null }): string {
   const meta = [v.area ? `Área: ${esc(v.area)}` : "", v.nivel ? `Nível: ${esc(v.nivel)}` : ""].filter(Boolean).join(" &nbsp;•&nbsp; ");
   const F = "font-family:Segoe UI,Arial,sans-serif";
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3F6FB" style="background:#F3F6FB"><tr><td align="center" style="padding:24px 12px">
@@ -48,7 +49,10 @@ export function htmlDivulgacao(v: VagaPdf): string {
 <td bgcolor="#EEF3FB" style="background:#EEF3FB;padding:14px 18px;${F}">
 <div style="color:#1F2937;font-size:19px;font-weight:bold">${esc(v.titulo)}</div>${meta ? `<div style="color:#6B7280;font-size:13px;margin-top:4px">${meta}</div>` : ""}</td></tr></table></td></tr>
 ${blocoInfo(v, F)}<tr><td style="padding:14px 32px 0;color:#1F2937;font-size:15px;line-height:23px;${F}">
-<p style="margin:0">Os detalhes da vaga estão no <b>PDF anexo</b>.</p></td></tr>
+<p style="margin:0">Os detalhes da vaga estão no <b>PDF anexo</b>.</p></td></tr>${v.surpresa && v.id ? `<tr><td align="center" style="padding:22px 32px 0;${F}">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#D92D20" style="background:#D92D20;border-radius:6px">
+<a href="${SITE}/m/pessoas/oportunidades?vaga=${encodeURIComponent(v.id)}" style="display:inline-block;padding:14px 30px;color:#FFFFFF;font-size:16px;font-weight:bold;text-decoration:none;${F}">Ver vaga no Núcleo &rsaquo;</a></td></tr></table>
+<div style="color:#D92D20;font-size:12px;font-weight:bold;margin-top:8px">Vagas limitadas. Corra!</div></td></tr>` : ""}
 <tr><td style="padding:22px 32px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F7F9FD" style="background:#F7F9FD;border:1px solid #1F4E9E"><tr><td style="padding:16px 20px;${F}">
 <div style="color:#0F2D5C;font-size:16px;font-weight:bold;margin-bottom:10px">Interessou? Indique alguém ou fale com a gente:</div>
@@ -59,11 +63,11 @@ ${blocoInfo(v, F)}<tr><td style="padding:14px 32px 0;color:#1F2937;font-size:15p
 }
 
 /** Envia o e-mail com o PDF anexo. Só para a vaga aberta. */
-export async function enviarDivulgacao(v: VagaPdf, para = EMAIL_DIVULGACAO): Promise<boolean> {
+export async function enviarDivulgacao(v: VagaPdf & { id?: string; surpresa?: boolean | null }, para = EMAIL_DIVULGACAO): Promise<boolean> {
   const pdf = gerarPdfVaga(v);
   return enviarEmail(para, `Oportunidade PHD: ${v.titulo}`, htmlDivulgacao(v), [
     { nome: nomeArquivoVaga(v.titulo), tipo: "application/pdf", base64: pdf.toString("base64") },
-  ]);
+  ], { urgente: !!v.surpresa });
 }
 
 /**

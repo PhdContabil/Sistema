@@ -34,7 +34,7 @@ export interface Secao {
   /** Link externo (abre em nova aba). */
   externo?: string;
   /** Tela especial (renderização própria). */
-  especial?: "hierarquia" | "pessoas" | "agenda" | "livro" | "cultura" | "evento";
+  especial?: "hierarquia" | "pessoas" | "agenda" | "livro" | "cultura" | "evento" | "premio";
   /** Link interno direto (o card abre esta rota em vez da tela de conteúdo). */
   rota?: string;
   /**
@@ -127,6 +127,8 @@ export const AREAS: AreaPessoas[] = [
       { id: "cargos-salarios", titulo: "Cargos e salários", resumo: "Histórico da folha e ficha de atualização da CTPS.", pendente: true, nota: "Futuramente puxado do histórico da folha." },
       { id: "plr", titulo: "PLR", resumo: "Participação nos lucros e resultados.", pendente: true },
       { id: "outros", titulo: "Outros", resumo: "Demais itens de remuneração.", pendente: true },
+      // Só aparece depois que a vaga surpresa é divulgada (premioLiberado).
+      { id: "premio-fim-de-ano", titulo: "Prêmio 2026", resumo: "Seu vale-presente da PHD e a mensagem de agradecimento.", especial: "premio" },
     ],
   },
   {

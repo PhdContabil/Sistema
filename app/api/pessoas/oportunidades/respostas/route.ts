@@ -22,7 +22,8 @@ export async function POST(req: Request) {
   if (tipo !== "interesse" && tipo !== "indicacao") return NextResponse.json({ error: "Tipo inválido." }, { status: 400 });
 
   const db = supabaseAdmin();
-  const { data: vaga } = await db.from("opv_vagas").select("id,titulo,aberta").eq("id", vagaId).maybeSingle();
+  const { data: vaga } = await db.from("opv_vagas").select("*").eq("id", vagaId).maybeSingle();
+  if (vaga?.surpresa) return NextResponse.json({ error: "Esta vaga não recebe respostas." }, { status: 400 });
   if (!vaga || !vaga.aberta) return NextResponse.json({ error: "Vaga não encontrada ou encerrada." }, { status: 404 });
 
   const perguntas = tipo === "interesse" ? PERGUNTAS_INTERESSE : PERGUNTAS_INDICACAO;

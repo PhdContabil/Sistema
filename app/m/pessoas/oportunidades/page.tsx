@@ -4,11 +4,12 @@ import AppIcon from "@/components/AppIcon";
 import Oportunidades from "@/components/pessoas/Oportunidades";
 import { getModule } from "@/lib/modules";
 import { APP_OPV, listarRespostas, listarVagas, quemOpv } from "@/lib/pessoas/oportunidades";
+import { EM_PREVIA, VAGA_DEMO } from "@/lib/pessoas/premio";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export default async function Page({ searchParams }: { searchParams: { aba?: string } }) {
+export default async function Page({ searchParams }: { searchParams: { aba?: string; vaga?: string } }) {
   // Conteúdo confidencial: nunca de cache.
   semCache();
   const m = getModule("pessoas")!;
@@ -35,10 +36,12 @@ export default async function Page({ searchParams }: { searchParams: { aba?: str
         <p className="opv-vazio">Você não tem acesso a este aplicativo. Fale com a T.I.</p>
       ) : (
         <Oportunidades
-          vagas={vagasAbertas}
+          vagas={EM_PREVIA ? [VAGA_DEMO, ...vagasAbertas] : vagasAbertas}
           todasVagas={todasVagas}
           respostas={respostas}
           gestor={quem.gestor}
+          vagaInicial={searchParams.vaga}
+          nome={quem.nome}
           abaInicial={searchParams.aba === "respostas" || searchParams.aba === "vagas" ? searchParams.aba : "abertas"}
         />
       )}
