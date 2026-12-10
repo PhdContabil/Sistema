@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const valor = Math.round((Number(b.valor) || 0) * 100) / 100;
   const parcelas = Math.min(3, Math.max(1, Math.floor(Number(b.parcelas) || 1)));
-  const escritorio = Number(b.escritorio) === 2 ? 2 : 1;
+  const escritorio = ([1, 2, 893].includes(Number(b.escritorio)) ? Number(b.escritorio) : 1);
   if (!Number(b.codigocliente) || !Number(b.codigoservicoescrit) || !(valor > 0) || !/^\d{4}-\d{2}$/.test(String(b.competencia ?? "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.vencimento ?? "")))
     return NextResponse.json({ error: "Preencha cliente, serviço, competência, valor e 1º vencimento." }, { status: 400 });
   const corpo = {

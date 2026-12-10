@@ -9,7 +9,7 @@ interface Cliente {
   codigocliente: number; codigoempresa: number | null; cnpj: string; razao: string; titulos: Titulo[]; totais: { qtd: number; valor_original: number; valor_atualizado: number };
   /** Bloqueio no Gerenciador de Empresas do Questor (situacaomodulo 2/3), por módulo. */
   escritorio?: number;
-  /** Unidade dentro do escritório 1 (CONTABIL ou DIGITAL), quando a API informar. */
+  /** CONTABIL (escritório 1), DIGITAL (escritório 893) ou null (PHD Negócios). */
   unidade?: string | null;
   bloqueado?: boolean; bloqueado_desde?: string | null; bloqueado_por?: string | null; motivo?: string | null; modulos_bloqueados?: ModuloBloq[];
 }
@@ -33,7 +33,7 @@ type Bloq = "todos" | "sim" | "nao";
 type Aba = "contabil" | "digital" | "negocios" | "todos";
 const ABAS: { id: Aba; nome: string }[] = [{ id: "contabil", nome: "PHD Contábil" }, { id: "digital", nome: "PHD Digital" }, { id: "negocios", nome: "PHD Negócios" }, { id: "todos", nome: "Todos" }];
 const NOME_UNIDADE: Record<Exclude<Aba, "todos">, string> = { contabil: "PHD Contábil", digital: "PHD Digital", negocios: "PHD Negócios" };
-const unidadeDe = (c: { escritorio?: number; unidade?: string | null }): Exclude<Aba, "todos"> => (c.escritorio ?? 1) === 2 ? "negocios" : String(c.unidade ?? "").toUpperCase() === "DIGITAL" ? "digital" : "contabil";
+const unidadeDe = (c: { escritorio?: number; unidade?: string | null }): Exclude<Aba, "todos"> => (c.escritorio ?? 1) === 2 ? "negocios" : (c.escritorio === 893 || String(c.unidade ?? "").toUpperCase() === "DIGITAL") ? "digital" : "contabil";
 const inicioAno = () => `${new Date().getFullYear()}-01-01`;
 const chave = (c: { escritorio?: number; codigocliente: number }) => `${c.escritorio ?? 1}-${c.codigocliente}`;
 
@@ -279,7 +279,6 @@ export default function Inadimplentes() {
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
         {ABAS.map((a) => <button key={a.id} className={aba === a.id ? "btn primary" : "btn"} onClick={() => trocarAba(a.id)}>{a.nome}</button>)}
       </div>
-      {aba === "digital" && !clientes.some((c) => unidadeDe(c) === "digital") && <div className="banner" style={{ fontSize: 12 }}>A separação Contábil × Digital ainda não vem do Questor; por enquanto os clientes da Digital aparecem em PHD Contábil.</div>}
       {aba === "negocios" && desde && <div style={{ fontSize: 12, color: "var(--muted)" }}>PHD Negócios: mostrando vencimentos a partir de {dt(desde)} (antes disso o cadastro tinha cobranças de aluguel). Mude em "Vencimentos desde".</div>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
         <Card r="Clientes inadimplentes" v={String(tot.clientes)} s={`${tot.titulos} título(s) vencido(s) · ${tot.bloqueados} bloqueado(s) no Questor`} />

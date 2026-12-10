@@ -97,7 +97,7 @@ export default function ContasReceber() {
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <select className="search" style={{ flex: "0 0 auto" }} value={escritorio} onChange={(e) => setEscritorio(e.target.value)}>
-          <option value="1">PHD Contábil/Digital (1)</option><option value="2">PHD Negócios (2)</option>
+          <option value="1">PHD Contábil (1)</option><option value="893">PHD Digital (893)</option><option value="2">PHD Negócios (2)</option>
         </select>
         <input className="search" style={{ flex: "1 1 280px" }} placeholder="Cliente (código, nome ou CNPJ) ou documento (REC…, NFS…)" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (setPagina(1), void carregar(1))} />
         {(aba === "recebido" || aba === "perda") && (<>

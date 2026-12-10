@@ -15,9 +15,9 @@ export async function GET() {
     return NextResponse.json({ error: "Sem acesso ao Financeiro." }, { status: 403 });
   }
   try {
-    // Escritório 1 = PHD Contábil (inclui os boletos da PHD Digital); 2 = PHD Negócios e Investimentos.
-    const [c1, c2] = await Promise.all([getTitulosAbertos({ escritorio: 1 }), getTitulosAbertos({ escritorio: 2 })]);
-    const clientes = [...c1.map((c) => ({ ...c, escritorio: 1 })), ...c2.map((c) => ({ ...c, escritorio: 2 }))];
+    // Escritório 1 = PHD Contábil; 893 = PHD Digital e Legalização; 2 = PHD Negócios e Investimentos.
+    const [c1, c893, c2] = await Promise.all([getTitulosAbertos({ escritorio: 1 }), getTitulosAbertos({ escritorio: 893 }), getTitulosAbertos({ escritorio: 2 })]);
+    const clientes = [...c1.map((c) => ({ ...c, escritorio: 1 })), ...c893.map((c) => ({ ...c, escritorio: 893 })), ...c2.map((c) => ({ ...c, escritorio: 2 }))];
     return NextResponse.json({ clientes, atualizado_em: new Date().toISOString() });
   } catch (e) {
     const status = e instanceof QuestorError ? e.status : 502;

@@ -48,7 +48,7 @@ export async function POST(req: Request) {
     vencimento: maisMeses(String(b.vencimento), i),
     // a última parcela absorve a diferença de centavos
     valor: i === parcelas - 1 ? Math.round((valor - base * (parcelas - 1)) * 100) / 100 : base,
-    codigocaixaplano: Number(b.codigocaixaplano), escritorio: Number(b.escritorio) === 2 ? 2 : 1,
+    codigocaixaplano: Number(b.codigocaixaplano), escritorio: ([1, 2, 893].includes(Number(b.escritorio)) ? Number(b.escritorio) : 1),
   }));
   const simular = b.simular === true || !gravacaoCRLiberada();
   const lote = `${Number(b.codigocliente)}-${valor}-${b.vencimento}-${parcelas}-${simular ? Date.now() : Math.floor(Date.now() / 60000)}`;
