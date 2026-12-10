@@ -37,6 +37,8 @@ export default function ContasReceber() {
   const [d, setD] = useState<Resp | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [aberto, setAberto] = useState<Titulo | null>(null);
+  const [ordem, setOrdem] = useState<{ col: number; asc: boolean }>({ col: 0, asc: true });
+  const [sitFiltro, setSitFiltro] = useState("");
   const [novo, setNovo] = useState(false);
   const [cobranca, setCobranca] = useState(false);
   const [bancos, setBancos] = useState<Banco[]>([]);
@@ -106,6 +108,9 @@ export default function ContasReceber() {
           <label style={{ fontSize: 13 }}>Vencimento de <input className="search" type="date" value={vde} onChange={(e) => setVde(e.target.value)} /></label>
           <label style={{ fontSize: 13 }}>até <input className="search" type="date" value={vate} onChange={(e) => setVate(e.target.value)} /></label>
         </>)}
+        <select className="search" value={sitFiltro} onChange={(e) => setSitFiltro(e.target.value)} title="Filtra a situação dos títulos desta página">
+          <option value="">Situação: todas</option><option value="ABERTO">A vencer</option><option value="VENCIDO">Vencido</option><option value="RECEBIDO">Recebido</option><option value="PERDA">Perda</option>
+        </select>
         <button className="btn" onClick={() => { setPagina(1); void carregar(1); }} disabled={carregando}>{carregando ? "Buscando…" : "Buscar"}</button>
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
@@ -127,10 +132,10 @@ export default function ContasReceber() {
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead><tr style={{ textAlign: "left", color: "var(--muted)" }}>
-              {["Vencimento", "Cliente", "Documento", "Competência", "Valor", "Saldo atualizado", "Situação", "Ações"].map((h, i) => <th key={h} style={{ padding: "6px 8px", fontWeight: 500, textAlign: i >= 4 && i <= 5 ? "right" : "left" }}>{h}</th>)}
+              {["Vencimento", "Cliente", "Documento", "Competência", "Valor", "Saldo atualizado", "Situação", "Ações"].map((h, i) => <th key={h} title={i < 7 ? "Clique para ordenar" : ""} onClick={() => i < 7 && setOrdem({ col: i, asc: ordem.col === i ? !ordem.asc : true })} style={{ padding: "6px 8px", fontWeight: 500, cursor: i < 7 ? "pointer" : "default", whiteSpace: "nowrap", textAlign: i >= 4 && i <= 5 ? "right" : "left" }}>{h}{ordem.col === i ? (ordem.asc ? " ▲" : " ▼") : ""}</th>)}
             </tr></thead>
             <tbody>
-              {d.titulos.filter((t) => aba !== "perda" || t.status === "PERDA" || t.baixas.some((b) => b.tipo === "PERDA")).map((t) => {
+              {d.titulos.filter((t) => aba !== "perda" || t.status === "PERDA" || t.baixas.some((b) => b.tipo === "PERDA")).filter((t) => !sitFiltro || situacao(t) === sitFiltro).sort((a, b) => { const v = (t: Titulo) => [t.vencimento ?? "", t.cliente ?? "", t.documento ?? "", t.competencia ?? "", t.valor_original, t.saldo_atualizado, situacao(t) + String(9999 - (t.dias_atraso || 0)).padStart(4, "0")][ordem.col]; const x = v(a), y = v(b); const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "pt-BR"); return ordem.asc ? c : -c; }).map((t) => {
                 const st = t.status === "ABERTO" && t.dias_atraso > 0 ? "VENCIDO" : t.status;
                 return (
                   <tr key={`${t.escritorio}-${t.id}`} onClick={() => setAberto(t)} style={{ borderTop: "1px solid var(--border, #2a3756)", cursor: "pointer" }}>
@@ -165,6 +170,8 @@ export default function ContasReceber() {
     </div>
   );
 }
+
+function situacao(t: Titulo) { return t.status === "ABERTO" && t.dias_atraso > 0 ? "VENCIDO" : t.status; }
 
 function Modal({ titulo, fechar, children }: { titulo: string; fechar: () => void; children: React.ReactNode }) {
   return (
