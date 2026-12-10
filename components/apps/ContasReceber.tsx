@@ -19,9 +19,9 @@ const inicioMes = () => hoje().slice(0, 8) + "01";
 const num = (s: string) => Number(String(s).replace(/\./g, "").replace(",", ".")) || 0;
 const doc = (d: string) => { const x = (d ?? "").replace(/\D/g, ""); return x.length === 14 ? x.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : x.length === 11 ? x.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d; };
 
-type Aba = "aberto" | "vencido" | "recebido" | "todos";
+type Aba = "aberto" | "vencido" | "recebido" | "perda" | "todos";
 const ABAS: { id: Aba; nome: string }[] = [
-  { id: "aberto", nome: "Em aberto" }, { id: "vencido", nome: "Vencidos" }, { id: "recebido", nome: "Recebidos no período" }, { id: "todos", nome: "Todos" },
+  { id: "aberto", nome: "Em aberto" }, { id: "vencido", nome: "Vencidos" }, { id: "recebido", nome: "Recebidos no período" }, { id: "perda", nome: "Perdas" }, { id: "todos", nome: "Todos" },
 ];
 const COR: Record<string, string> = { RECEBIDO: "#2fa66a", PERDA: "#a16207", ABERTO: "#5b8def", VENCIDO: "#e0645c", PARCIAL: "#e0a03a" };
 
@@ -42,7 +42,7 @@ export default function ContasReceber() {
 
   async function carregar(p = pagina) {
     setCarregando(true);
-    const q = new URLSearchParams({ escritorio, pagina: String(p), limite: "100", situacao: aba === "vencido" ? "aberto" : aba });
+    const q = new URLSearchParams({ escritorio, pagina: String(p), limite: "100", situacao: aba === "vencido" ? "aberto" : aba === "perda" ? "recebido" : aba });
     // Vencidos: até ontem (ou até a data escolhida, se for antes).
     const ontem = new Date(Date.now() - 3 * 3600_000 - 86400_000).toISOString().slice(0, 10);
     if (aba !== "recebido") {
@@ -50,7 +50,7 @@ export default function ContasReceber() {
       const fim = aba === "vencido" ? (vate && vate < ontem ? vate : ontem) : vate;
       if (fim) q.set("vencimento_final", fim);
     }
-    if (aba === "recebido") { q.set("recebimento_inicial", de); q.set("recebimento_final", ate); }
+    if (aba === "recebido" || aba === "perda") { q.set("recebimento_inicial", de); q.set("recebimento_final", ate); }
     const t = busca.trim();
     if (t) { if (/^\d{1,6}$/.test(t)) q.set("codigocliente", t); else if (t.replace(/\D/g, "").length >= 11 && !/[a-z]/i.test(t)) q.set("cnpj", t.replace(/\D/g, "")); else if (/^[A-Z]{2,4}\d/i.test(t)) q.set("documento", t.toUpperCase()); else q.set("nome", t); }
     try { const r = await fetch(`/api/financeiro/contas-receber?${q}`, { cache: "no-store" }); setD(await r.json()); }
@@ -71,10 +71,10 @@ export default function ContasReceber() {
       )}
       {r && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
-          <div style={card}><span style={{ fontSize: 12, opacity: 0.7 }}>A RECEBER</span><strong style={{ fontSize: 20 }}>{brl(r.a_receber.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.a_receber.qtd} título(s)</span></div>
-          <div style={card}><span style={{ fontSize: 12, opacity: 0.7 }}>VENCIDO</span><strong style={{ fontSize: 20, color: "#e0645c" }}>{brl(r.vencido.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.vencido.qtd} título(s)</span></div>
-          <div style={card}><span style={{ fontSize: 12, opacity: 0.7 }}>RECEBIDO{aba === "recebido" ? " NO PERÍODO" : ""}</span><strong style={{ fontSize: 20, color: "#2fa66a" }}>{brl(r.recebido.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.recebido.qtd} título(s) · juros/multa {brl(r.juros_multa_recebidos)}</span></div>
-          <div style={card}><span style={{ fontSize: 12, opacity: 0.7 }}>PERDAS</span><strong style={{ fontSize: 20, color: "#a16207" }}>{brl(r.perdas.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.perdas.qtd} título(s)</span></div>
+          <button title="Clique para filtrar a tabela" onClick={() => setAba("aberto")} style={{ ...card, textAlign: "left", cursor: "pointer", color: "inherit", background: aba === "aberto" ? "rgba(91,141,239,.15)" : "transparent", borderColor: aba === "aberto" ? "#5b8def" : undefined }}><span style={{ fontSize: 12, opacity: 0.7 }}>A RECEBER</span><strong style={{ fontSize: 20 }}>{brl(r.a_receber.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.a_receber.qtd} título(s)</span></button>
+          <button title="Clique para filtrar a tabela" onClick={() => setAba("vencido")} style={{ ...card, textAlign: "left", cursor: "pointer", color: "inherit", background: aba === "vencido" ? "rgba(91,141,239,.15)" : "transparent", borderColor: aba === "vencido" ? "#5b8def" : undefined }}><span style={{ fontSize: 12, opacity: 0.7 }}>VENCIDO</span><strong style={{ fontSize: 20, color: "#e0645c" }}>{brl(r.vencido.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.vencido.qtd} título(s)</span></button>
+          <button title="Clique para filtrar a tabela" onClick={() => setAba("recebido")} style={{ ...card, textAlign: "left", cursor: "pointer", color: "inherit", background: aba === "recebido" ? "rgba(91,141,239,.15)" : "transparent", borderColor: aba === "recebido" ? "#5b8def" : undefined }}><span style={{ fontSize: 12, opacity: 0.7 }}>RECEBIDO{aba === "recebido" ? " NO PERÍODO" : ""}</span><strong style={{ fontSize: 20, color: "#2fa66a" }}>{brl(r.recebido.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.recebido.qtd} título(s) · juros/multa {brl(r.juros_multa_recebidos)}</span></button>
+          <button title="Clique para filtrar a tabela" onClick={() => setAba("perda")} style={{ ...card, textAlign: "left", cursor: "pointer", color: "inherit", background: aba === "perda" ? "rgba(91,141,239,.15)" : "transparent", borderColor: aba === "perda" ? "#5b8def" : undefined }}><span style={{ fontSize: 12, opacity: 0.7 }}>PERDAS</span><strong style={{ fontSize: 20, color: "#a16207" }}>{brl(r.perdas.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.perdas.qtd} título(s)</span></button>
         </div>
       )}
 
@@ -88,11 +88,11 @@ export default function ContasReceber() {
           <option value="1">PHD Contábil/Digital (1)</option><option value="2">PHD Negócios (2)</option>
         </select>
         <input className="search" style={{ flex: "1 1 280px" }} placeholder="Cliente (código, nome ou CNPJ) ou documento (REC…, NFS…)" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (setPagina(1), void carregar(1))} />
-        {aba === "recebido" && (<>
+        {(aba === "recebido" || aba === "perda") && (<>
           <label style={{ fontSize: 13 }}>de <input className="search" type="date" value={de} onChange={(e) => setDe(e.target.value)} /></label>
           <label style={{ fontSize: 13 }}>até <input className="search" type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></label>
         </>)}
-        {aba !== "recebido" && (<>
+        {aba !== "recebido" && aba !== "perda" && (<>
           <label style={{ fontSize: 13 }}>Vencimento de <input className="search" type="date" value={vde} onChange={(e) => setVde(e.target.value)} /></label>
           <label style={{ fontSize: 13 }}>até <input className="search" type="date" value={vate} onChange={(e) => setVate(e.target.value)} /></label>
         </>)}
@@ -105,7 +105,7 @@ export default function ContasReceber() {
             const h = hoje(); const [a, mm] = h.split("-").map(Number);
             const ini = m === 99 ? `${a}-01-01` : new Date(a, mm - 1 + Math.min(m, 0), 1).toLocaleDateString("en-CA");
             const fim = m === -1 ? new Date(a, mm - 1, 0).toLocaleDateString("en-CA") : h.slice(0, 8) + String(new Date(a, mm, 0).getDate()).padStart(2, "0");
-            if (aba === "recebido") { setDe(ini); setAte(m === -1 ? fim : h); } else { setVde(ini); setVate(fim); }
+            if (aba === "recebido" || aba === "perda") { setDe(ini); setAte(m === -1 ? fim : h); } else { setVde(ini); setVate(fim); }
           }}>{nome}</button>
         ))}
         <button className="btn" style={{ padding: "3px 10px", fontSize: 12 }} onClick={() => { setVde(""); setVate(""); setDe(inicioMes()); setAte(hoje()); setBusca(""); }}>Limpar</button>
@@ -120,7 +120,7 @@ export default function ContasReceber() {
               {["Vencimento", "Cliente", "Documento", "Competência", "Valor", "Saldo atualizado", "Situação"].map((h, i) => <th key={h} style={{ padding: "6px 8px", fontWeight: 500, textAlign: i >= 4 && i <= 5 ? "right" : "left" }}>{h}</th>)}
             </tr></thead>
             <tbody>
-              {d.titulos.map((t) => {
+              {d.titulos.filter((t) => aba !== "perda" || t.status === "PERDA" || t.baixas.some((b) => b.tipo === "PERDA")).map((t) => {
                 const st = t.status === "ABERTO" && t.dias_atraso > 0 ? "VENCIDO" : t.status;
                 return (
                   <tr key={`${t.escritorio}-${t.id}`} onClick={() => setAberto(t)} style={{ borderTop: "1px solid var(--border, #2a3756)", cursor: "pointer" }}>
