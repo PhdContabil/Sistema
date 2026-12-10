@@ -320,7 +320,7 @@ function NovoTitulo({ receitas, escritorio, liberado, fechar }: { receitas: { co
   const [busca, setBusca] = useState("");
   const [clientes, setClientes] = useState<{ codigocliente: number; nome: string; inscrfederal: string }[]>([]);
   const [cliente, setCliente] = useState<{ codigocliente: number; nome: string } | null>(null);
-  const [f, setF] = useState({ descricao: "", competencia: hoje().slice(0, 7), vencimento: "", valor: "", receita: String(receitas[0]?.codigo ?? "") });
+  const [f, setF] = useState({ descricao: "", competencia: hoje().slice(0, 7), vencimento: "", valor: "", parcelas: "1", receita: String(receitas[0]?.codigo ?? "") });
   const [res, setRes] = useState<Record<string, unknown> | null>(null);
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -328,16 +328,22 @@ function NovoTitulo({ receitas, escritorio, liberado, fechar }: { receitas: { co
 
   useEffect(() => {
     if (busca.trim().length < 3 || cliente) return;
-    const t = setTimeout(() => { fetch(`/api/financeiro/contas-receber/apoio?tipo=clientes&nome=${encodeURIComponent(busca.trim())}`).then((r) => r.json()).then((j) => setClientes(j.dados ?? [])).catch(() => null); }, 350);
+    const t = setTimeout(() => { fetch(`/api/financeiro/contas-receber/apoio?tipo=clientes&nome=${encodeURIComponent(busca.trim())}`).then((r) => r.json()).then((j) => {
+      const ds = (j.dados ?? []) as { codigocliente: number; nome: string; inscrfederal: string }[];
+      setClientes(ds);
+      // Digitou o código exato (ou só uma empresa bate): já escolhe.
+      const exato = ds.find((c) => String(c.codigocliente) === busca.trim());
+      if (exato) setCliente(exato); else if (ds.length === 1) setCliente(ds[0]);
+    }).catch(() => null); }, 350);
     return () => clearTimeout(t);
   }, [busca, cliente]);
 
   async function salvar(simular: boolean) {
     setErro("");
-    if (!cliente) return setErro("Escolha o cliente.");
+    if (!cliente) return setErro("Escolha o cliente na lista abaixo do campo (clique no nome).");
     setOcupado(true);
     try {
-      const r = await fetch("/api/financeiro/contas-receber", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, descricao: f.descricao, competencia: f.competencia, vencimento: f.vencimento, valor: num(f.valor), codigocaixaplano: Number(f.receita), escritorio: Number(escritorio), simular }) });
+      const r = await fetch("/api/financeiro/contas-receber", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, descricao: f.descricao, competencia: f.competencia, vencimento: f.vencimento, valor: num(f.valor), parcelas: Number(f.parcelas), codigocaixaplano: Number(f.receita), escritorio: Number(escritorio), simular }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Erro.");
       setRes(j); if (!simular && j.simulado !== true) setMudou(true);
@@ -360,12 +366,22 @@ function NovoTitulo({ receitas, escritorio, liberado, fechar }: { receitas: { co
       <label style={campo}>Descrição *<input className="search" value={f.descricao} maxLength={200} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="ex.: Reembolso de taxa de abertura" /></label>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
         <label style={campo}>Competência<input className="search" type="month" value={f.competencia} onChange={(e) => setF({ ...f, competencia: e.target.value })} /></label>
-        <label style={campo}>Vencimento *<input className="search" type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} /></label>
-        <label style={campo}>Valor (R$) *<input className="search" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} placeholder="0,00" /></label>
+        <label style={campo}>{Number(f.parcelas) > 1 ? "1º vencimento *" : "Vencimento *"}<input className="search" type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} /></label>
+        <label style={campo}>{Number(f.parcelas) > 1 ? "Valor total (R$) *" : "Valor (R$) *"}<input className="search" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} placeholder="0,00" /></label>
+        <label style={campo}>Parcelas
+          <select className="search" value={f.parcelas} onChange={(e) => setF({ ...f, parcelas: e.target.value })}>
+            <option value="1">À vista</option><option value="2">2x</option><option value="3">3x</option>
+          </select>
+        </label>
         <label style={campo}>Conta de receita
           <select className="search" value={f.receita} onChange={(e) => setF({ ...f, receita: e.target.value })}>{receitas.map((r) => <option key={r.codigo} value={r.codigo}>{r.codigo} · {r.nome}</option>)}</select>
         </label>
       </div>
+      {Number(f.parcelas) > 1 && num(f.valor) > 0 && f.vencimento && (
+        <div style={{ fontSize: 12, opacity: 0.8 }}>
+          {Number(f.parcelas)} parcelas mensais de ~{brl(num(f.valor) / Number(f.parcelas))}, a 1ª em {dt(f.vencimento)} (uma por mês, mesmo dia). Cada parcela vira um título no Questor.
+        </div>
+      )}
       {erro && <div className="banner error">{erro}</div>}
       <Resultado r={res} />
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
