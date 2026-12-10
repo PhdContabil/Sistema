@@ -13,7 +13,7 @@ export const PREMIO = {
     "Uma empresa é construída por pessoas. Pelas pequenas e grandes contribuições do dia a dia, pelo compromisso, pela dedicação e pela disposição de cada um em fazer a sua parte. E é justamente essa soma que nos permite chegar até aqui.",
     "Não tem sido um ano fácil. Tivemos inúmeros desafios, mudanças e momentos que exigiram muito de todos nós.",
     "Mais do que um valor creditado, queremos que recebam esse gesto como uma demonstração de gratidão!",
-    "Na próxima semana, chegará o cartão físico (também é possível utilizar o virtual), que permitirá a utilização do saldo em várias lojas e estabelecimentos. Mas, o crédito já está disponível para consulta no aplicativo da Pluxee.",
+    "Na próxima semana, chegará o cartão físico (virtual, já disponível), que permitirá a utilização do saldo em várias lojas e estabelecimentos. Mas, o crédito já está disponível para consulta no aplicativo da Pluxee.",
     "Muito obrigado por fazerem parte da história da PHD! ❤️",
   ],
 };
