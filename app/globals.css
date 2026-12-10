@@ -259,6 +259,12 @@ a.avatar:hover { border-color: var(--accent); color: var(--accent); }
 .app-ic { width: 54px; height: 54px; border-radius: 14px; color: #fff; display: grid; place-items: center; font-weight: 500; font-size: 18px; flex: none; }
 .app-head h1 { margin: 0 0 3px; font-size: 24px; }
 .app-head .desc { font-size: 14px; color: var(--muted); }
+/* Descrição da tela vira dica: ícone "?" ao lado do título, texto aparece ao passar o mouse. */
+.app-head > div:has(> h1 + .desc) { position: relative; }
+.app-head h1:has(+ .desc) { display: inline-flex; align-items: center; gap: 8px; cursor: default; }
+.app-head h1:has(+ .desc)::after { content: "?"; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--muted); color: var(--muted); font-size: 12px; font-weight: 700; cursor: help; }
+.app-head h1 + .desc { display: none; position: absolute; top: 100%; left: 0; z-index: 40; margin-top: 6px; width: max-content; max-width: min(460px, 80vw); padding: 10px 12px; border-radius: 10px; background: var(--surface, #111a2e); border: 1px solid var(--border, #2a3756); box-shadow: 0 8px 24px rgba(0,0,0,.25); color: var(--text, inherit); font-size: 13px; line-height: 1.45; }
+.app-head h1:hover + .desc { display: block; }
 
 .section-label { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 14px; }
 .app-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }

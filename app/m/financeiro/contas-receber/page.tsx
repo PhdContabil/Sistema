@@ -18,7 +18,7 @@ export default async function Page() {
         <div className="app-ic mono" style={{ background: m.color }}>CR</div>
         <div>
           <h1>{APP}</h1>
-          <div className="desc">Títulos a receber do Questor Financeiro: consulte, dê baixa, estorne, prorrogue e crie títulos avulsos.</div>
+          <div className="desc">Títulos a receber do Questor Financeiro: consulte e filtre, abra o boleto, dê baixa ou estorne, prorrogue, exclua e crie novas cobranças (nota REC + boleto, até 3x).</div>
         </div>
       </div>
       {pode ? <ContasReceber /> : <AcessoNegado moduloNome="Financeiro" />}
