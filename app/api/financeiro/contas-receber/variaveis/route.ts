@@ -50,9 +50,11 @@ export async function POST(req: Request) {
   const gravados = ((r.json as { lancamentos?: Lanc[] }).lancamentos ?? lancs);
   const avisos = [`Lançado${parcelas > 1 ? `s ${parcelas} serviços variáveis` : " o serviço variável"} no Questor.`];
   const faturados: { competencia: string; documento?: string; ok: boolean; erro?: string }[] = [];
+  // Parcelamento: todas as notas/boletos com a mesma data de emissão (hoje), para ficar claro que é um parcelamento.
+  const emissaoUnica = b.mesmaEmissao !== false && parcelas > 1 ? new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) : undefined;
   if (b.faturar) {
     for (const l of gravados) {
-      const f = await questor("POST", "/financeiro/faturamento", { query: { dry_run: false }, corpo: { codigocliente: corpo.codigocliente, competencia: l.competencia, vencimento: l.vencimento, escritorio }, usuario: email, idempotencia: `nucleo-fat-${corpo.codigocliente}-${l.competencia}-${Math.floor(Date.now() / 60000)}` });
+      const f = await questor("POST", "/financeiro/faturamento", { query: { dry_run: false }, corpo: { codigocliente: corpo.codigocliente, competencia: l.competencia, vencimento: l.vencimento, escritorio, ...(emissaoUnica ? { data_emissao: emissaoUnica } : {}) }, usuario: email, idempotencia: `nucleo-fat-${corpo.codigocliente}-${l.competencia}-${Math.floor(Date.now() / 60000)}` });
       const j = f.json as Record<string, unknown> | null;
       const doc = (j?.documento ?? (j?.titulo as { documento?: string } | undefined)?.documento ?? (j?.nota as { documento?: string } | undefined)?.documento) as string | undefined;
       if (f.status >= 300) { faturados.push({ competencia: l.competencia, ok: false, erro: erroQuestor(j) }); avisos.push(`Competência ${l.competencia.split("-").reverse().join("/")}: NÃO faturada (${erroQuestor(j)}). Fature depois em "Variáveis pendentes".`); }
