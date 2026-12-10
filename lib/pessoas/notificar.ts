@@ -33,7 +33,7 @@ async function registrar(destino: string, canal: string, assunto: string, sucess
 /** Anexo opcional do enviarEmail (conteúdo em base64). */
 export interface AnexoEmail { nome: string; tipo: string; base64: string }
 
-export async function enviarEmail(para: string, assunto: string, html: string, anexos?: AnexoEmail[]): Promise<boolean> {
+export async function enviarEmail(para: string, assunto: string, html: string, anexos?: AnexoEmail[], opcoes?: { urgente?: boolean }): Promise<boolean> {
   const c = await obterCredenciaisMS();
   if (c.origem === "ausente") { await registrar(para, "email", assunto, false, "credenciais ausentes"); return false; }
   const token = await tokenGraph(c);
@@ -43,6 +43,7 @@ export async function enviarEmail(para: string, assunto: string, html: string, a
     message: {
       subject: assunto,
       body: { contentType: "HTML", content: html },
+      ...(opcoes?.urgente ? { importance: "high" } : {}),
       toRecipients: [{ emailAddress: { address: para } }],
       ...(anexos?.length ? {
         attachments: anexos.map((a) => ({

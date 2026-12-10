@@ -29,6 +29,8 @@ export interface Vaga {
   regime?: string | null; modalidade?: string | null; horario?: string | null;
   local_trabalho?: string | null; remuneracao?: string | null;
   beneficios?: string[] | null; beneficios_obs?: string | null;
+  /** Vaga chamariz: ao abrir, revela o prêmio de fim de ano (lib/pessoas/premio.ts). */
+  surpresa?: boolean;
 }
 export interface Resposta {
   id: string; vaga_id: string; tipo: "interesse" | "indicacao";

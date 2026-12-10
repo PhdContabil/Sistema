@@ -3,14 +3,18 @@ import { redirect } from "next/navigation";
 import Workspace from "@/components/Workspace";
 import { getArea } from "@/lib/pessoas/conteudos";
 import { appInitials } from "@/lib/modules";
+import { premioLiberado } from "@/lib/pessoas/premio";
 
-export default function AreaPage({ params }: { params: { area: string } }) {
+export const dynamic = "force-dynamic";
+
+export default async function AreaPage({ params }: { params: { area: string } }) {
   const a = getArea(params.area);
   if (!a) redirect("/m/pessoas");
 
   // Tópicos em validação não entram na lista nem na contagem; a rota deles
   // continua acessível por link direto.
-  const secoes = a.secoes.filter((s) => !s.oculto);
+  const liberado = a.secoes.some((s) => s.especial === "premio") ? await premioLiberado() : false;
+  const secoes = a.secoes.filter((s) => !s.oculto && (s.especial !== "premio" || liberado));
 
   return (
     <Workspace moduleId="pessoas" appName={a.titulo}>
