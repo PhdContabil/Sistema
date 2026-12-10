@@ -9,11 +9,18 @@ import { Suspense } from "react";
 import EventosPHD from "@/components/pessoas/EventosPHD";
 import { getArea, getSecao } from "@/lib/pessoas/conteudos";
 import { appInitials } from "@/lib/modules";
+import PremioFolder from "@/components/pessoas/PremioFolder";
+import { premioLiberado } from "@/lib/pessoas/premio";
+import { quemOpv } from "@/lib/pessoas/oportunidades";
 
-export default function SecaoPage({ params }: { params: { area: string; secao: string } }) {
+export const dynamic = "force-dynamic";
+
+export default async function SecaoPage({ params }: { params: { area: string; secao: string } }) {
   const a = getArea(params.area);
   const s = a ? getSecao(a.id, params.secao) : undefined;
   if (!a || !s) redirect("/m/pessoas");
+  if (s.especial === "premio" && !(await premioLiberado())) redirect(`/m/pessoas/${a.id}`);
+  const nomePremio = s.especial === "premio" ? (await quemOpv()).nome.split(/[\s|]/)[0] : undefined;
 
   return (
     <Workspace moduleId="pessoas" appName={`${a.titulo} › ${s.titulo}`}>
@@ -29,6 +36,7 @@ export default function SecaoPage({ params }: { params: { area: string; secao: s
       {s.especial === "pessoas" && <Equipe />}
       {s.especial === "livro" && <LivroHistoria />}
       {s.especial === "cultura" && <CulturaEstrategia />}
+      {s.especial === "premio" && <PremioFolder nome={nomePremio} />}
       {s.especial === "evento" && <Suspense fallback={null}><EventosPHD /></Suspense>}
 
       {/* Terceiro nível: sub-itens */}

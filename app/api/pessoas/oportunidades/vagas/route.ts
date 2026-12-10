@@ -21,6 +21,7 @@ function dados(body: Record<string, unknown>) {
   }
   if (body.aberta !== undefined) out.aberta = !!body.aberta;
   if (body.confidencial !== undefined) out.confidencial = !!body.confidencial;
+  if (body.surpresa !== undefined) out.surpresa = !!body.surpresa;
   return out;
 }
 

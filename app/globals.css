@@ -3154,3 +3154,57 @@ table.grid.fpg-tabela tr.fpg-aberta td { box-shadow: inset 0 0 0 9999px color-mi
   .evk-cartao { padding: 28px 22px 24px; transform: rotate(-1.2deg); } .evk-script { font-size: 46px; white-space: normal; }
   .evk-selo strong { font-size: 92px; }
 }
+
+/* Oportunidades: vaga surpresa (chamariz) e prêmio de fim de ano. Cores do cartão Pluxee gift: verde-menta + marinho. */
+.opv-card.opv-urgente { position: relative; border: 1.5px solid #ef4444; box-shadow: 0 0 0 0 rgba(239,68,68,.5); animation: opvPulso 1.8s ease-out infinite; }
+.opv-tag-urgente { align-self: flex-start; margin-bottom: 4px; padding: 3px 9px; border-radius: 999px; background: #ef4444; color: #fff !important; font-size: 11px !important; font-weight: 800; letter-spacing: .08em; }
+.opv-urgente em { color: #ef4444 !important; }
+@keyframes opvPulso { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,.45); } 70% { box-shadow: 0 0 0 12px rgba(239,68,68,0); } 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); } }
+
+.prm { display: flex; flex-direction: column; gap: 18px; }
+.prm .opv-voltar { align-self: flex-start; }
+.prm-kicker { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: #a8f5a2; }
+.prm-analise, .prm-selecionado { position: relative; overflow: hidden; padding: 40px 36px; border-radius: 16px; background: #1b1f3b; color: #fff; text-align: center; }
+.prm-analise h2, .prm-selecionado h2 { margin: 10px 0 18px; font-size: 30px; }
+.prm-barra { max-width: 460px; height: 8px; margin: 0 auto 22px; border-radius: 99px; background: rgba(255,255,255,.12); overflow: hidden; }
+.prm-barra i { display: block; height: 100%; background: #a8f5a2; transition: width .8s ease; }
+.prm-analise ul { list-style: none; margin: 0 auto; padding: 0; max-width: 460px; text-align: left; display: grid; gap: 8px; }
+.prm-analise li { color: rgba(255,255,255,.45); font-size: 15px; }
+.prm-analise li.agora { color: #fff; }
+.prm-analise li.ok { color: #a8f5a2; }
+.prm-selecionado { padding: 64px 36px; }
+.prm-selecionado h2 { font-size: 36px; }
+.prm-selecionado p { margin: 0; font-size: 17px; color: rgba(255,255,255,.8); }
+.prm-confete i { position: absolute; top: -12px; width: 8px; height: 14px; border-radius: 2px; background: #a8f5a2; animation: prmCai 2.2s linear forwards; }
+.prm-confete i:nth-child(3n) { background: #fff; width: 6px; height: 6px; border-radius: 50%; }
+.prm-confete i:nth-child(4n) { background: #ffd166; }
+@keyframes prmCai { to { transform: translateY(340px) rotate(540deg); opacity: .2; } }
+
+.prm-folder { border-radius: 16px; overflow: hidden; background: #fff; color: #1b1f3b; box-shadow: 0 14px 34px rgba(0,0,0,.25); animation: prmEntra .6s ease both; }
+@keyframes prmEntra { from { opacity: 0; transform: translateY(14px); } }
+.prm-folder-capa { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 32px; padding: 40px 44px; background: #1b1f3b; color: #fff; }
+.prm-folder-titulo h2 { margin: 10px 0 10px; font-size: 38px; line-height: 1.1; }
+.prm-folder-titulo p { margin: 0; font-size: 16px; color: rgba(255,255,255,.78); }
+.prm-cartao { position: relative; justify-self: center; width: 100%; max-width: 400px; aspect-ratio: 1.586; padding: 22px 24px; border-radius: 16px; background: #a8f5a2; color: #1b1f3b;
+  box-shadow: 0 18px 40px rgba(0,0,0,.4); transform: rotate(-4deg); animation: prmCartao .8s .2s ease both; }
+@keyframes prmCartao { from { opacity: 0; transform: rotate(-14deg) translateY(30px) scale(.9); } }
+.prm-cartao-topo { display: flex; justify-content: space-between; align-items: flex-start; }
+.prm-cartao-topo span { font-size: 17px; font-weight: 800; }
+.prm-cartao-topo b { display: flex; flex-direction: column; align-items: flex-end; font-size: 24px; font-weight: 900; line-height: .9; letter-spacing: -.02em; }
+.prm-cartao-topo small { font-size: 10px; font-weight: 600; letter-spacing: .1em; }
+.prm-presente { position: absolute; left: 24px; top: 30%; width: 30%; fill: #fff; }
+.prm-cartao-base { position: absolute; left: 24px; right: 24px; bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; font-size: 13px; }
+.prm-cartao-base b { font-size: 15px; }
+.prm-cartao-base em { font-size: 13px; font-weight: 700; font-style: italic; color: #fff; }
+.prm-folder-texto { max-width: 720px; margin: 0 auto; padding: 36px 40px 40px; }
+.prm-folder-texto p { margin: 0 0 14px; font-size: 16px; line-height: 1.7; color: #33384f; }
+.prm-folder-texto .prm-abertura { font-size: 20px; font-weight: 800; color: #1b1f3b; }
+.prm-folder-texto .prm-fecho { margin-top: 22px; padding: 16px 20px; border-radius: 12px; background: #e9fde7; font-weight: 800; color: #1b1f3b; text-align: center; }
+.prm-folder-texto .prm-assina { margin: 18px 0 0; text-align: right; font-size: 14px; font-weight: 700; color: #6b7090; }
+.prm-acoes { display: flex; justify-content: center; }
+@media (max-width: 820px) {
+  .prm-folder-capa { grid-template-columns: 1fr; padding: 30px 22px 36px; }
+  .prm-folder-titulo h2 { font-size: 30px; }
+  .prm-folder-texto { padding: 26px 22px 30px; }
+  .prm-analise, .prm-selecionado { padding: 34px 20px; } .prm-selecionado h2 { font-size: 28px; }
+}
