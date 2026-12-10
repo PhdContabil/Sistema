@@ -20,7 +20,7 @@ type Lanc = { competencia: string; vencimento: string; parcela: number; valor: n
 
 /**
  * POST — lança serviço variável (até 3 parcelas, uma por mês) e, com faturar=true, fatura cada competência
- * (gera a nota REC, o título e o boleto). { codigocliente, codigoservicoescrit, competencia, valor (de cada parcela),
+ * (gera a nota REC, o título e o boleto). { codigocliente, codigoservicoescrit, competencia, valorTotal (dividido nas parcelas),
  * parcelas, vencimento (1ª), descricao, escritorio, faturar, simular }
  * Simular: só o lançamento é simulado (o faturamento depende do lançamento gravado).
  */
@@ -28,26 +28,42 @@ export async function POST(req: Request) {
   const email = await autorizadoCR();
   if (!email) return NextResponse.json({ error: "Sem acesso ao Financeiro." }, { status: 403 });
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const valor = Math.round((Number(b.valor) || 0) * 100) / 100;
   const parcelas = Math.min(3, Math.max(1, Math.floor(Number(b.parcelas) || 1)));
+  // A tela manda o VALOR TOTAL; o Núcleo divide. Centavos que sobram vão na 1ª parcela (ex.: 799,00 em 3x = 266,34 + 266,33 + 266,33).
+  const totalCent = Math.round((Number(b.valorTotal ?? (Number(b.valor) || 0) * parcelas) || 0) * 100);
+  const baseCent = Math.floor(totalCent / parcelas), restoCent = totalCent - baseCent * parcelas;
   const escritorio = ([1, 2, 893].includes(Number(b.escritorio)) ? Number(b.escritorio) : 1);
-  if (!Number(b.codigocliente) || !Number(b.codigoservicoescrit) || !(valor > 0) || !/^\d{4}-\d{2}$/.test(String(b.competencia ?? "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.vencimento ?? "")))
+  if (!Number(b.codigocliente) || !Number(b.codigoservicoescrit) || !(baseCent > 0) || !/^\d{4}-\d{2}$/.test(String(b.competencia ?? "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.vencimento ?? "")))
     return NextResponse.json({ error: "Preencha cliente, serviço, competência, valor e 1º vencimento." }, { status: 400 });
-  const corpo = {
-    codigocliente: Number(b.codigocliente), codigoservicoescrit: Number(b.codigoservicoescrit), competencia: b.competencia,
-    valor, parcelas, vencimento: b.vencimento, descricao: String(b.descricao ?? "").trim().slice(0, 180) || undefined, escritorio,
+  const base = {
+    codigocliente: Number(b.codigocliente), codigoservicoescrit: Number(b.codigoservicoescrit),
+    descricao: String(b.descricao ?? "").trim().slice(0, 180) || undefined, escritorio,
   };
+  // Até 2 lançamentos na API: a 1ª parcela com o resto dos centavos e as demais iguais (ou um só, se a divisão for exata).
+  const grupos: { competencia: string; vencimento: string; valor: number; parcelas: number }[] = restoCent === 0 || parcelas === 1
+    ? [{ competencia: String(b.competencia), vencimento: String(b.vencimento), valor: (baseCent + restoCent) / 100, parcelas }]
+    : [{ competencia: String(b.competencia), vencimento: String(b.vencimento), valor: (baseCent + restoCent) / 100, parcelas: 1 },
+       { competencia: somaMes(String(b.competencia) + "-01", 1).slice(0, 7), vencimento: somaMes(String(b.vencimento), 1), valor: baseCent / 100, parcelas: parcelas - 1 }];
+  const corpo = { ...base, competencia: String(b.competencia) };
   const simular = b.simular === true || !gravacaoCRLiberada();
-  const lote = `${corpo.codigocliente}-${corpo.codigoservicoescrit}-${corpo.competencia}-${valor}-${parcelas}`;
-  // Sempre simula antes; se o lançamento não passar, nada é gravado.
-  const sim = await questor("POST", "/financeiro/servicos-variaveis", { query: { dry_run: true }, corpo, usuario: email, idempotencia: `nucleo-sv-sim-${lote}-${Date.now()}` });
-  if (sim.status >= 300) return NextResponse.json({ error: erroQuestor(sim.json) }, { status: sim.status === 409 ? 409 : 400 });
-  const lancs = ((sim.json as { lancamentos?: Lanc[] }).lancamentos ?? []);
-  if (simular) return NextResponse.json({ ok: true, simulado: true, lancamentos: lancs, avisos: lancs.map((l) => `Parcela ${l.parcela}: ${l.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · competência ${l.competencia.split("-").reverse().join("/")} · vence ${l.vencimento.split("-").reverse().join("/")}`).concat(b.faturar ? ["Ao lançar de verdade, cada competência será faturada (nota REC + título + boleto)."] : []) });
+  const lote = `${base.codigocliente}-${base.codigoservicoescrit}-${b.competencia}-${totalCent}-${parcelas}`;
+  // Sempre simula antes; se algum lançamento não passar, nada é gravado.
+  let lancs: Lanc[] = [];
+  for (const [k, g] of grupos.entries()) {
+    const sim = await questor("POST", "/financeiro/servicos-variaveis", { query: { dry_run: true }, corpo: { ...base, ...g }, usuario: email, idempotencia: `nucleo-sv-sim-${lote}-${k}-${Date.now()}` });
+    if (sim.status >= 300) return NextResponse.json({ error: erroQuestor(sim.json) }, { status: sim.status === 409 ? 409 : 400 });
+    lancs = lancs.concat((sim.json as { lancamentos?: Lanc[] }).lancamentos ?? []);
+  }
+  lancs = lancs.map((l, n) => ({ ...l, parcela: n + 1 }));
+  if (simular) return NextResponse.json({ ok: true, simulado: true, lancamentos: lancs, avisos: [`Total ${(totalCent / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} em ${parcelas}x:`].concat(lancs.map((l) => `Parcela ${l.parcela}: ${l.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · competência ${l.competencia.split("-").reverse().join("/")} · vence ${l.vencimento.split("-").reverse().join("/")}`)).concat(b.faturar ? ["Ao lançar de verdade, cada competência será faturada (nota REC + título + boleto)."] : []) });
 
-  const r = await questor("POST", "/financeiro/servicos-variaveis", { query: { dry_run: false }, corpo, usuario: email, idempotencia: `nucleo-sv-${lote}-${Math.floor(Date.now() / 60000)}` });
-  if (r.status >= 300) return NextResponse.json({ error: erroQuestor(r.json) }, { status: 400 });
-  const gravados = ((r.json as { lancamentos?: Lanc[] }).lancamentos ?? lancs);
+  let gravados: Lanc[] = [];
+  for (const [k, g] of grupos.entries()) {
+    const r = await questor("POST", "/financeiro/servicos-variaveis", { query: { dry_run: false }, corpo: { ...base, ...g }, usuario: email, idempotencia: `nucleo-sv-${lote}-${k}-${Math.floor(Date.now() / 60000)}` });
+    if (r.status >= 300) return NextResponse.json({ error: erroQuestor(r.json) + (k > 0 ? " (a 1ª parcela já foi lançada; confira em Variáveis pendentes)" : "") }, { status: 400 });
+    gravados = gravados.concat((r.json as { lancamentos?: Lanc[] }).lancamentos ?? []);
+  }
+  if (!gravados.length) gravados = lancs;
   const avisos = [`Lançado${parcelas > 1 ? `s ${parcelas} serviços variáveis` : " o serviço variável"} no Questor.`];
   const faturados: { competencia: string; documento?: string; ok: boolean; erro?: string }[] = [];
   // Parcelamento: todas as notas/boletos com a mesma emissão da 1ª parcela (dia 1 da competência; hoje se a competência for futura),
@@ -65,4 +81,12 @@ export async function POST(req: Request) {
     }
   }
   return NextResponse.json({ ok: true, simulado: false, faturados, avisos });
+}
+
+/** Soma meses a uma data AAAA-MM-DD mantendo o dia (limitado ao último dia do mês). */
+function somaMes(iso: string, n: number): string {
+  const [a, m, d] = iso.split("-").map(Number);
+  const ult = new Date(a, m - 1 + n + 1, 0).getDate();
+  const x = new Date(a, m - 1 + n, Math.min(d, ult));
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
 }

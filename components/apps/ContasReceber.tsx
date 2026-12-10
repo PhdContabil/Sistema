@@ -488,7 +488,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
     if (!serv) return setErro("Escolha o serviço na lista.");
     setOcupado(true);
     try {
-      const r = await fetch("/api/financeiro/contas-receber/variaveis", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, codigoservicoescrit: serv.codigo, competencia: f.competencia, valor: num(f.valor), parcelas: Number(f.parcelas), vencimento: f.vencimento, descricao: f.descricao, escritorio: Number(escritorio), faturar: f.faturar, mesmaEmissao: f.mesmaEmissao, simular }) });
+      const r = await fetch("/api/financeiro/contas-receber/variaveis", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, codigoservicoescrit: serv.codigo, competencia: f.competencia, valorTotal: num(f.valor), parcelas: Number(f.parcelas), vencimento: f.vencimento, descricao: f.descricao, escritorio: Number(escritorio), faturar: f.faturar, mesmaEmissao: f.mesmaEmissao, simular }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Erro.");
       setRes(j);
@@ -505,7 +505,8 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
       setRes(j); if (j.simulado !== true) { setMudou(true); void carregarPend(); }
     } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
   }
-  const total = num(f.valor) * Number(f.parcelas);
+  const total = num(f.valor);
+  const nP = Number(f.parcelas), baseC = Math.floor(Math.round(total * 100) / nP), p1 = (Math.round(total * 100) - baseC * (nP - 1)) / 100;
   const porComp = pend.reduce<Record<string, Var[]>>((a, v) => { (a[v.competencia] ??= []).push(v); return a; }, {});
 
   return (
@@ -519,7 +520,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
       </label>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 14 }}>
         <label style={campo}>Competência (1ª parcela)<input className="search" style={inp} type="month" value={f.competencia} onChange={(e) => mexe("competencia", e.target.value)} /></label>
-        <label style={campo}>Valor de cada parcela (R$) *<input className="search" style={inp} value={f.valor} onChange={(e) => mexe("valor", e.target.value)} placeholder="0,00" /></label>
+        <label style={campo}>Valor total (R$) *<input className="search" style={inp} value={f.valor} onChange={(e) => mexe("valor", e.target.value)} placeholder="0,00" /></label>
         <label style={campo}>Parcelas
           <select className="search" style={inp} value={f.parcelas} onChange={(e) => mexe("parcelas", e.target.value)}><option value="1">À vista</option><option value="2">2x</option><option value="3">3x</option></select>
         </label>
@@ -528,7 +529,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
       <label style={campo}>Descrição (vai na nota)<input className="search" style={inp} maxLength={180} value={f.descricao} onChange={(e) => mexe("descricao", e.target.value)} placeholder="ex.: Contabilidade retroativa" /></label>
       <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={f.faturar} onChange={(e) => mexe("faturar", e.target.checked)} /> Faturar agora (gera nota REC, título e boleto)</label>
       {f.faturar && Number(f.parcelas) > 1 && <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={f.mesmaEmissao} onChange={(e) => mexe("mesmaEmissao", e.target.checked)} /> Mesma data de emissão da 1ª parcela ({f.competencia.split("-").reverse().join("/")}) nas {f.parcelas} parcelas, para identificar o parcelamento</label>}
-      {num(f.valor) > 0 && <div style={{ fontSize: 12, opacity: 0.8 }}>{Number(f.parcelas) > 1 ? `${f.parcelas} parcelas de ${brl(num(f.valor))} = ${brl(total)}, uma por mês, mesmo dia de vencimento.` : `Total ${brl(total)}.`}</div>}
+      {num(f.valor) > 0 && <div style={{ fontSize: 12, opacity: 0.8 }}>{nP > 1 ? `${brl(total)} em ${nP}x: ${p1 === baseC / 100 ? `${nP} parcelas de ${brl(p1)}` : `1ª de ${brl(p1)} + ${nP - 1}x de ${brl(baseC / 100)}`}, uma por mês, mesmo dia de vencimento.` : `Total ${brl(total)}.`}</div>}
       {erro && <div className="banner error">{erro}</div>}
       <Resultado r={res} />
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
