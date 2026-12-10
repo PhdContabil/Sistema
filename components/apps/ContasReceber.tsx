@@ -37,6 +37,7 @@ export default function ContasReceber() {
   const [d, setD] = useState<Resp | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [aberto, setAberto] = useState<Titulo | null>(null);
+  const [envioDireto, setEnvioDireto] = useState(false);
   const [ordem, setOrdem] = useState<{ col: number; asc: boolean }>({ col: 0, asc: true });
   const [sitFiltro, setSitFiltro] = useState("");
   const [novo, setNovo] = useState(false);
@@ -138,7 +139,7 @@ export default function ContasReceber() {
               {d.titulos.filter((t) => aba !== "perda" || t.status === "PERDA" || t.baixas.some((b) => b.tipo === "PERDA")).filter((t) => !sitFiltro || situacao(t) === sitFiltro).sort((a, b) => { const v = (t: Titulo) => [t.vencimento ?? "", t.cliente ?? "", t.documento ?? "", t.competencia ?? "", t.valor_original, t.saldo_atualizado, situacao(t) + String(9999 - (t.dias_atraso || 0)).padStart(4, "0")][ordem.col]; const x = v(a), y = v(b); const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "pt-BR"); return ordem.asc ? c : -c; }).map((t) => {
                 const st = t.status === "ABERTO" && t.dias_atraso > 0 ? "VENCIDO" : t.status;
                 return (
-                  <tr key={`${t.escritorio}-${t.id}`} onClick={() => setAberto(t)} style={{ borderTop: "1px solid var(--border, #2a3756)", cursor: "pointer" }}>
+                  <tr key={`${t.escritorio}-${t.id}`} onClick={() => { setEnvioDireto(false); setAberto(t); }} style={{ borderTop: "1px solid var(--border, #2a3756)", cursor: "pointer" }}>
                     <td style={{ padding: "7px 8px" }}>{dt(t.vencimento)}</td>
                     <td style={{ padding: "7px 8px" }}><b>{t.codigocliente}</b> {t.cliente}</td>
                     <td style={{ padding: "7px 8px" }}>{t.documento}</td>
@@ -148,6 +149,7 @@ export default function ContasReceber() {
                     <td style={{ padding: "7px 8px", color: COR[st] ?? "inherit", fontWeight: 600 }}>{st === "VENCIDO" ? `Vencido · ${t.dias_atraso} d` : st.charAt(0) + st.slice(1).toLowerCase()}</td>
                     <td style={{ padding: "4px 8px", whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
                       {t.linha_digitavel && <a className="btn" style={{ padding: "3px 10px", fontSize: 12 }} title="Abrir boleto em PDF" href={`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}/boleto?formato=pdf&escritorio=${t.escritorio}`} target="_blank" rel="noreferrer">Boleto</a>}{" "}
+                      {t.linha_digitavel && <button className="btn" style={{ padding: "3px 10px", fontSize: 12 }} title="Enviar o boleto por e-mail ao cliente" onClick={() => { setEnvioDireto(true); setAberto(t); }}>E-mail</button>}{" "}
                       {!t.baixas.length && <button className="btn" style={{ padding: "3px 10px", fontSize: 12 }} title="Excluir título" onClick={() => void excluirLinha(t)}>Excluir</button>}
                     </td>
                   </tr>
@@ -164,7 +166,7 @@ export default function ContasReceber() {
         </div>
       )}
 
-      {aberto && <Detalhe t={aberto} bancos={bancos} liberado={!!d?.gravacaoLiberada} fechar={(mudou) => { setAberto(null); if (mudou) void carregar(); }} />}
+      {aberto && <Detalhe t={aberto} abrirEnvio={envioDireto} bancos={bancos} liberado={!!d?.gravacaoLiberada} fechar={(mudou) => { setAberto(null); if (mudou) void carregar(); }} />}
       {cobranca && <NovaCobranca escritorio={escritorio} liberado={!!d?.gravacaoLiberada} fechar={(mudou) => { setCobranca(false); if (mudou) void carregar(); }} />}
       {novo && <NovoTitulo receitas={d?.receitas ?? []} escritorio={escritorio} liberado={!!d?.gravacaoLiberada} fechar={(mudou) => { setNovo(false); if (mudou) void carregar(); }} />}
     </div>
@@ -200,7 +202,8 @@ function Resultado({ r }: { r: Record<string, unknown> | null }) {
   );
 }
 
-function Detalhe({ t, bancos, liberado, fechar }: { t: Titulo; bancos: Banco[]; liberado: boolean; fechar: (mudou: boolean) => void }) {
+function Detalhe({ t, bancos, liberado, fechar, abrirEnvio }: { t: Titulo; bancos: Banco[]; liberado: boolean; fechar: (mudou: boolean) => void; abrirEnvio?: boolean }) {
+  const [envio, setEnvio] = useState(!!abrirEnvio);
   const [modo, setModo] = useState<"" | "baixa" | "prorrogar">("");
   const [tipo, setTipo] = useState<"recebimento" | "perda">("recebimento");
   const [f, setF] = useState({ data: hoje(), valor: t.saldo.toFixed(2).replace(".", ","), juros: t.juros.toFixed(2).replace(".", ","), multa: t.multa.toFixed(2).replace(".", ","), desconto: "0,00", tarifa: "0,00", banco: "", vencimento: t.vencimento?.slice(0, 10) ?? "", novoValor: "", motivo: "" });
@@ -261,7 +264,9 @@ function Detalhe({ t, bancos, liberado, fechar }: { t: Titulo; bancos: Banco[]; 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <a className="btn primary" href={`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}/boleto?formato=pdf&escritorio=${t.escritorio}`} target="_blank" rel="noreferrer">Abrir boleto (PDF)</a>
             <button className="btn" onClick={() => void navigator.clipboard.writeText(t.linha_digitavel!.replace(/\D/g, ""))}>Copiar linha digitável</button>
+            <button className="btn" onClick={() => setEnvio((v) => !v)}>Enviar por e-mail</button>
           </div>
+          {envio && <EnviarBoleto t={t} />}
           <div style={{ fontSize: 11, opacity: 0.65 }}>Boleto novo só é aceito pelo banco depois da remessa de cobrança, que continua sendo feita pelo FIN. Boleto em PDF disponível para Itaú e Santander.</div>
         </div>
       ) : t.saldo > 0 ? <div style={{ fontSize: 12, opacity: 0.7 }}>Título sem boleto (lançado sem nota/faturamento).</div> : null}
@@ -552,5 +557,43 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
         </div>
       )}
     </Modal>
+  );
+}
+
+/** Envio do boleto por e-mail ao cliente (como o e-Doc do FIN): sugere o e-mail do cadastro do Questor. */
+function EnviarBoleto({ t }: { t: Titulo }) {
+  const [para, setPara] = useState("");
+  const [msg, setMsg] = useState("");
+  const [estado, setEstado] = useState<"" | "carregando" | "enviando">("carregando");
+  const [res, setRes] = useState<{ ok: boolean; texto: string } | null>(null);
+  useEffect(() => {
+    fetch(`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}/enviar?codigocliente=${t.codigocliente}&escritorio=${t.escritorio}`)
+      .then((r) => r.json()).then((j) => setPara((j.emails ?? []).join("; "))).catch(() => null).finally(() => setEstado(""));
+  }, [t.id, t.codigocliente, t.escritorio]);
+  async function enviar() {
+    if (!window.confirm(`Enviar o boleto ${t.documento} para ${para}?`)) return;
+    setEstado("enviando"); setRes(null);
+    try {
+      const r = await fetch(`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}/enviar`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ para, mensagem: msg, escritorio: t.escritorio, cliente: t.cliente, documento: t.documento, valor: t.saldo > 0 ? t.saldo : t.valor_original, vencimento: t.vencimento }) });
+      const j = await r.json();
+      setRes(r.ok ? { ok: true, texto: `Enviado para ${(j.para ?? []).join(", ")} (saiu de ${j.de}).` } : { ok: false, texto: j.error ?? "Falha ao enviar." });
+    } catch { setRes({ ok: false, texto: "Falha ao enviar." }); }
+    setEstado("");
+  }
+  return (
+    <div style={{ display: "grid", gap: 8, padding: 10, border: "1px solid var(--border, #2a3756)", borderRadius: 10 }}>
+      <label style={campo}>Para (separe vários e-mails com ;)
+        <input className="search" style={inp} value={para} onChange={(e) => setPara(e.target.value)} placeholder={estado === "carregando" ? "Buscando e-mail do cadastro…" : "email@cliente.com.br"} />
+      </label>
+      <label style={campo}>Mensagem (opcional)
+        <textarea className="search" style={{ ...inp, minHeight: 60 }} value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Segue em anexo o boleto referente aos nossos serviços." />
+      </label>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <button className="btn primary" disabled={!para.trim() || estado !== ""} onClick={() => void enviar()}>{estado === "enviando" ? "Enviando…" : "Enviar boleto"}</button>
+        <span style={{ fontSize: 11, opacity: 0.65 }}>Vai com o PDF anexo, saindo do seu e-mail. O cliente pode responder direto para você.</span>
+      </div>
+      {res && <div className={`banner ${res.ok ? "" : "error"}`} style={{ fontSize: 13 }}>{res.texto}</div>}
+    </div>
   );
 }

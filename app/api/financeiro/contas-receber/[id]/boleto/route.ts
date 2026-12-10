@@ -11,7 +11,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   if (!ID_DOC.test(params.id)) return NextResponse.json({ error: "Título inválido." }, { status: 400 });
   const p = new URL(req.url).searchParams;
   const pdf = p.get("formato") === "pdf";
-  const q = new URLSearchParams({ escritorio: p.get("escritorio") === "2" ? "2" : "1", ...(pdf ? { formato: "pdf" } : {}) });
+  const q = new URLSearchParams({ escritorio: ["2", "893"].includes(p.get("escritorio") ?? "") ? p.get("escritorio")! : "1", ...(pdf ? { formato: "pdf" } : {}) });
   const r = await fetch(`${BASE}/financeiro/contas-receber/${encodeURIComponent(params.id)}/boleto?${q}`, { headers: { "X-API-Key": process.env.QUESTOR_API_KEY ?? "" }, cache: "no-store" });
   if (!r.ok) return NextResponse.json({ error: erroQuestor(await r.json().catch(() => null)) }, { status: r.status === 422 ? 422 : 502 });
   if (!pdf) return NextResponse.json(await r.json());
