@@ -8,7 +8,7 @@ export interface RespQuestor { status: number; json: unknown }
 
 /** Chamada à API do Questor. Gravações levam X-Write-Key, X-Usuario (quem clicou) e Idempotency-Key. */
 export async function questor(
-  metodo: "GET" | "POST" | "DELETE", caminho: string,
+  metodo: "GET" | "POST" | "DELETE" | "PATCH", caminho: string,
   opts: { query?: Record<string, string | number | boolean | null | undefined>; corpo?: unknown; usuario?: string; idempotencia?: string } = {},
 ): Promise<RespQuestor> {
   const q = new URLSearchParams();

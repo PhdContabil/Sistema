@@ -1,0 +1,352 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+
+interface Baixa { seq: number; tipo: string; data: string; valor_recebido: number; juros: number; multa: number; desconto: number; tarifa: number; conta_bancaria: string | null; usuario: string | null; observacao: string | null }
+interface Titulo {
+  id: string; escritorio: number; codigocliente: number; cliente: string; cnpj: string; codigoempresa: number | null; documento: string; descricao: string;
+  competencia: string; emissao: string; vencimento: string; valor_original: number; recebido: number; saldo: number; juros: number; multa: number;
+  saldo_atualizado: number; dias_atraso: number; status: string; conta_caixa: string | null; nosso_numero: string | null; linha_digitavel: string | null; baixas: Baixa[];
+}
+interface Resumo { a_receber: { qtd: number; valor: number }; vencido: { qtd: number; valor: number }; recebido: { qtd: number; valor: number }; juros_multa_recebidos: number; perdas: { qtd: number; valor: number } }
+interface Resp { total: number; pagina: number; limite: number; resumo: Resumo; titulos: Titulo[]; gravacaoLiberada: boolean; receitas: { codigo: number; nome: string }[]; error?: string }
+interface Banco { codigoconta: number; nome: string; codigopessoaconta: number; codigocontabanc: number; conta_bancaria: string }
+
+const brl = (n: number) => (n ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const dt = (s: string | null) => (s ? s.slice(0, 10).split("-").reverse().join("/") : "—");
+const hoje = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+const inicioMes = () => hoje().slice(0, 8) + "01";
+const num = (s: string) => Number(String(s).replace(/\./g, "").replace(",", ".")) || 0;
+const doc = (d: string) => { const x = (d ?? "").replace(/\D/g, ""); return x.length === 14 ? x.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5") : x.length === 11 ? x.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : d; };
+
+type Aba = "aberto" | "vencido" | "recebido" | "todos";
+const ABAS: { id: Aba; nome: string }[] = [
+  { id: "aberto", nome: "Em aberto" }, { id: "vencido", nome: "Vencidos" }, { id: "recebido", nome: "Recebidos no período" }, { id: "todos", nome: "Todos" },
+];
+const COR: Record<string, string> = { RECEBIDO: "#2fa66a", PERDA: "#a16207", ABERTO: "#5b8def", VENCIDO: "#e0645c", PARCIAL: "#e0a03a" };
+
+export default function ContasReceber() {
+  const [aba, setAba] = useState<Aba>("aberto");
+  const [escritorio, setEscritorio] = useState("1");
+  const [busca, setBusca] = useState("");
+  const [de, setDe] = useState(inicioMes());
+  const [ate, setAte] = useState(hoje());
+  const [pagina, setPagina] = useState(1);
+  const [d, setD] = useState<Resp | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [aberto, setAberto] = useState<Titulo | null>(null);
+  const [novo, setNovo] = useState(false);
+  const [bancos, setBancos] = useState<Banco[]>([]);
+
+  async function carregar(p = pagina) {
+    setCarregando(true);
+    const q = new URLSearchParams({ escritorio, pagina: String(p), limite: "100", situacao: aba === "vencido" ? "aberto" : aba });
+    if (aba === "vencido") q.set("vencimento_final", hoje());
+    if (aba === "recebido") { q.set("recebimento_inicial", de); q.set("recebimento_final", ate); }
+    const t = busca.trim();
+    if (t) { if (/^\d{1,6}$/.test(t)) q.set("codigocliente", t); else if (t.replace(/\D/g, "").length >= 11 && !/[a-z]/i.test(t)) q.set("cnpj", t.replace(/\D/g, "")); else if (/^[A-Z]{2,4}\d/i.test(t)) q.set("documento", t.toUpperCase()); else q.set("nome", t); }
+    try { const r = await fetch(`/api/financeiro/contas-receber?${q}`, { cache: "no-store" }); setD(await r.json()); }
+    catch { setD({ error: "Não foi possível consultar o Questor." } as Resp); }
+    setCarregando(false);
+  }
+  useEffect(() => { setPagina(1); void carregar(1); }, [aba, escritorio]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { fetch("/api/financeiro/contas-receber/apoio?tipo=banco").then((r) => r.json()).then((j) => setBancos(j.contas ?? [])).catch(() => null); }, []);
+
+  const card: React.CSSProperties = { border: "1px solid var(--border, #2a3756)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 4 };
+  const r = d?.resumo;
+  const paginas = d && !d.error ? Math.max(1, Math.ceil(d.total / (d.limite || 100))) : 1;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {d && !d.error && !d.gravacaoLiberada && (
+        <div className="banner">Modo de teste: baixas, estornos e títulos avulsos são só <b>simulados</b> (nada é gravado no Questor) até a validação com a Julia.</div>
+      )}
+      {r && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+          <div style={card}><span style={{ fontSize: 12, opacity: 0.7 }}>A RECEBER</span><strong style={{ fontSize: 20 }}>{brl(r.a_receber.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.a_receber.qtd} título(s)</span></div>
+          <div style={card}><span style={{ fontSize: 12, opacity: 0.7 }}>VENCIDO</span><strong style={{ fontSize: 20, color: "#e0645c" }}>{brl(r.vencido.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.vencido.qtd} título(s)</span></div>
+          <div style={card}><span style={{ fontSize: 12, opacity: 0.7 }}>RECEBIDO{aba === "recebido" ? " NO PERÍODO" : ""}</span><strong style={{ fontSize: 20, color: "#2fa66a" }}>{brl(r.recebido.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.recebido.qtd} título(s) · juros/multa {brl(r.juros_multa_recebidos)}</span></div>
+          <div style={card}><span style={{ fontSize: 12, opacity: 0.7 }}>PERDAS</span><strong style={{ fontSize: 20, color: "#a16207" }}>{brl(r.perdas.valor)}</strong><span style={{ fontSize: 12, opacity: 0.7 }}>{r.perdas.qtd} título(s)</span></div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        {ABAS.map((a) => <button key={a.id} className={`btn ${aba === a.id ? "primary" : ""}`} onClick={() => setAba(a.id)}>{a.nome}</button>)}
+        <span style={{ flex: 1 }} />
+        <button className="btn primary" onClick={() => setNovo(true)}>+ Título avulso</button>
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <select className="search" style={{ flex: "0 0 auto" }} value={escritorio} onChange={(e) => setEscritorio(e.target.value)}>
+          <option value="1">PHD Contábil/Digital (1)</option><option value="2">PHD Negócios (2)</option>
+        </select>
+        <input className="search" style={{ flex: "1 1 280px" }} placeholder="Cliente (código, nome ou CNPJ) ou documento (REC…, NFS…)" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (setPagina(1), void carregar(1))} />
+        {aba === "recebido" && (<>
+          <label style={{ fontSize: 13 }}>de <input className="search" type="date" value={de} onChange={(e) => setDe(e.target.value)} /></label>
+          <label style={{ fontSize: 13 }}>até <input className="search" type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></label>
+        </>)}
+        <button className="btn" onClick={() => { setPagina(1); void carregar(1); }} disabled={carregando}>{carregando ? "Buscando…" : "Buscar"}</button>
+      </div>
+
+      {d?.error && <div className="banner error">{d.error}</div>}
+      {d && !d.error && (
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+            <thead><tr style={{ textAlign: "left", color: "var(--muted)" }}>
+              {["Vencimento", "Cliente", "Documento", "Competência", "Valor", "Saldo atualizado", "Situação"].map((h, i) => <th key={h} style={{ padding: "6px 8px", fontWeight: 500, textAlign: i >= 4 && i <= 5 ? "right" : "left" }}>{h}</th>)}
+            </tr></thead>
+            <tbody>
+              {d.titulos.map((t) => {
+                const st = t.status === "ABERTO" && t.dias_atraso > 0 ? "VENCIDO" : t.status;
+                return (
+                  <tr key={`${t.escritorio}-${t.id}`} onClick={() => setAberto(t)} style={{ borderTop: "1px solid var(--border, #2a3756)", cursor: "pointer" }}>
+                    <td style={{ padding: "7px 8px" }}>{dt(t.vencimento)}</td>
+                    <td style={{ padding: "7px 8px" }}><b>{t.codigocliente}</b> {t.cliente}</td>
+                    <td style={{ padding: "7px 8px" }}>{t.documento}</td>
+                    <td style={{ padding: "7px 8px" }}>{t.competencia?.split("-").reverse().join("/")}</td>
+                    <td style={{ padding: "7px 8px", textAlign: "right" }}>{brl(t.valor_original)}</td>
+                    <td style={{ padding: "7px 8px", textAlign: "right" }}>{t.saldo > 0 ? brl(t.saldo_atualizado) : "—"}</td>
+                    <td style={{ padding: "7px 8px", color: COR[st] ?? "inherit", fontWeight: 600 }}>{st === "VENCIDO" ? `Vencido · ${t.dias_atraso} d` : st.charAt(0) + st.slice(1).toLowerCase()}</td>
+                  </tr>
+                );
+              })}
+              {!d.titulos.length && <tr><td colSpan={7} style={{ padding: 12, opacity: 0.7 }}>Nenhum título encontrado.</td></tr>}
+            </tbody>
+          </table>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "flex-end", marginTop: 8, fontSize: 13 }}>
+            <span style={{ opacity: 0.7 }}>{d.total} título(s) · página {pagina} de {paginas}</span>
+            <button className="btn" disabled={pagina <= 1} onClick={() => { const p = pagina - 1; setPagina(p); void carregar(p); }}>‹</button>
+            <button className="btn" disabled={pagina >= paginas} onClick={() => { const p = pagina + 1; setPagina(p); void carregar(p); }}>›</button>
+          </div>
+        </div>
+      )}
+
+      {aberto && <Detalhe t={aberto} bancos={bancos} liberado={!!d?.gravacaoLiberada} fechar={(mudou) => { setAberto(null); if (mudou) void carregar(); }} />}
+      {novo && <NovoTitulo receitas={d?.receitas ?? []} escritorio={escritorio} liberado={!!d?.gravacaoLiberada} fechar={(mudou) => { setNovo(false); if (mudou) void carregar(); }} />}
+    </div>
+  );
+}
+
+function Modal({ titulo, fechar, children }: { titulo: string; fechar: () => void; children: React.ReactNode }) {
+  return (
+    <div onClick={fechar} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", display: "grid", placeItems: "center", zIndex: 50, padding: 16 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--surface, #111a2e)", border: "1px solid var(--border, #2a3756)", borderRadius: 14, padding: 18, width: "min(760px, 100%)", maxHeight: "90vh", overflow: "auto", display: "grid", gap: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><h3 style={{ margin: 0 }}>{titulo}</h3><button className="btn" onClick={fechar}>Fechar</button></div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const campo: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 4, fontSize: 12, minWidth: 0 };
+
+/** Resultado (simulação ou gravação) mostrado de forma curta. */
+function Resultado({ r }: { r: Record<string, unknown> | null }) {
+  if (!r) return null;
+  const sim = r.simulado === true || r.dry_run === true;
+  const avisos = (r.avisos as string[] | undefined) ?? [];
+  return (
+    <div className={`banner ${r.ok === false ? "error" : ""}`} style={{ fontSize: 13 }}>
+      <b>{sim ? "Simulação (nada gravado)" : "Gravado no Questor"}</b>
+      {avisos.filter((a) => !/dry_run/.test(a)).slice(0, 6).map((a, i) => <div key={i}>• {a}</div>)}
+    </div>
+  );
+}
+
+function Detalhe({ t, bancos, liberado, fechar }: { t: Titulo; bancos: Banco[]; liberado: boolean; fechar: (mudou: boolean) => void }) {
+  const [modo, setModo] = useState<"" | "baixa" | "prorrogar">("");
+  const [tipo, setTipo] = useState<"recebimento" | "perda">("recebimento");
+  const [f, setF] = useState({ data: hoje(), valor: t.saldo.toFixed(2).replace(".", ","), juros: t.juros.toFixed(2).replace(".", ","), multa: t.multa.toFixed(2).replace(".", ","), desconto: "0,00", tarifa: "0,00", banco: "", vencimento: t.vencimento?.slice(0, 10) ?? "", novoValor: "", motivo: "" });
+  const [res, setRes] = useState<Record<string, unknown> | null>(null);
+  const [simOk, setSimOk] = useState(false);
+  const [erro, setErro] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [mudou, setMudou] = useState(false);
+  const banco = bancos.find((b) => String(b.codigoconta) === f.banco);
+  const total = useMemo(() => num(f.valor) + num(f.juros) + num(f.multa) - num(f.tarifa), [f]);
+  const qs = `?escritorio=${t.escritorio}`;
+
+  async function chamar(url: string, metodo: string, corpo?: object) {
+    setErro(""); setOcupado(true);
+    try {
+      const r = await fetch(url, { method: metodo, headers: { "Content-Type": "application/json" }, body: corpo ? JSON.stringify(corpo) : undefined });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? "Erro.");
+      setRes(j); return j as Record<string, unknown>;
+    } catch (e) { setErro((e as Error).message); return null; } finally { setOcupado(false); }
+  }
+  async function baixar(simular: boolean) {
+    if (tipo === "recebimento" && !banco) return setErro("Escolha a conta bancária.");
+    const corpo = { tipo, data: f.data, valor: num(f.valor), simular, ...(tipo === "recebimento" ? { juros: num(f.juros), multa: num(f.multa), desconto: num(f.desconto), tarifa: num(f.tarifa), codigopessoaconta: banco!.codigopessoaconta, codigocontabanc: banco!.codigocontabanc } : {}) };
+    const j = await chamar(`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}/baixa${qs}`, "POST", corpo);
+    if (j) { if (simular) setSimOk(true); else if (j.simulado !== true) setMudou(true); }
+  }
+  async function estornar(seq: number) {
+    if (!window.confirm(`Estornar a baixa ${seq} do título ${t.documento}?`)) return;
+    const j = await chamar(`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}/baixa/${seq}${qs}`, "DELETE");
+    if (j && j.simulado !== true) setMudou(true);
+  }
+  async function prorrogar(simular: boolean) {
+    if (!f.motivo.trim()) return setErro("Informe o motivo.");
+    const j = await chamar(`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}${qs}`, "PATCH", { vencimento: f.vencimento, valor: f.novoValor ? num(f.novoValor) : undefined, motivo: f.motivo, simular });
+    if (j && !simular && j.simulado !== true) setMudou(true);
+  }
+  async function excluir() {
+    if (!window.confirm(`Excluir o título ${t.documento}? Só funciona sem baixa e sem nota.`)) return;
+    const j = await chamar(`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}${qs}`, "DELETE");
+    if (j && j.simulado !== true) setMudou(true);
+  }
+
+  return (
+    <Modal titulo={`${t.documento} · ${t.cliente}`} fechar={() => fechar(mudou)}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, fontSize: 13 }}>
+        <div><span style={{ opacity: 0.6 }}>Cliente</span><br />{t.codigocliente} · {doc(t.cnpj)}</div>
+        <div><span style={{ opacity: 0.6 }}>Competência</span><br />{t.competencia?.split("-").reverse().join("/")}</div>
+        <div><span style={{ opacity: 0.6 }}>Emissão / vencimento</span><br />{dt(t.emissao)} · {dt(t.vencimento)}</div>
+        <div><span style={{ opacity: 0.6 }}>Valor / recebido</span><br />{brl(t.valor_original)} · {brl(t.recebido)}</div>
+        <div><span style={{ opacity: 0.6 }}>Saldo</span><br />{brl(t.saldo)}{t.saldo > 0 && (t.juros || t.multa) ? ` + ${brl(t.juros + t.multa)} = ${brl(t.saldo_atualizado)}` : ""}</div>
+        <div><span style={{ opacity: 0.6 }}>Conta caixa</span><br />{t.conta_caixa ?? "—"}</div>
+      </div>
+      <div style={{ fontSize: 13 }}><span style={{ opacity: 0.6 }}>Descrição</span><br />{t.descricao}</div>
+      {t.linha_digitavel && (
+        <div style={{ fontSize: 13 }}><span style={{ opacity: 0.6 }}>Boleto · nosso número {t.nosso_numero}</span><br />
+          <code style={{ userSelect: "all" }}>{t.linha_digitavel}</code> <button className="btn" onClick={() => void navigator.clipboard.writeText(t.linha_digitavel!.replace(/\D/g, ""))}>Copiar</button>
+          <div style={{ fontSize: 11, opacity: 0.6 }}>Linha digitável calculada pelo código de barras: confira com o boleto antes de enviar ao cliente.</div>
+        </div>
+      )}
+
+      <div>
+        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Baixas ({t.baixas.length})</div>
+        {!t.baixas.length ? <div style={{ fontSize: 13, opacity: 0.7 }}>Nenhuma baixa.</div> : (
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+            <thead><tr style={{ color: "var(--muted)", textAlign: "left" }}>{["#", "Tipo", "Data", "Recebido", "Juros+multa", "Desconto", "Tarifa", "Conta", "Usuário", ""].map((h) => <th key={h} style={{ padding: 4, fontWeight: 500 }}>{h}</th>)}</tr></thead>
+            <tbody>{t.baixas.map((b) => (
+              <tr key={b.seq} style={{ borderTop: "1px solid var(--border, #2a3756)" }}>
+                <td style={{ padding: 4 }}>{b.seq}</td><td style={{ padding: 4 }}>{b.tipo}</td><td style={{ padding: 4 }}>{dt(b.data)}</td>
+                <td style={{ padding: 4 }}>{brl(b.valor_recebido)}</td><td style={{ padding: 4 }}>{brl(b.juros + b.multa)}</td><td style={{ padding: 4 }}>{brl(b.desconto)}</td><td style={{ padding: 4 }}>{brl(b.tarifa)}</td>
+                <td style={{ padding: 4 }}>{b.conta_bancaria ?? "—"}</td><td style={{ padding: 4 }}>{b.usuario ?? "—"}</td>
+                <td style={{ padding: 4 }}><button className="btn" disabled={ocupado} onClick={() => void estornar(b.seq)}>Estornar</button></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+
+      {t.saldo > 0 && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className={`btn ${modo === "baixa" ? "primary" : ""}`} onClick={() => { setModo("baixa"); setRes(null); setSimOk(false); }}>Dar baixa</button>
+          {!t.baixas.length && <button className={`btn ${modo === "prorrogar" ? "primary" : ""}`} onClick={() => { setModo("prorrogar"); setRes(null); }}>Prorrogar / ajustar valor</button>}
+          {!t.baixas.length && <button className="btn" disabled={ocupado} onClick={() => void excluir()}>Excluir título</button>}
+        </div>
+      )}
+
+      {modo === "baixa" && (
+        <div style={{ border: "1px solid var(--border, #2a3756)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
+          <div style={{ display: "flex", gap: 14, fontSize: 13 }}>
+            <label><input type="radio" checked={tipo === "recebimento"} onChange={() => { setTipo("recebimento"); setSimOk(false); }} /> Recebimento</label>
+            <label><input type="radio" checked={tipo === "perda"} onChange={() => { setTipo("perda"); setSimOk(false); }} /> Perda (não vai receber)</label>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8 }}>
+            <label style={campo}>Data<input className="search" type="date" value={f.data} onChange={(e) => { setF({ ...f, data: e.target.value }); setSimOk(false); }} /></label>
+            <label style={campo}>Valor (sem encargos)<input className="search" value={f.valor} onChange={(e) => { setF({ ...f, valor: e.target.value }); setSimOk(false); }} /></label>
+            {tipo === "recebimento" && (<>
+              <label style={campo}>Juros<input className="search" value={f.juros} onChange={(e) => { setF({ ...f, juros: e.target.value }); setSimOk(false); }} /></label>
+              <label style={campo}>Multa<input className="search" value={f.multa} onChange={(e) => { setF({ ...f, multa: e.target.value }); setSimOk(false); }} /></label>
+              <label style={campo}>Desconto<input className="search" value={f.desconto} onChange={(e) => { setF({ ...f, desconto: e.target.value }); setSimOk(false); }} /></label>
+              <label style={campo}>Tarifa<input className="search" value={f.tarifa} onChange={(e) => { setF({ ...f, tarifa: e.target.value }); setSimOk(false); }} /></label>
+            </>)}
+          </div>
+          {tipo === "recebimento" && (
+            <label style={campo}>Conta bancária (onde o dinheiro entrou)
+              <select className="search" value={f.banco} onChange={(e) => { setF({ ...f, banco: e.target.value }); setSimOk(false); }}>
+                <option value="">Selecione…</option>
+                {bancos.map((b) => <option key={b.codigoconta} value={b.codigoconta}>{b.nome} — {b.conta_bancaria}</option>)}
+              </select>
+            </label>
+          )}
+          <div style={{ fontSize: 13 }}>{tipo === "recebimento" ? <>Entra no banco: <b>{brl(total)}</b>{num(f.valor) < t.saldo - num(f.desconto) - 0.005 ? " · baixa parcial" : ""}</> : <>Baixa como perda de <b>{brl(num(f.valor))}</b> (conta 25011)</>}</div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button className="btn" disabled={ocupado} onClick={() => void baixar(true)}>Simular</button>
+            <button className="btn primary" disabled={ocupado || !simOk} title={simOk ? "" : "Simule primeiro"} onClick={() => void baixar(false)}>{liberado ? "Confirmar baixa" : "Confirmar (modo teste)"}</button>
+          </div>
+        </div>
+      )}
+
+      {modo === "prorrogar" && (
+        <div style={{ border: "1px solid var(--border, #2a3756)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 8 }}>
+            <label style={campo}>Novo vencimento<input className="search" type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} /></label>
+            <label style={campo}>Novo valor (opcional)<input className="search" placeholder={t.valor_original.toFixed(2).replace(".", ",")} value={f.novoValor} onChange={(e) => setF({ ...f, novoValor: e.target.value })} /></label>
+          </div>
+          <label style={campo}>Motivo *<input className="search" value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} /></label>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button className="btn" disabled={ocupado} onClick={() => void prorrogar(true)}>Simular</button>
+            <button className="btn primary" disabled={ocupado} onClick={() => void prorrogar(false)}>{liberado ? "Salvar" : "Salvar (modo teste)"}</button>
+          </div>
+        </div>
+      )}
+
+      {erro && <div className="banner error">{erro}</div>}
+      <Resultado r={res} />
+    </Modal>
+  );
+}
+
+function NovoTitulo({ receitas, escritorio, liberado, fechar }: { receitas: { codigo: number; nome: string }[]; escritorio: string; liberado: boolean; fechar: (mudou: boolean) => void }) {
+  const [busca, setBusca] = useState("");
+  const [clientes, setClientes] = useState<{ codigocliente: number; nome: string; inscrfederal: string }[]>([]);
+  const [cliente, setCliente] = useState<{ codigocliente: number; nome: string } | null>(null);
+  const [f, setF] = useState({ descricao: "", competencia: hoje().slice(0, 7), vencimento: "", valor: "", receita: String(receitas[0]?.codigo ?? "") });
+  const [res, setRes] = useState<Record<string, unknown> | null>(null);
+  const [erro, setErro] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [mudou, setMudou] = useState(false);
+
+  useEffect(() => {
+    if (busca.trim().length < 3 || cliente) return;
+    const t = setTimeout(() => { fetch(`/api/financeiro/contas-receber/apoio?tipo=clientes&nome=${encodeURIComponent(busca.trim())}`).then((r) => r.json()).then((j) => setClientes(j.dados ?? [])).catch(() => null); }, 350);
+    return () => clearTimeout(t);
+  }, [busca, cliente]);
+
+  async function salvar(simular: boolean) {
+    setErro("");
+    if (!cliente) return setErro("Escolha o cliente.");
+    setOcupado(true);
+    try {
+      const r = await fetch("/api/financeiro/contas-receber", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, descricao: f.descricao, competencia: f.competencia, vencimento: f.vencimento, valor: num(f.valor), codigocaixaplano: Number(f.receita), escritorio: Number(escritorio), simular }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? "Erro.");
+      setRes(j); if (!simular && j.simulado !== true) setMudou(true);
+    } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
+  }
+
+  return (
+    <Modal titulo="Novo título avulso" fechar={() => fechar(mudou)}>
+      <div style={{ fontSize: 12, opacity: 0.7 }}>Título sem nota e sem boleto (reembolso de taxa, serviço variável…).</div>
+      <label style={campo}>Cliente (código, nome ou CNPJ)
+        {cliente
+          ? <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><b>{cliente.codigocliente}</b> {cliente.nome} <button className="btn" onClick={() => { setCliente(null); setBusca(""); }}>Trocar</button></div>
+          : <input className="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="ex.: 56999 ou FOCASP" />}
+      </label>
+      {!cliente && clientes.length > 0 && (
+        <div style={{ display: "grid", maxHeight: 180, overflow: "auto", border: "1px solid var(--border, #2a3756)", borderRadius: 8 }}>
+          {clientes.slice(0, 20).map((c) => <button key={c.codigocliente} className="cd-link" style={{ textAlign: "left", padding: "6px 10px" }} onClick={() => setCliente(c)}>{c.codigocliente} · {c.nome} · {doc(c.inscrfederal)}</button>)}
+        </div>
+      )}
+      <label style={campo}>Descrição *<input className="search" value={f.descricao} maxLength={200} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="ex.: Reembolso de taxa de abertura" /></label>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
+        <label style={campo}>Competência<input className="search" type="month" value={f.competencia} onChange={(e) => setF({ ...f, competencia: e.target.value })} /></label>
+        <label style={campo}>Vencimento *<input className="search" type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} /></label>
+        <label style={campo}>Valor (R$) *<input className="search" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} placeholder="0,00" /></label>
+        <label style={campo}>Conta de receita
+          <select className="search" value={f.receita} onChange={(e) => setF({ ...f, receita: e.target.value })}>{receitas.map((r) => <option key={r.codigo} value={r.codigo}>{r.codigo} · {r.nome}</option>)}</select>
+        </label>
+      </div>
+      {erro && <div className="banner error">{erro}</div>}
+      <Resultado r={res} />
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <button className="btn" disabled={ocupado} onClick={() => void salvar(true)}>Simular</button>
+        <button className="btn primary" disabled={ocupado} onClick={() => void salvar(false)}>{liberado ? "Criar título" : "Criar (modo teste)"}</button>
+      </div>
+    </Modal>
+  );
+}
