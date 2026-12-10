@@ -31,6 +31,8 @@ export default function ContasReceber() {
   const [busca, setBusca] = useState("");
   const [de, setDe] = useState(inicioMes());
   const [ate, setAte] = useState(hoje());
+  const [vde, setVde] = useState(""); // vencimento de (abertos / vencidos / todos)
+  const [vate, setVate] = useState("");
   const [pagina, setPagina] = useState(1);
   const [d, setD] = useState<Resp | null>(null);
   const [carregando, setCarregando] = useState(false);
@@ -41,7 +43,13 @@ export default function ContasReceber() {
   async function carregar(p = pagina) {
     setCarregando(true);
     const q = new URLSearchParams({ escritorio, pagina: String(p), limite: "100", situacao: aba === "vencido" ? "aberto" : aba });
-    if (aba === "vencido") q.set("vencimento_final", hoje());
+    // Vencidos: até ontem (ou até a data escolhida, se for antes).
+    const ontem = new Date(Date.now() - 3 * 3600_000 - 86400_000).toISOString().slice(0, 10);
+    if (aba !== "recebido") {
+      if (vde) q.set("vencimento_inicial", vde);
+      const fim = aba === "vencido" ? (vate && vate < ontem ? vate : ontem) : vate;
+      if (fim) q.set("vencimento_final", fim);
+    }
     if (aba === "recebido") { q.set("recebimento_inicial", de); q.set("recebimento_final", ate); }
     const t = busca.trim();
     if (t) { if (/^\d{1,6}$/.test(t)) q.set("codigocliente", t); else if (t.replace(/\D/g, "").length >= 11 && !/[a-z]/i.test(t)) q.set("cnpj", t.replace(/\D/g, "")); else if (/^[A-Z]{2,4}\d/i.test(t)) q.set("documento", t.toUpperCase()); else q.set("nome", t); }
@@ -84,7 +92,24 @@ export default function ContasReceber() {
           <label style={{ fontSize: 13 }}>de <input className="search" type="date" value={de} onChange={(e) => setDe(e.target.value)} /></label>
           <label style={{ fontSize: 13 }}>até <input className="search" type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></label>
         </>)}
+        {aba !== "recebido" && (<>
+          <label style={{ fontSize: 13 }}>Vencimento de <input className="search" type="date" value={vde} onChange={(e) => setVde(e.target.value)} /></label>
+          <label style={{ fontSize: 13 }}>até <input className="search" type="date" value={vate} onChange={(e) => setVate(e.target.value)} /></label>
+        </>)}
         <button className="btn" onClick={() => { setPagina(1); void carregar(1); }} disabled={carregando}>{carregando ? "Buscando…" : "Buscar"}</button>
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
+        <span style={{ opacity: 0.7 }}>Atalhos:</span>
+        {([["Este mês", 0], ["Mês passado", -1], ["Últimos 3 meses", -2], ["Este ano", 99]] as [string, number][]).map(([nome, m]) => (
+          <button key={nome} className="btn" style={{ padding: "3px 10px", fontSize: 12 }} onClick={() => {
+            const h = hoje(); const [a, mm] = h.split("-").map(Number);
+            const ini = m === 99 ? `${a}-01-01` : new Date(a, mm - 1 + Math.min(m, 0), 1).toLocaleDateString("en-CA");
+            const fim = m === -1 ? new Date(a, mm - 1, 0).toLocaleDateString("en-CA") : h.slice(0, 8) + String(new Date(a, mm, 0).getDate()).padStart(2, "0");
+            if (aba === "recebido") { setDe(ini); setAte(m === -1 ? fim : h); } else { setVde(ini); setVate(fim); }
+          }}>{nome}</button>
+        ))}
+        <button className="btn" style={{ padding: "3px 10px", fontSize: 12 }} onClick={() => { setVde(""); setVate(""); setDe(inicioMes()); setAte(hoje()); setBusca(""); }}>Limpar</button>
+        <span style={{ opacity: 0.6 }}>Escolha o período e clique em Buscar.</span>
       </div>
 
       {d?.error && <div className="banner error">{d.error}</div>}
