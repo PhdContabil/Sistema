@@ -3,6 +3,7 @@ import Workspace from "@/components/Workspace";
 import GanttMes, { type EventoAgenda } from "@/components/pessoas/GanttMes";
 import { admin } from "@/lib/pessoas/ferias";
 import { AGENDA_SEMANA, AGENDA_LEGENDA } from "@/lib/pessoas/conteudos";
+import { mesmoEvento } from "@/lib/pessoas/datas-marcos";
 import { CORES_TIPO } from "@/lib/pessoas/agenda-tipos";
 import { campanhaDoMes, eventosDoMes } from "@/lib/pessoas/datas-marcos";
 import { carregarContexto, quemEstaAqui } from "@/lib/pessoas/datas-marcos-dados";
@@ -48,6 +49,8 @@ export default async function AgendaMensal({
       ...eventos,
       ...eventosDoMes(ano, mes, ctx)
         .filter((e) => !e.campanha)
+        // evento da Programação já gravado à mão na agenda: não repete
+        .filter((e) => !e.id.startsWith("phd:evento:") || !eventos.some((x) => mesmoEvento(e, x)))
         .map((e) => ({ id: e.id, tipo: e.tipo, titulo: e.titulo, inicio: e.inicio, fim: e.fim, detalhe: e.detalhe, destaque: e.destaque })),
     ].sort((x, y) => x.inicio.localeCompare(y.inicio));
   }

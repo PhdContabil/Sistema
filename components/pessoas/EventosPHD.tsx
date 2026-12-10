@@ -6,7 +6,8 @@
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import EventoCircuito from "./EventoCircuito";
 import EventoPadrao from "./EventoPadrao";
-import { EVENTOS_PHD, eventoPorId, hojeSP, type EventoPHD } from "@/lib/pessoas/eventos";
+import EventoConfraternizacao from "./EventoConfraternizacao";
+import { EVENTOS_PHD, PASTA_FOTOS, eventoPorId, hojeSP, type EventoPHD } from "@/lib/pessoas/eventos";
 
 const MESES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
 const SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -48,9 +49,9 @@ export default function EventosPHD() {
       <div className="evl">
         <div className="evl-voltar">
           <button type="button" className="btn" onClick={() => ir()}>← Todos os eventos</button>
-          {ev.fotos && <a className="btn" href={ev.fotos} target="_blank" rel="noopener noreferrer">📷 Fotos do evento ↗</a>}
+          {ev.fotos && ev.data < hoje && <a className="btn" href={ev.fotos} target="_blank" rel="noopener noreferrer">📷 Fotos do evento ↗</a>}
         </div>
-        {ev.pagina === "circuito" ? <EventoCircuito /> : <EventoPadrao evento={ev} />}
+        {ev.pagina === "circuito" ? <EventoCircuito /> : ev.pagina === "confraternizacao" ? <EventoConfraternizacao /> : <EventoPadrao evento={ev} />}
       </div>
     );
   }
@@ -64,7 +65,10 @@ export default function EventosPHD() {
         <div className="evl-lista">{proximos.map((e) => <Cartao key={e.id} e={e} hoje={hoje} passado={false} abrir={() => ir(e.id)} />)}</div>
       ) : <p className="evc-vazio">Nenhum evento agendado no momento. Fique de olho: novidades aparecem aqui.</p>}
 
-      <div className="section-label mono" style={{ marginTop: 22 }}>Histórico · {historico.length}</div>
+      <div className="evl-historico-topo">
+        <div className="section-label mono">Histórico · {historico.length}</div>
+        <a className="btn" href={PASTA_FOTOS} target="_blank" rel="noopener noreferrer">📷 Álbum de fotos de todos os eventos ↗</a>
+      </div>
       {historico.length ? (
         <div className="evl-lista">{historico.map((e) => <Cartao key={e.id} e={e} hoje={hoje} passado abrir={() => ir(e.id)} />)}</div>
       ) : <p className="evc-vazio">Os eventos que já aconteceram ficam guardados aqui.</p>}

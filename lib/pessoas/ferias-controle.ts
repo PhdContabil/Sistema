@@ -39,10 +39,13 @@ export interface AquisitivoBase {
   inicio_aquisitivo: string;
   fim_aquisitivo: string;
   limite_gozo: string;
+  /** Saldo de dias (Questor). 0 = período quitado (pago ou programado no Questor). */
+  saldo?: number | null;
 }
 
 export interface ProgramacaoBase {
   status: string;
+  origem?: string;
   aquisitivo_id?: number | null;
   periodos: { inicio: string; fim: string }[];
 }
@@ -93,7 +96,10 @@ export function cobre(aq: AquisitivoBase, p: ProgramacaoBase): boolean {
  * sem programação, vermelho a 60 dias do limite (ou vencido) e laranja a 120.
  */
 export function sinalDoAquisitivo(aq: AquisitivoBase, programacoes: ProgramacaoBase[], hoje: string): Sinal {
-  const cobertas = programacoes.filter((p) => cobre(aq, p));
+  if (aq.saldo === 0) return "ok";
+  // Férias importadas do Questor já estão descontadas do saldo: se ainda sobra
+  // saldo, o restante continua a programar.
+  const cobertas = programacoes.filter((p) => cobre(aq, p) && !(p.origem === "questor" && (aq.saldo ?? 0) > 0));
   if (cobertas.some((p) => p.status === "aprovada")) return "ok";
   if (cobertas.some((p) => p.status === "pendente")) return "aguardando";
   const d = diasAte(aq.limite_gozo, hoje);
@@ -164,6 +170,68 @@ export function prazoParaSolicitar(inicio: string): string {
   const [a, m] = inicio.split("-").map(Number);
   const anterior = new Date(Date.UTC(a, m - 2, 15));
   return anterior.toISOString().slice(0, 10);
+}
+
+/** Grupo do contador do painel. */
+export type Grupo = "vencido" | "ja" | "aprogramar" | "programado";
+export function grupoDoSinal(s: Sinal): Grupo {
+  if (s === "vencido") return "vencido";
+  if (s === "critico" || s === "sem-cadastro") return "ja";
+  if (s === "ok" || s === "aguardando") return "programado";
+  return "aprogramar";
+}
+
+/** Férias que já estão no Questor (recibo pago ou programação), no formato do Núcleo. */
+export interface FeriasNoQuestor {
+  /** Chave estável para não importar duas vezes. */
+  ref: string;
+  tipo: "recibo" | "programacao";
+  aquisitivoInicio: string;
+  inicio: string;
+  fim: string;
+  dias_abono: number;
+  data_pagamento: string | null;
+}
+
+interface RespQuestorFerias {
+  recibos?: { datainicial: string; gozo: boolean; datainicialferias: string; datafinalferias: string; diasabono?: number; datapgto?: string | null }[];
+  programacoes?: { id: string | number; datainicial: string; inicprogferias: string; fimprogferias: string; diasabono?: number; datapgto?: string | null }[];
+}
+
+/**
+ * Recibos de gozo e programações do Questor que interessam ao painel: os dos
+ * períodos aquisitivos que o Núcleo acompanha, ou que terminam a partir de `desde`.
+ */
+export function feriasLancadasNoQuestor(
+  codigoempresa: number, codigofunc: number, r: RespQuestorFerias, aquisitivos: string[], desde: string
+): FeriasNoQuestor[] {
+  const interessa = (aq: string, fim: string) => aquisitivos.includes(aq) || fim >= desde;
+  const out: FeriasNoQuestor[] = [];
+  for (const x of r.recibos ?? []) {
+    if (!x.gozo || !x.datainicialferias || !x.datafinalferias) continue;
+    if (!interessa(x.datainicial, x.datafinalferias)) continue;
+    out.push({
+      ref: `recibo:${codigoempresa}-${codigofunc}-${x.datainicial}-${x.datainicialferias}`, tipo: "recibo",
+      aquisitivoInicio: x.datainicial, inicio: x.datainicialferias, fim: x.datafinalferias,
+      dias_abono: Number(x.diasabono) || 0, data_pagamento: x.datapgto ?? null,
+    });
+  }
+  for (const x of r.programacoes ?? []) {
+    if (!x.inicprogferias || !x.fimprogferias || !interessa(x.datainicial, x.fimprogferias)) continue;
+    // Programação que já virou recibo aparece nos dois: fica o recibo.
+    if (out.some((o) => o.inicio === x.inicprogferias)) continue;
+    out.push({
+      ref: `prog:${x.id}`, tipo: "programacao", aquisitivoInicio: x.datainicial,
+      inicio: x.inicprogferias, fim: x.fimprogferias, dias_abono: Number(x.diasabono) || 0,
+      data_pagamento: x.datapgto ?? null,
+    });
+  }
+  return out.sort((a, b) => a.inicio.localeCompare(b.inicio));
+}
+
+/** Tira o que o Núcleo já tem (mesma chave do Questor ou mesmo início de período). */
+export function semDuplicar(itens: FeriasNoQuestor[], existentes: { inicio: string; questor_ref?: string | null }[]): FeriasNoQuestor[] {
+  return itens.filter((i) => !existentes.some((e) => e.questor_ref === i.ref || e.inicio === i.inicio));
 }
 
 export function dentroDoPrazo(inicio: string, hoje: string): boolean {

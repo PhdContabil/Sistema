@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test lib/pessoas/ferias-controle.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { limiteSugerido, fimAquisitivoSugerido, sinalDoAquisitivo, nomeCasa, cobre, casarNomes, prazoParaSolicitar, dentroDoPrazo } from "./ferias-controle.ts";
+import { limiteSugerido, fimAquisitivoSugerido, sinalDoAquisitivo, nomeCasa, cobre, casarNomes, prazoParaSolicitar, dentroDoPrazo, feriasLancadasNoQuestor, semDuplicar, grupoDoSinal } from "./ferias-controle.ts";
 
 test("limite igual ao exemplo da Flávia e à regra do Questor", () => {
   assert.equal(fimAquisitivoSugerido("2025-01-10"), "2026-01-09");
@@ -52,4 +52,32 @@ test("pedido até o dia 15 do mês anterior", () => {
   assert.equal(prazoParaSolicitar("2027-01-05"), "2026-12-15");
   assert.equal(dentroDoPrazo("2026-10-20", "2026-09-15"), true);
   assert.equal(dentroDoPrazo("2026-10-20", "2026-09-16"), false);
+});
+
+test("saldo zero no Questor = programada (quitada)", () => {
+  assert.equal(sinalDoAquisitivo({ ...aq, saldo: 0 }, [], "2026-12-20"), "ok");
+  assert.equal(sinalDoAquisitivo({ ...aq, saldo: 9 }, [], "2026-12-20"), "vencido");
+  const daQuestor = { status: "aprovada", origem: "questor", aquisitivo_id: 1, periodos: [{ inicio: "2026-06-01", fim: "2026-06-14" }] };
+  assert.equal(sinalDoAquisitivo({ ...aq, saldo: 16 }, [daQuestor], "2026-12-20"), "vencido");
+  assert.equal(sinalDoAquisitivo({ ...aq, saldo: 16 }, [{ ...daQuestor, origem: "lider" }], "2026-12-20"), "ok");
+  assert.equal(grupoDoSinal("critico"), "ja");
+  assert.equal(grupoDoSinal("prazo"), "aprogramar");
+});
+
+test("ferias lancadas no Questor: recibos de gozo e programacoes, sem duplicar", () => {
+  const r = {
+    recibos: [
+      { datainicial: "2025-01-11", gozo: true, datainicialferias: "2026-12-21", datafinalferias: "2027-01-09", diasabono: 0, datapgto: "2026-12-18" },
+      { datainicial: "2021-01-11", gozo: true, datainicialferias: "2021-12-27", datafinalferias: "2022-01-02" },
+      { datainicial: "2025-01-11", gozo: false, datainicialferias: "2026-05-01", datafinalferias: "2026-05-01" },
+    ],
+    programacoes: [
+      { id: "725-121-20260111-20270712-1", datainicial: "2026-01-11", inicprogferias: "2027-07-12", fimprogferias: "2027-07-25" },
+      { id: "dup", datainicial: "2025-01-11", inicprogferias: "2026-12-21", fimprogferias: "2027-01-09" },
+    ],
+  };
+  const itens = feriasLancadasNoQuestor(725, 121, r, ["2025-01-11"], "2026-12-09");
+  assert.deepEqual(itens.map((i) => [i.tipo, i.inicio]), [["recibo", "2026-12-21"], ["programacao", "2027-07-12"]]);
+  assert.equal(semDuplicar(itens, [{ inicio: "2026-12-21" }]).length, 1);
+  assert.equal(semDuplicar(itens, [{ inicio: "x", questor_ref: "prog:725-121-20260111-20270712-1" }]).length, 1);
 });

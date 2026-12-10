@@ -2,6 +2,7 @@
 //
 // As tabelas novas (pessoas_datas, pessoas_formaturas, datas_comemorativas,
 // lembretes_*) não têm acesso para anon/authenticated: só o service role lê.
+import { eventosPHDParaCalendario } from "./eventos";
 import { getCurrentUser } from "@/lib/societario/supabase-server";
 import { obterNivelAcesso } from "@/lib/acesso";
 import { admin, ehApoioGestaoPessoas } from "./ferias";
@@ -103,7 +104,7 @@ export async function carregarContexto(opts: { incluirExperiencia?: boolean } = 
   const [pessoas, datas, formaturas] = await Promise.all([
     carregarPessoasDatas(), carregarDatasComemorativas(), carregarFormaturas(),
   ]);
-  return { pessoas, datas, formaturas, incluirExperiencia: opts.incluirExperiencia };
+  return { pessoas, datas, formaturas, incluirExperiencia: opts.incluirExperiencia, programacao: eventosPHDParaCalendario() };
 }
 
 export interface LembreteConfig {

@@ -1,7 +1,7 @@
 import { AGENDA_SEMANA, AGENDA_LEGENDA } from "@/lib/pessoas/conteudos";
 import { siglaDoEvento } from "@/lib/pessoas/agenda-tipos";
 import { admin } from "@/lib/pessoas/ferias";
-import { eventosDoMes, hojeSP, partes, somaDias } from "@/lib/pessoas/datas-marcos";
+import { eventosDoMes, hojeSP, mesmoEvento, partes, somaDias } from "@/lib/pessoas/datas-marcos";
 import { carregarContexto } from "@/lib/pessoas/datas-marcos-dados";
 
 const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -28,11 +28,13 @@ async function marcasDosDias(dias: string[]): Promise<Map<string, Marca[]>> {
 
   const ini = dias[0], fim = dias[dias.length - 1];
 
+  const gravados: { tipo: string; titulo: string; inicio: string; fim: string; detalhe: string | null }[] = [];
   const sb = admin();
   if (sb) {
     const { data } = await sb.from("eventos_agenda")
       .select("tipo,titulo,inicio,fim,detalhe").lte("inicio", fim).gte("fim", ini);
-    for (const e of (data ?? []) as { tipo: string; titulo: string; inicio: string; fim: string; detalhe: string | null }[]) {
+    gravados.push(...((data ?? []) as typeof gravados));
+    for (const e of gravados) {
       for (const d of dias) {
         if (e.inicio <= d && e.fim >= d) porDia.get(d)!.push({ sigla: siglaDoEvento(e.tipo, e.detalhe), detalhe: e.titulo });
       }
@@ -45,6 +47,7 @@ async function marcasDosDias(dias: string[]): Promise<Map<string, Marca[]>> {
     const { a, m } = partes(`${ym}-01`);
     for (const e of eventosDoMes(a, m, ctx)) {
       if (e.campanha) continue;
+      if (e.id.startsWith("phd:evento:") && gravados.some((x) => mesmoEvento(e, x))) continue;
       for (const d of dias) {
         if (e.inicio <= d && e.fim >= d) porDia.get(d)!.push({ sigla: siglaDoEvento(e.tipo, e.detalhe), detalhe: e.titulo });
       }

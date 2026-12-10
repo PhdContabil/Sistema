@@ -811,6 +811,27 @@ export function getFeriasAVencer(params: { cnpj?: string; dias?: number } = {}):
   return get<FeriasAVencerResponse>(`/rh/ferias-a-vencer${qs}`);
 }
 
+/** GET /rh/ferias/funcionario/{empresa}/{func}: períodos (com saldo), recibos pagos e programações. */
+export interface FeriasFuncionarioResponse {
+  funcionario?: { codigoempresa: number; codigofunccontr: number; nomefunc: string };
+  periodos: {
+    datainicial: string; datafinal: string; sitperiodo: number; diasjapagos: number; diasabono: number;
+    datalimpgto: string | null; direito: number; programado: number; saldo: number;
+  }[];
+  recibos: {
+    datainicial: string; gozo: boolean; datainicialferias: string; datafinalferias: string;
+    diasferias: number; diasabono: number; datapgto: string | null;
+  }[];
+  programacoes: {
+    id: string | number; datainicial: string; inicprogferias: string; fimprogferias: string;
+    diasferias: number; diasabono: number; datapgto: string | null; calculada: boolean;
+  }[];
+}
+
+export function getFeriasFuncionario(codigoempresa: number, codigofunccontr: number): Promise<FeriasFuncionarioResponse> {
+  return get<FeriasFuncionarioResponse>(`/rh/ferias/funcionario/${codigoempresa}/${codigofunccontr}`);
+}
+
 // ------------------------------------------------- RH / programação de férias
 // POST/PATCH/DELETE /rh/ferias/programacao (escrita só nas empresas 725, 893
 // e 128). Padrão do Núcleo: dry_run explícito; Idempotency-Key no POST.
