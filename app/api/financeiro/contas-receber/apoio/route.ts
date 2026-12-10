@@ -4,6 +4,7 @@ import { questor, erroQuestor } from "@/lib/financeiro/questor-pagar";
 
 export const dynamic = "force-dynamic";
 let cacheBanco: { em: number; json: unknown } | null = null;
+let cacheServ: { em: number; json: unknown } | null = null;
 
 /** GET ?tipo=banco | clientes&nome= — listas de apoio. */
 export async function GET(req: Request) {
@@ -24,6 +25,14 @@ export async function GET(req: Request) {
     const r = await questor("GET", "/financeiro/clientes", { query: { ...q, incluir_empresas: true } });
     if (r.status >= 300) return NextResponse.json({ error: erroQuestor(r.json) }, { status: 502 });
     return NextResponse.json(r.json);
+  }
+  if (p.get("tipo") === "servicos") {
+    if (cacheServ && Date.now() - cacheServ.em < 60 * 60_000) return NextResponse.json(cacheServ.json);
+    const r = await questor("GET", "/lookups/servicos", { query: { limit: 2000 } });
+    if (r.status >= 300) return NextResponse.json({ error: erroQuestor(r.json) }, { status: 502 });
+    const dados = ((r.json as { dados?: { codigo: number; descricao: string }[] }).dados ?? []).map((x) => ({ codigo: x.codigo, descricao: x.descricao })).sort((x, y) => x.descricao.localeCompare(y.descricao, "pt-BR"));
+    cacheServ = { em: Date.now(), json: { dados } };
+    return NextResponse.json(cacheServ.json);
   }
   return NextResponse.json({ error: "tipo inválido" }, { status: 400 });
 }

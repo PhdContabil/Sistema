@@ -38,6 +38,7 @@ export default function ContasReceber() {
   const [carregando, setCarregando] = useState(false);
   const [aberto, setAberto] = useState<Titulo | null>(null);
   const [novo, setNovo] = useState(false);
+  const [cobranca, setCobranca] = useState(false);
   const [bancos, setBancos] = useState<Banco[]>([]);
 
   async function carregar(p = pagina) {
@@ -81,7 +82,8 @@ export default function ContasReceber() {
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         {ABAS.map((a) => <button key={a.id} className={`btn ${aba === a.id ? "primary" : ""}`} onClick={() => setAba(a.id)}>{a.nome}</button>)}
         <span style={{ flex: 1 }} />
-        <button className="btn primary" onClick={() => setNovo(true)}>+ Título avulso</button>
+        <button className="btn" title="Título solto, sem nota REC e sem boleto" onClick={() => setNovo(true)}>Título sem boleto</button>
+        <button className="btn primary" onClick={() => setCobranca(true)}>+ Nova cobrança</button>
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <select className="search" style={{ flex: "0 0 auto" }} value={escritorio} onChange={(e) => setEscritorio(e.target.value)}>
@@ -146,6 +148,7 @@ export default function ContasReceber() {
       )}
 
       {aberto && <Detalhe t={aberto} bancos={bancos} liberado={!!d?.gravacaoLiberada} fechar={(mudou) => { setAberto(null); if (mudou) void carregar(); }} />}
+      {cobranca && <NovaCobranca escritorio={escritorio} liberado={!!d?.gravacaoLiberada} fechar={(mudou) => { setCobranca(false); if (mudou) void carregar(); }} />}
       {novo && <NovoTitulo receitas={d?.receitas ?? []} escritorio={escritorio} liberado={!!d?.gravacaoLiberada} fechar={(mudou) => { setNovo(false); if (mudou) void carregar(); }} />}
     </div>
   );
@@ -233,12 +236,16 @@ function Detalhe({ t, bancos, liberado, fechar }: { t: Titulo; bancos: Banco[]; 
         <div><span style={{ opacity: 0.6 }}>Conta caixa</span><br />{t.conta_caixa ?? "—"}</div>
       </div>
       <div style={{ fontSize: 13 }}><span style={{ opacity: 0.6 }}>Descrição</span><br />{t.descricao}</div>
-      {t.linha_digitavel && (
-        <div style={{ fontSize: 13 }}><span style={{ opacity: 0.6 }}>Boleto · nosso número {t.nosso_numero}</span><br />
-          <code style={{ userSelect: "all" }}>{t.linha_digitavel}</code> <button className="btn" onClick={() => void navigator.clipboard.writeText(t.linha_digitavel!.replace(/\D/g, ""))}>Copiar</button>
-          <div style={{ fontSize: 11, opacity: 0.6 }}>Linha digitável calculada pelo código de barras: confira com o boleto antes de enviar ao cliente.</div>
+      {t.linha_digitavel ? (
+        <div style={{ fontSize: 13, display: "grid", gap: 6 }}><span style={{ opacity: 0.6 }}>Boleto · nosso número {t.nosso_numero} · {t.conta_caixa ?? ""}</span>
+          <code style={{ userSelect: "all", fontSize: 13 }}>{t.linha_digitavel}</code>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <a className="btn primary" href={`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}/boleto?formato=pdf&escritorio=${t.escritorio}`} target="_blank" rel="noreferrer">Abrir boleto (PDF)</a>
+            <button className="btn" onClick={() => void navigator.clipboard.writeText(t.linha_digitavel!.replace(/\D/g, ""))}>Copiar linha digitável</button>
+          </div>
+          <div style={{ fontSize: 11, opacity: 0.65 }}>Boleto novo só é aceito pelo banco depois da remessa de cobrança, que continua sendo feita pelo FIN. Boleto em PDF disponível para Itaú e Santander.</div>
         </div>
-      )}
+      ) : t.saldo > 0 ? <div style={{ fontSize: 12, opacity: 0.7 }}>Título sem boleto (lançado sem nota/faturamento).</div> : null}
 
       <div>
         <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Baixas ({t.baixas.length})</div>
@@ -352,8 +359,8 @@ function NovoTitulo({ receitas, escritorio, liberado, fechar }: { receitas: { co
   }
 
   return (
-    <Modal titulo="Novo título avulso" fechar={() => fechar(mudou)}>
-      <div style={{ fontSize: 12, opacity: 0.7 }}>Título sem nota e sem boleto (reembolso de taxa, serviço variável…).</div>
+    <Modal titulo="Título sem boleto (avulso)" fechar={() => fechar(mudou)}>
+      <div className="banner" style={{ fontSize: 12 }}>Este título NÃO gera nota REC nem boleto. Para cobrar o cliente com boleto, use <b>+ Nova cobrança</b>.</div>
       <label style={campo}>Cliente (código, nome ou CNPJ)
         {cliente
           ? <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><b>{cliente.codigocliente}</b> {cliente.nome} <button className="btn" onClick={() => { setCliente(null); setBusca(""); }}>Trocar</button></div>
@@ -391,6 +398,136 @@ function NovoTitulo({ receitas, escritorio, liberado, fechar }: { receitas: { co
         <button className="btn" disabled={ocupado} onClick={() => void salvar(true)}>Simular</button>
         <button className="btn primary" disabled={ocupado} onClick={() => void salvar(false)}>{liberado ? "Criar título" : "Criar (modo teste)"}</button>
       </div>
+    </Modal>
+  );
+}
+
+type Cli = { codigocliente: number; nome: string; inscrfederal?: string };
+
+/** Busca de cliente por código, nome ou CNPJ (o código exato ou um único resultado já seleciona). */
+function ClientePicker({ cliente, setCliente }: { cliente: Cli | null; setCliente: (c: Cli | null) => void }) {
+  const [busca, setBusca] = useState("");
+  const [lista, setLista] = useState<Cli[]>([]);
+  useEffect(() => {
+    if (busca.trim().length < 3 || cliente) return;
+    const tm = setTimeout(() => {
+      fetch(`/api/financeiro/contas-receber/apoio?tipo=clientes&nome=${encodeURIComponent(busca.trim())}`).then((r) => r.json()).then((j) => {
+        const ds = (j.dados ?? []) as Cli[]; setLista(ds);
+        const exato = ds.find((c) => String(c.codigocliente) === busca.trim());
+        if (exato) setCliente(exato); else if (ds.length === 1) setCliente(ds[0]);
+      }).catch(() => null);
+    }, 350);
+    return () => clearTimeout(tm);
+  }, [busca, cliente]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div style={{ display: "grid", gap: 6 }}>
+      <label style={campo}>Cliente (código, nome ou CNPJ) *
+        {cliente
+          ? <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><b>{cliente.codigocliente}</b> {cliente.nome} <button className="btn" onClick={() => { setCliente(null); setBusca(""); setLista([]); }}>Trocar</button></div>
+          : <input className="search" style={inp} value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="ex.: 413 ou NY ACADEMY" />}
+      </label>
+      {!cliente && lista.length > 0 && (
+        <div style={{ display: "grid", maxHeight: 180, overflow: "auto", border: "1px solid var(--border, #2a3756)", borderRadius: 8 }}>
+          {lista.slice(0, 20).map((c) => <button key={c.codigocliente} className="cd-link" style={{ textAlign: "left", padding: "6px 10px" }} onClick={() => setCliente(c)}>{c.codigocliente} · {c.nome}{c.inscrfederal ? ` · ${doc(c.inscrfederal)}` : ""}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Var = { codigoservicoescrit: number; servico: string; competencia: string; seqservvar: number; valor: number; observacao: string | null; documento: string | null };
+
+/** Nova cobrança: lança serviço variável (até 3x) e já fatura (nota REC + título + boleto). */
+function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; liberado: boolean; fechar: (mudou: boolean) => void }) {
+  const [cliente, setCliente] = useState<Cli | null>(null);
+  const [servicos, setServicos] = useState<{ codigo: number; descricao: string }[]>([]);
+  const [servBusca, setServBusca] = useState("");
+  const proxMes = (() => { const [a, m] = hoje().split("-").map(Number); return new Date(a, m, 1).toLocaleDateString("en-CA").slice(0, 7); })();
+  const [f, setF] = useState({ competencia: hoje().slice(0, 7), valor: "", parcelas: "1", vencimento: proxMes + "-10", descricao: "", faturar: true });
+  const [pend, setPend] = useState<Var[]>([]);
+  const [vencPend, setVencPend] = useState<Record<string, string>>({});
+  const [res, setRes] = useState<Record<string, unknown> | null>(null);
+  const [simOk, setSimOk] = useState(false);
+  const [erro, setErro] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [mudou, setMudou] = useState(false);
+  const serv = servicos.find((x) => `${x.codigo} - ${x.descricao}` === servBusca);
+
+  useEffect(() => { fetch("/api/financeiro/contas-receber/apoio?tipo=servicos").then((r) => r.json()).then((j) => setServicos(j.dados ?? [])).catch(() => null); }, []);
+  async function carregarPend(c = cliente) {
+    if (!c) return setPend([]);
+    const r = await fetch(`/api/financeiro/contas-receber/variaveis?codigocliente=${c.codigocliente}&situacao=pendente&escritorio=${escritorio}`).then((x) => x.json()).catch(() => ({}));
+    setPend(r.itens ?? []);
+  }
+  useEffect(() => { void carregarPend(); setSimOk(false); }, [cliente]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const mexe = (k: string, v: string | boolean) => { setF({ ...f, [k]: v }); setSimOk(false); };
+  async function lancar(simular: boolean) {
+    setErro("");
+    if (!cliente) return setErro("Escolha o cliente.");
+    if (!serv) return setErro("Escolha o serviço na lista.");
+    setOcupado(true);
+    try {
+      const r = await fetch("/api/financeiro/contas-receber/variaveis", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, codigoservicoescrit: serv.codigo, competencia: f.competencia, valor: num(f.valor), parcelas: Number(f.parcelas), vencimento: f.vencimento, descricao: f.descricao, escritorio: Number(escritorio), faturar: f.faturar, simular }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? "Erro.");
+      setRes(j);
+      if (simular) setSimOk(true); else if (j.simulado !== true) { setMudou(true); setSimOk(false); void carregarPend(); }
+    } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
+  }
+  async function faturar(competencia: string) {
+    if (!cliente) return;
+    setErro(""); setOcupado(true);
+    try {
+      const r = await fetch("/api/financeiro/contas-receber/faturar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, competencia, vencimento: vencPend[competencia] || undefined, escritorio: Number(escritorio) }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? "Erro.");
+      setRes(j); if (j.simulado !== true) { setMudou(true); void carregarPend(); }
+    } catch (e) { setErro((e as Error).message); } finally { setOcupado(false); }
+  }
+  const total = num(f.valor) * Number(f.parcelas);
+  const porComp = pend.reduce<Record<string, Var[]>>((a, v) => { (a[v.competencia] ??= []).push(v); return a; }, {});
+
+  return (
+    <Modal titulo="Nova cobrança" fechar={() => fechar(mudou)}>
+      <div style={{ fontSize: 12, opacity: 0.75 }}>Lança o serviço variável no Questor e, com "Faturar agora", já gera a nota REC, o título e o boleto de cada parcela.</div>
+      <ClientePicker cliente={cliente} setCliente={setCliente} />
+      <label style={campo}>Serviço *
+        <input className="search" style={inp} list="cr-servicos" value={servBusca} onChange={(e) => { setServBusca(e.target.value); setSimOk(false); }} placeholder="Digite para buscar (ex.: Regularização, Acordo de Dívidas)" />
+        <datalist id="cr-servicos">{servicos.map((x) => <option key={x.codigo} value={`${x.codigo} - ${x.descricao}`} />)}</datalist>
+      </label>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 14 }}>
+        <label style={campo}>Competência (1ª parcela)<input className="search" style={inp} type="month" value={f.competencia} onChange={(e) => mexe("competencia", e.target.value)} /></label>
+        <label style={campo}>Valor de cada parcela (R$) *<input className="search" style={inp} value={f.valor} onChange={(e) => mexe("valor", e.target.value)} placeholder="0,00" /></label>
+        <label style={campo}>Parcelas
+          <select className="search" style={inp} value={f.parcelas} onChange={(e) => mexe("parcelas", e.target.value)}><option value="1">À vista</option><option value="2">2x</option><option value="3">3x</option></select>
+        </label>
+        <label style={campo}>{Number(f.parcelas) > 1 ? "1º vencimento *" : "Vencimento *"}<input className="search" style={inp} type="date" value={f.vencimento} onChange={(e) => mexe("vencimento", e.target.value)} /></label>
+      </div>
+      <label style={campo}>Descrição (vai na nota)<input className="search" style={inp} maxLength={180} value={f.descricao} onChange={(e) => mexe("descricao", e.target.value)} placeholder="ex.: Contabilidade retroativa" /></label>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={f.faturar} onChange={(e) => mexe("faturar", e.target.checked)} /> Faturar agora (gera nota REC, título e boleto)</label>
+      {num(f.valor) > 0 && <div style={{ fontSize: 12, opacity: 0.8 }}>{Number(f.parcelas) > 1 ? `${f.parcelas} parcelas de ${brl(num(f.valor))} = ${brl(total)}, uma por mês, mesmo dia de vencimento.` : `Total ${brl(total)}.`}</div>}
+      {erro && <div className="banner error">{erro}</div>}
+      <Resultado r={res} />
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <button className="btn" disabled={ocupado} onClick={() => void lancar(true)}>Simular</button>
+        <button className="btn primary" disabled={ocupado || !simOk} title={simOk ? "" : "Simule primeiro"} onClick={() => void lancar(false)}>{ocupado ? "Gravando…" : liberado ? (f.faturar ? "Lançar e faturar" : "Lançar") : "Lançar (modo teste)"}</button>
+      </div>
+
+      {cliente && Object.keys(porComp).length > 0 && (
+        <div style={{ borderTop: "1px solid var(--border, #2a3756)", paddingTop: 10, display: "grid", gap: 6 }}>
+          <div style={{ fontSize: 13, fontWeight: 600 }}>Variáveis pendentes de faturar deste cliente</div>
+          {Object.entries(porComp).sort().map(([comp, vs]) => (
+            <div key={comp} style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", fontSize: 13, flexWrap: "wrap" }}>
+              <span><b>{comp.split("-").reverse().join("/")}</b> · {vs.map((v) => `${v.servico} ${brl(v.valor)}${v.observacao ? ` (${v.observacao})` : ""}`).join("; ")}</span>
+              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <input className="search" type="date" title="Vencimento do boleto (obrigatório se o lançamento foi feito fora do Núcleo)" value={vencPend[comp] ?? ""} onChange={(e) => setVencPend({ ...vencPend, [comp]: e.target.value })} />
+                <button className="btn" disabled={ocupado} onClick={() => void faturar(comp)}>Faturar {comp.split("-").reverse().join("/")}</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </Modal>
   );
 }
