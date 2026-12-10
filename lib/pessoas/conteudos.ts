@@ -128,7 +128,7 @@ export const AREAS: AreaPessoas[] = [
       { id: "plr", titulo: "PLR", resumo: "Participação nos lucros e resultados.", pendente: true },
       { id: "outros", titulo: "Outros", resumo: "Demais itens de remuneração.", pendente: true },
       // Só aparece depois que a vaga surpresa é divulgada (premioLiberado).
-      { id: "premio-fim-de-ano", titulo: "Prêmio de fim de ano 2026", resumo: "Seu vale-presente da PHD e a mensagem de agradecimento.", especial: "premio" },
+      { id: "premio-fim-de-ano", titulo: "Prêmio 2026", resumo: "Seu vale-presente da PHD e a mensagem de agradecimento.", especial: "premio" },
     ],
   },
   {
