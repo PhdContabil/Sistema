@@ -41,6 +41,14 @@ export default function ContasReceber() {
   const [cobranca, setCobranca] = useState(false);
   const [bancos, setBancos] = useState<Banco[]>([]);
 
+  async function excluirLinha(t: Titulo) {
+    if (!window.confirm(`Excluir o título ${t.documento} de ${t.cliente}? Só funciona sem baixa e sem nota.`)) return;
+    const r = await fetch(`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}?escritorio=${t.escritorio}`, { method: "DELETE" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) { window.alert(j.error ?? j.detail ?? "Não foi possível excluir."); return; }
+    void carregar();
+  }
+
   async function carregar(p = pagina) {
     setCarregando(true);
     const q = new URLSearchParams({ escritorio, pagina: String(p), limite: "100", situacao: aba === "vencido" ? "aberto" : aba === "perda" ? "recebido" : aba });
@@ -119,7 +127,7 @@ export default function ContasReceber() {
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead><tr style={{ textAlign: "left", color: "var(--muted)" }}>
-              {["Vencimento", "Cliente", "Documento", "Competência", "Valor", "Saldo atualizado", "Situação"].map((h, i) => <th key={h} style={{ padding: "6px 8px", fontWeight: 500, textAlign: i >= 4 && i <= 5 ? "right" : "left" }}>{h}</th>)}
+              {["Vencimento", "Cliente", "Documento", "Competência", "Valor", "Saldo atualizado", "Situação", "Ações"].map((h, i) => <th key={h} style={{ padding: "6px 8px", fontWeight: 500, textAlign: i >= 4 && i <= 5 ? "right" : "left" }}>{h}</th>)}
             </tr></thead>
             <tbody>
               {d.titulos.filter((t) => aba !== "perda" || t.status === "PERDA" || t.baixas.some((b) => b.tipo === "PERDA")).map((t) => {
@@ -133,10 +141,14 @@ export default function ContasReceber() {
                     <td style={{ padding: "7px 8px", textAlign: "right" }}>{brl(t.valor_original)}</td>
                     <td style={{ padding: "7px 8px", textAlign: "right" }}>{t.saldo > 0 ? brl(t.saldo_atualizado) : "—"}</td>
                     <td style={{ padding: "7px 8px", color: COR[st] ?? "inherit", fontWeight: 600 }}>{st === "VENCIDO" ? `Vencido · ${t.dias_atraso} d` : st.charAt(0) + st.slice(1).toLowerCase()}</td>
+                    <td style={{ padding: "4px 8px", whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
+                      {t.linha_digitavel && <a className="btn" style={{ padding: "3px 10px", fontSize: 12 }} title="Abrir boleto em PDF" href={`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}/boleto?formato=pdf&escritorio=${t.escritorio}`} target="_blank" rel="noreferrer">Boleto</a>}{" "}
+                      {!t.baixas.length && <button className="btn" style={{ padding: "3px 10px", fontSize: 12 }} title="Excluir título" onClick={() => void excluirLinha(t)}>Excluir</button>}
+                    </td>
                   </tr>
                 );
               })}
-              {!d.titulos.length && <tr><td colSpan={7} style={{ padding: 12, opacity: 0.7 }}>Nenhum título encontrado.</td></tr>}
+              {!d.titulos.length && <tr><td colSpan={8} style={{ padding: 12, opacity: 0.7 }}>Nenhum título encontrado.</td></tr>}
             </tbody>
           </table>
           <div style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "flex-end", marginTop: 8, fontSize: 13 }}>
