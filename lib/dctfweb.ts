@@ -48,7 +48,7 @@ const COLUNAS = "id, cnpj, razao_social, codigoempresa, competencia, situacao, t
   + "debito_folha, debito_reinf, origem, valor_guia, nao_transmitir, transmitida_em, transmissao_erro, ultima_consulta";
 
 export const validarCompetencia = (c: string | null | undefined): string => {
-  if (!c || !/^\d{4}-(0[1-9]|1[0-2])$/.test(c)) throw new Error("Competência inválida (use AAAA-MM).");
+  if (!c || !/^\d{4}-(0[1-9]|1[0-3])$/.test(c)) throw new Error("Competência inválida (use AAAA-MM; AAAA-13 = 13º salário).");
   return c;
 };
 
@@ -90,7 +90,12 @@ async function atualizar(id: number, campos: Record<string, unknown>) {
  */
 export async function sincronizarObrigadas(competencia: string) {
   const [ano, mes] = validarCompetencia(competencia).split("-").map(Number);
-  const { dados } = await getDctfwebObrigadas({ ano, mes });
+  let dados: Awaited<ReturnType<typeof getDctfwebObrigadas>>["dados"] = [];
+  try { dados = (await getDctfwebObrigadas({ ano, mes })).dados; } catch (e) { if (mes !== 13) throw e; }
+  // 13º: se o Questor não tiver a lista do mês 13, usa quem é obrigada em dezembro
+  // (sem débito: o valor real vem da consulta à Receita).
+  let semDebito = false;
+  if (mes === 13 && !dados.length) { dados = (await getDctfwebObrigadas({ ano, mes: 12 })).dados; semDebito = true; }
   const agora = new Date().toISOString();
   const porCnpj = new Map<string, Record<string, unknown>>();
   for (const o of dados) {
@@ -99,7 +104,7 @@ export async function sincronizarObrigadas(competencia: string) {
     if (cnpj.length !== 14) continue;
     porCnpj.set(cnpj, {
       cnpj, competencia, razao_social: o.nome, codigoempresa: o.codigoempresa, obrigada: true,
-      debito: o.debito_apurado ?? null, debito_folha: o.total_folha ?? null, debito_reinf: o.total_reinf ?? null,
+      ...(semDebito ? {} : { debito: o.debito_apurado ?? null, debito_folha: o.total_folha ?? null, debito_reinf: o.total_reinf ?? null }),
       updated_at: agora,
     });
   }
@@ -122,7 +127,7 @@ export async function sincronizarObrigadas(competencia: string) {
   // aproveita para atualizar os grupos de processamento (como no app antigo)
   let grupos: { recebidos?: number; erro?: string };
   try { grupos = await atualizarGrupos(); } catch (e) { grupos = { erro: e instanceof Error ? e.message : String(e) }; }
-  return { competencia, recebidas: dados.length, gravadas: rows.length, removidas: sairam.length, grupos };
+  return { competencia, recebidas: dados.length, gravadas: rows.length, removidas: sairam.length, grupos, ...(semDebito ? { aviso: "O Questor não trouxe o 13º: a lista veio das obrigadas de dezembro, sem débito. Consulte na Receita para ver a situação e o valor." } : {}) };
 }
 
 // ------------------------------------------------------------ SERPRO base
@@ -171,7 +176,8 @@ async function pedir(s: Sessao, cnpj: string, metodo: "Consultar" | "Emitir" | "
 
 const periodo = (competencia: string) => {
   const [ano, mes] = competencia.split("-");
-  return { categoria: 40, anoPA: ano, mesPA: mes };
+  // 40 = geral mensal; 41 = 13º salário (anual, sem mês)
+  return mes === "13" ? { categoria: 41, anoPA: ano } : { categoria: 40, anoPA: ano, mesPA: mes };
 };
 
 async function xmlDaDeclaracao(s: Sessao, l: LinhaDctf) {
@@ -198,6 +204,8 @@ export async function consultar(id: number, s?: Sessao) {
     await atualizar(id, {
       situacao, tem_recibo: situacao === "transmitida", ultima_consulta: agora,
       ...(origem != null ? { origem } : {}), ...(valor_guia != null ? { valor_guia } : {}),
+      // 13º sem débito do Questor: o valor da Receita vira o débito (libera a transmissão)
+      ...(l.competencia.endsWith("-13") && l.debito == null && valor_guia != null ? { debito: valor_guia } : {}),
     });
     return { ok: true, id, situacao, origem, valor_guia };
   } catch (e) {
