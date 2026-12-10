@@ -154,7 +154,7 @@ export default function ContasReceber() {
 function Modal({ titulo, fechar, children }: { titulo: string; fechar: () => void; children: React.ReactNode }) {
   return (
     <div onClick={fechar} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", display: "grid", placeItems: "center", zIndex: 50, padding: 16 }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--surface, #111a2e)", border: "1px solid var(--border, #2a3756)", borderRadius: 14, padding: 18, width: "min(760px, 100%)", maxHeight: "90vh", overflow: "auto", display: "grid", gap: 12 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "var(--surface, #111a2e)", border: "1px solid var(--border, #2a3756)", borderRadius: 14, padding: 18, width: "min(760px, 100%)", maxHeight: "90vh", overflowY: "auto", overflowX: "hidden", boxSizing: "border-box", display: "grid", gap: 14 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><h3 style={{ margin: 0 }}>{titulo}</h3><button className="btn" onClick={fechar}>Fechar</button></div>
         {children}
       </div>
@@ -162,7 +162,8 @@ function Modal({ titulo, fechar, children }: { titulo: string; fechar: () => voi
   );
 }
 
-const campo: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 4, fontSize: 12, minWidth: 0 };
+const campo: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 6, fontSize: 12, minWidth: 0 };
+const inp: React.CSSProperties = { width: "100%", minWidth: 0, boxSizing: "border-box" };
 
 /** Resultado (simulação ou gravação) mostrado de forma curta. */
 function Resultado({ r }: { r: Record<string, unknown> | null }) {
@@ -270,19 +271,19 @@ function Detalhe({ t, bancos, liberado, fechar }: { t: Titulo; bancos: Banco[]; 
             <label><input type="radio" checked={tipo === "recebimento"} onChange={() => { setTipo("recebimento"); setSimOk(false); }} /> Recebimento</label>
             <label><input type="radio" checked={tipo === "perda"} onChange={() => { setTipo("perda"); setSimOk(false); }} /> Perda (não vai receber)</label>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8 }}>
-            <label style={campo}>Data<input className="search" type="date" value={f.data} onChange={(e) => { setF({ ...f, data: e.target.value }); setSimOk(false); }} /></label>
-            <label style={campo}>Valor (sem encargos)<input className="search" value={f.valor} onChange={(e) => { setF({ ...f, valor: e.target.value }); setSimOk(false); }} /></label>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
+            <label style={campo}>Data<input className="search" style={inp} type="date" value={f.data} onChange={(e) => { setF({ ...f, data: e.target.value }); setSimOk(false); }} /></label>
+            <label style={campo}>Valor (sem encargos)<input className="search" style={inp} value={f.valor} onChange={(e) => { setF({ ...f, valor: e.target.value }); setSimOk(false); }} /></label>
             {tipo === "recebimento" && (<>
-              <label style={campo}>Juros<input className="search" value={f.juros} onChange={(e) => { setF({ ...f, juros: e.target.value }); setSimOk(false); }} /></label>
-              <label style={campo}>Multa<input className="search" value={f.multa} onChange={(e) => { setF({ ...f, multa: e.target.value }); setSimOk(false); }} /></label>
-              <label style={campo}>Desconto<input className="search" value={f.desconto} onChange={(e) => { setF({ ...f, desconto: e.target.value }); setSimOk(false); }} /></label>
-              <label style={campo}>Tarifa<input className="search" value={f.tarifa} onChange={(e) => { setF({ ...f, tarifa: e.target.value }); setSimOk(false); }} /></label>
+              <label style={campo}>Juros<input className="search" style={inp} value={f.juros} onChange={(e) => { setF({ ...f, juros: e.target.value }); setSimOk(false); }} /></label>
+              <label style={campo}>Multa<input className="search" style={inp} value={f.multa} onChange={(e) => { setF({ ...f, multa: e.target.value }); setSimOk(false); }} /></label>
+              <label style={campo}>Desconto<input className="search" style={inp} value={f.desconto} onChange={(e) => { setF({ ...f, desconto: e.target.value }); setSimOk(false); }} /></label>
+              <label style={campo}>Tarifa<input className="search" style={inp} value={f.tarifa} onChange={(e) => { setF({ ...f, tarifa: e.target.value }); setSimOk(false); }} /></label>
             </>)}
           </div>
           {tipo === "recebimento" && (
             <label style={campo}>Conta bancária (onde o dinheiro entrou)
-              <select className="search" value={f.banco} onChange={(e) => { setF({ ...f, banco: e.target.value }); setSimOk(false); }}>
+              <select className="search" style={inp} value={f.banco} onChange={(e) => { setF({ ...f, banco: e.target.value }); setSimOk(false); }}>
                 <option value="">Selecione…</option>
                 {bancos.map((b) => <option key={b.codigoconta} value={b.codigoconta}>{b.nome} — {b.conta_bancaria}</option>)}
               </select>
@@ -299,10 +300,10 @@ function Detalhe({ t, bancos, liberado, fechar }: { t: Titulo; bancos: Banco[]; 
       {modo === "prorrogar" && (
         <div style={{ border: "1px solid var(--border, #2a3756)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 8 }}>
-            <label style={campo}>Novo vencimento<input className="search" type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} /></label>
-            <label style={campo}>Novo valor (opcional)<input className="search" placeholder={t.valor_original.toFixed(2).replace(".", ",")} value={f.novoValor} onChange={(e) => setF({ ...f, novoValor: e.target.value })} /></label>
+            <label style={campo}>Novo vencimento<input className="search" style={inp} type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} /></label>
+            <label style={campo}>Novo valor (opcional)<input className="search" style={inp} placeholder={t.valor_original.toFixed(2).replace(".", ",")} value={f.novoValor} onChange={(e) => setF({ ...f, novoValor: e.target.value })} /></label>
           </div>
-          <label style={campo}>Motivo *<input className="search" value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} /></label>
+          <label style={campo}>Motivo *<input className="search" style={inp} value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })} /></label>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
             <button className="btn" disabled={ocupado} onClick={() => void prorrogar(true)}>Simular</button>
             <button className="btn primary" disabled={ocupado} onClick={() => void prorrogar(false)}>{liberado ? "Salvar" : "Salvar (modo teste)"}</button>
@@ -356,26 +357,28 @@ function NovoTitulo({ receitas, escritorio, liberado, fechar }: { receitas: { co
       <label style={campo}>Cliente (código, nome ou CNPJ)
         {cliente
           ? <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><b>{cliente.codigocliente}</b> {cliente.nome} <button className="btn" onClick={() => { setCliente(null); setBusca(""); }}>Trocar</button></div>
-          : <input className="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="ex.: 56999 ou FOCASP" />}
+          : <input className="search" style={inp} value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="ex.: 56999 ou FOCASP" />}
       </label>
       {!cliente && clientes.length > 0 && (
         <div style={{ display: "grid", maxHeight: 180, overflow: "auto", border: "1px solid var(--border, #2a3756)", borderRadius: 8 }}>
           {clientes.slice(0, 20).map((c) => <button key={c.codigocliente} className="cd-link" style={{ textAlign: "left", padding: "6px 10px" }} onClick={() => setCliente(c)}>{c.codigocliente} · {c.nome} · {doc(c.inscrfederal)}</button>)}
         </div>
       )}
-      <label style={campo}>Descrição *<input className="search" value={f.descricao} maxLength={200} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="ex.: Reembolso de taxa de abertura" /></label>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
-        <label style={campo}>Competência<input className="search" type="month" value={f.competencia} onChange={(e) => setF({ ...f, competencia: e.target.value })} /></label>
-        <label style={campo}>{Number(f.parcelas) > 1 ? "1º vencimento *" : "Vencimento *"}<input className="search" type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} /></label>
-        <label style={campo}>{Number(f.parcelas) > 1 ? "Valor total (R$) *" : "Valor (R$) *"}<input className="search" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} placeholder="0,00" /></label>
+      <label style={campo}>Descrição *<input className="search" style={inp} value={f.descricao} maxLength={200} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="ex.: Reembolso de taxa de abertura" /></label>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+        <label style={campo}>Competência<input className="search" style={inp} type="month" value={f.competencia} onChange={(e) => setF({ ...f, competencia: e.target.value })} /></label>
+        <label style={campo}>Conta de receita
+          <select className="search" style={inp} value={f.receita} onChange={(e) => setF({ ...f, receita: e.target.value })}>{receitas.map((r) => <option key={r.codigo} value={r.codigo}>{r.codigo} · {r.nome}</option>)}</select>
+        </label>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 14 }}>
+        <label style={campo}>{Number(f.parcelas) > 1 ? "Valor total (R$) *" : "Valor (R$) *"}<input className="search" style={inp} value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} placeholder="0,00" /></label>
         <label style={campo}>Parcelas
-          <select className="search" value={f.parcelas} onChange={(e) => setF({ ...f, parcelas: e.target.value })}>
+          <select className="search" style={inp} value={f.parcelas} onChange={(e) => setF({ ...f, parcelas: e.target.value })}>
             <option value="1">À vista</option><option value="2">2x</option><option value="3">3x</option>
           </select>
         </label>
-        <label style={campo}>Conta de receita
-          <select className="search" value={f.receita} onChange={(e) => setF({ ...f, receita: e.target.value })}>{receitas.map((r) => <option key={r.codigo} value={r.codigo}>{r.codigo} · {r.nome}</option>)}</select>
-        </label>
+        <label style={campo}>{Number(f.parcelas) > 1 ? "1º vencimento *" : "Vencimento *"}<input className="search" style={inp} type="date" value={f.vencimento} onChange={(e) => setF({ ...f, vencimento: e.target.value })} /></label>
       </div>
       {Number(f.parcelas) > 1 && num(f.valor) > 0 && f.vencimento && (
         <div style={{ fontSize: 12, opacity: 0.8 }}>
