@@ -53,7 +53,7 @@ const dataBR = (iso: string | null) => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "—";
 };
 const dataHora = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
-const compBR = (c: string | null) => (c ? `${c.slice(5, 7)}/${c.slice(0, 4)}` : "—");
+const compBR = (c: string | null) => (c ? (c.endsWith("-13") ? `13º/${c.slice(0, 4)}` : `${c.slice(5, 7)}/${c.slice(0, 4)}`) : "—");
 const brl = (v: number | null) => (v == null ? "—" : `R$ ${formatBRL(Number(v))}`);
 const revisar = (l: Linha) => l.situacao === "transmitida" && divergente(l.debito, l.valor_guia);
 
@@ -149,7 +149,10 @@ function Declaracoes() {
 
   const opcoesCompetencia = useMemo(() => {
     const padrao = competenciaPadrao();
-    return [...new Set([padrao, ...competencias])].sort().reverse();
+    // 13º salário do ano (vence em dezembro): aparece a partir de novembro
+    const d = new Date();
+    const treze = d.getMonth() >= 10 ? [`${d.getFullYear()}-13`] : [];
+    return [...new Set([padrao, ...treze, ...competencias])].sort().reverse();
   }, [competencias]);
 
   const filtrados = useMemo(() => {
@@ -194,7 +197,7 @@ function Declaracoes() {
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error);
-      setMsg(`Obrigadas de ${compBR(comp)} sincronizadas com o Questor: ${j.gravadas} empresa(s).`);
+      setMsg(`Obrigadas de ${compBR(comp)} sincronizadas com o Questor: ${j.gravadas} empresa(s).${j.aviso ? ` ${j.aviso}` : ""}`);
       await carregar(comp);
     } catch (e) {
       setMsg(`Falha ao sincronizar: ${e instanceof Error ? e.message : "erro"}`);
