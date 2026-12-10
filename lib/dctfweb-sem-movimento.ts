@@ -50,6 +50,7 @@ export async function definirAmbiente(ambiente: number, por: string) {
 /** Tela: registros da competência + todas as empresas que seguem sem movimento. */
 export async function listarSemMovimento(competencia: string) {
   validarCompetencia(competencia);
+  if (competencia.endsWith("-13")) throw new Error("Sem movimento (R-2099) não se aplica ao 13º salário.");
   const { data, error } = await db().from(T).select("*").or(`competencia.eq.${competencia},ativa.eq.true`).order("razao_social");
   if (error) throw new Error(error.message);
   const contagem = async (c: string) => (await db().from("dctfweb").select("id", { count: "exact", head: true }).eq("competencia", c)).count ?? 0;
@@ -63,6 +64,7 @@ export async function listarSemMovimento(competencia: string) {
  */
 export async function apontar(competencia: string, por: string) {
   validarCompetencia(competencia);
+  if (competencia.endsWith("-13")) throw new Error("Sem movimento (R-2099) não se aplica ao 13º salário.");
   const anterior = competenciaAnterior(competencia);
   await sincronizarObrigadas(anterior);
   await sincronizarObrigadas(competencia);
