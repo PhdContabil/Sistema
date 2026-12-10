@@ -13,6 +13,7 @@ import { gerarPdfTermo, nomeArquivoTermo } from "./confissao-divida-pdf";
 const LIMITE_LISTA = 100;
 
 export interface DebitoEmpresa { qtd: number; original: number; atualizado: number }
+interface SocioQ { nome: string; cpf: string; endereco: string }
 export interface TermoSalvo { id: number; criado_em: string; criado_por: string; devedor_nome: string; total: number; pct: number; parcelas: number; empresas_qtd: number }
 const brl = (v: number) => formatBRL(Math.round(v * 100));
 const centavosTxt = (v: number) => v.toFixed(2).replace(".", ",");
@@ -40,6 +41,7 @@ export default function ConfissaoDivida({
   const [pct, setPct] = useState("30");
   const [parcelas, setParcelas] = useState("10");
   const [devedor, setDevedor] = useState<Devedor>({ nome: "", nacionalidade: "", profissao: "", endereco: "" });
+  const [socios, setSocios] = useState<SocioQ[]>([]);
   const [devTocado, setDevTocado] = useState(false);
   const [testemunhas, setTestemunhas] = useState<[string, string]>(["", ""]);
   const [dataIso, setDataIso] = useState(dataDeHoje());
@@ -86,7 +88,11 @@ export default function ConfissaoDivida({
     try {
       const r = await fetch(`/api/financeiro/confissao-divida/devedor?codigoempresa=${cod}`);
       const j = await r.json();
-      if (r.ok && j.nome) setDevedor((d) => (d.nome ? d : { ...d, nome: String(j.nome) }));
+      if (!r.ok) return;
+      const lista = (j.socios ?? []) as SocioQ[];
+      setSocios(lista);
+      const s = lista[0];
+      if (s) setDevedor((d) => (d.nome ? d : { ...d, nome: s.nome, endereco: d.endereco || s.endereco }));
     } catch { /* sem sugestão: a pessoa digita */ }
   }
 
@@ -295,8 +301,16 @@ export default function ConfissaoDivida({
 
           <section className="cd-passo">
             <h2><span className="cd-n">4</span>Devedor, testemunhas e data</h2>
-            <p className="cd-dica">O nome do devedor é sugerido pelo primeiro sócio da primeira empresa marcada. Os demais campos são digitados.</p>
+            <p className="cd-dica">O devedor é sugerido pelo primeiro sócio da primeira empresa marcada{socios.length > 1 ? "; como há mais de um sócio, escolha abaixo qual usar" : ""}. Confira o endereço e preencha nacionalidade e profissão.</p>
             <div className="cd-pilha">
+              {socios.length > 1 && (
+                <label className="cd-campo">Sócio (puxa nome e endereço do Questor)
+                  <select className="search" value={socios.findIndex((x) => x.nome === devedor.nome)} onChange={(e) => { const s = socios[Number(e.target.value)]; if (s) { setDevTocado(true); setDevedor((d) => ({ ...d, nome: s.nome, endereco: s.endereco || d.endereco })); } }}>
+                    {socios.findIndex((x) => x.nome === devedor.nome) < 0 && <option value={-1}>(digitado)</option>}
+                    {socios.map((x, i) => <option key={i} value={i}>{x.nome}{x.cpf ? ` · CPF ${x.cpf}` : ""}</option>)}
+                  </select>
+                </label>
+              )}
               <label className="cd-campo">Nome do devedor<input className="search" value={devedor.nome} onChange={(e) => campoDev("nome")(e.target.value)} /></label>
               <div className="cd-duas">
                 <label className="cd-campo">Nacionalidade<input className="search" placeholder="brasileiro(a)" value={devedor.nacionalidade} onChange={(e) => campoDev("nacionalidade")(e.target.value)} /></label>

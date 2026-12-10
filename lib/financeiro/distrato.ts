@@ -26,7 +26,9 @@ export function servicosDoDistrato(todos: ServicoContrato[]): ServicoContrato[] 
   let corte = "";
   if (ultimo) { const [a, m] = ultimo.split("-").map(Number); const d = new Date(a, m - 3, 1); corte = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; }
   const vistos = new Set<string>();
-  return todos.filter((s) => !s.competfinalvalid || s.competfinalvalid.slice(0, 7) >= corte)
+  // Reajuste de preço vira duas linhas do mesmo serviço (a antiga encerrada e a nova vigente): fica a mais recente.
+  const ordenados = [...todos].sort((x, y) => (x.competfinalvalid ? 1 : 0) - (y.competfinalvalid ? 1 : 0) || String(y.competfinalvalid ?? "").localeCompare(String(x.competfinalvalid ?? "")));
+  return ordenados.filter((s) => !s.competfinalvalid || s.competfinalvalid.slice(0, 7) >= corte)
     .filter((s) => { const k = s.descricao.trim().toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; });
 }
 
