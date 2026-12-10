@@ -9,6 +9,8 @@ interface Cliente {
   codigocliente: number; codigoempresa: number | null; cnpj: string; razao: string; titulos: Titulo[]; totais: { qtd: number; valor_original: number; valor_atualizado: number };
   /** Bloqueio no Gerenciador de Empresas do Questor (situacaomodulo 2/3), por módulo. */
   escritorio?: number;
+  /** Unidade dentro do escritório 1 (CONTABIL ou DIGITAL), quando a API informar. */
+  unidade?: string | null;
   bloqueado?: boolean; bloqueado_desde?: string | null; bloqueado_por?: string | null; motivo?: string | null; modulos_bloqueados?: ModuloBloq[];
 }
 
@@ -28,7 +30,11 @@ const FAIXAS = [
 type Ordem = "valor" | "atraso" | "nome" | "qtd";
 type Doc = "todos" | "cnpj" | "cpf";
 type Bloq = "todos" | "sim" | "nao";
-const ESCRITORIOS: Record<number, string> = { 1: "PHD Contábil/Digital", 2: "PHD Negócios" };
+type Aba = "contabil" | "digital" | "negocios" | "todos";
+const ABAS: { id: Aba; nome: string }[] = [{ id: "contabil", nome: "PHD Contábil" }, { id: "digital", nome: "PHD Digital" }, { id: "negocios", nome: "PHD Negócios" }, { id: "todos", nome: "Todos" }];
+const NOME_UNIDADE: Record<Exclude<Aba, "todos">, string> = { contabil: "PHD Contábil", digital: "PHD Digital", negocios: "PHD Negócios" };
+const unidadeDe = (c: { escritorio?: number; unidade?: string | null }): Exclude<Aba, "todos"> => (c.escritorio ?? 1) === 2 ? "negocios" : String(c.unidade ?? "").toUpperCase() === "DIGITAL" ? "digital" : "contabil";
+const inicioAno = () => `${new Date().getFullYear()}-01-01`;
 const chave = (c: { escritorio?: number; codigocliente: number }) => `${c.escritorio ?? 1}-${c.codigocliente}`;
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -166,7 +172,10 @@ export default function Inadimplentes() {
   const [aberto, setAberto] = useState<string | null>(null);
   const [tipoDoc, setTipoDoc] = useState<Doc>("todos");
   const [bloq, setBloq] = useState<Bloq>("todos");
-  const [esc, setEsc] = useState<number>(0);
+  const [aba, setAba] = useState<Aba>("contabil");
+  // Vencimentos a partir de: na PHD Negócios começa no ano atual (cadastro antigo tinha cobranças de aluguel); nas demais, sem limite.
+  const [desde, setDesde] = useState("");
+  const trocarAba = (a: Aba) => { setAba(a); setDesde(a === "negocios" ? inicioAno() : ""); };
   const [grupoBusca, setGrupoBusca] = useState("");
   const [grupos, setGrupos] = useState<Record<string, string[]>>({});
   const [gruposEm, setGruposEm] = useState<string | null>(null);
@@ -202,21 +211,21 @@ export default function Inadimplentes() {
 
   // Só títulos vencidos; a faixa vale pelo título mais atrasado do cliente.
   const linhas = useMemo(() => clientes.map((c) => {
-    const tit = c.titulos.filter((t) => t.dias_atraso > 0).sort((a, b) => b.dias_atraso - a.dias_atraso);
+    const tit = c.titulos.filter((t) => t.dias_atraso > 0 && (!desde || t.vencimento.slice(0, 10) >= desde)).sort((a, b) => b.dias_atraso - a.dias_atraso);
     return {
       ...c, tit, maior: tit[0]?.dias_atraso ?? 0,
       original: tit.reduce((s, t) => s + t.valor_original, 0), atualizado: tit.reduce((s, t) => s + t.valor_atualizado, 0),
       multa: tit.reduce((s, t) => s + (t.multa ?? 0), 0), juros: tit.reduce((s, t) => s + (t.juros ?? 0), 0),
     };
-  }).filter((c) => c.tit.length), [clientes]);
+  }).filter((c) => c.tit.length), [clientes, desde]);
 
   const porDoc = useMemo(() => linhas.filter((c) => {
     const n = c.cnpj.replace(/\D/g, "").length;
     return (tipoDoc === "todos" || (tipoDoc === "cnpj" ? n === 14 : n === 11))
       && (bloq === "todos" || (bloq === "sim" ? !!c.bloqueado : !c.bloqueado))
-      && (!esc || (c.escritorio ?? 1) === esc)
+      && (aba === "todos" || unidadeDe(c) === aba)
       && (!grupo || (grupos[c.cnpj.replace(/\D/g, "")] ?? []).includes(grupo));
-  }), [linhas, tipoDoc, grupo, grupos, bloq, esc]);
+  }), [linhas, tipoDoc, grupo, grupos, bloq, aba]);
 
   // Grupos com inadimplentes (para a lista de grupos), do maior para o menor.
   const listaGrupos = useMemo(() => {
@@ -248,7 +257,7 @@ export default function Inadimplentes() {
   function exportar() {
     const cab = ["Escritório", "Cód. empresa", "Razão social", "CNPJ/CPF", "Bloqueado", "Documento", "Descrição", "Competência", "Vencimento", "Dias de atraso", "Valor original", "Multa", "Juros", "Valor atualizado"];
     const v = (n: number) => n.toFixed(2).replace(".", ",");
-    const linhasCsv = visiveis.flatMap((c) => c.tit.map((t) => [ESCRITORIOS[c.escritorio ?? 1], c.codigoempresa ?? "", c.razao, doc(c.cnpj), c.bloqueado ? "Sim" : "Não", t.documento, t.descricao, t.competencia, dt(t.vencimento), t.dias_atraso, v(t.valor_original), v(t.multa ?? 0), v(t.juros ?? 0), v(t.valor_atualizado)]));
+    const linhasCsv = visiveis.flatMap((c) => c.tit.map((t) => [NOME_UNIDADE[unidadeDe(c)], c.codigoempresa ?? "", c.razao, doc(c.cnpj), c.bloqueado ? "Sim" : "Não", t.documento, t.descricao, t.competencia, dt(t.vencimento), t.dias_atraso, v(t.valor_original), v(t.multa ?? 0), v(t.juros ?? 0), v(t.valor_atualizado)]));
     const csv = [cab, ...linhasCsv].map((l) => l.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
@@ -267,6 +276,11 @@ export default function Inadimplentes() {
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
+        {ABAS.map((a) => <button key={a.id} className={aba === a.id ? "btn primary" : "btn"} onClick={() => trocarAba(a.id)}>{a.nome}</button>)}
+      </div>
+      {aba === "digital" && !clientes.some((c) => unidadeDe(c) === "digital") && <div className="banner" style={{ fontSize: 12 }}>A separação Contábil × Digital ainda não vem do Questor; por enquanto os clientes da Digital aparecem em PHD Contábil.</div>}
+      {aba === "negocios" && desde && <div style={{ fontSize: 12, color: "var(--muted)" }}>PHD Negócios: mostrando vencimentos a partir de {dt(desde)} (antes disso o cadastro tinha cobranças de aluguel). Mude em "Vencimentos desde".</div>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
         <Card r="Clientes inadimplentes" v={String(tot.clientes)} s={`${tot.titulos} título(s) vencido(s) · ${tot.bloqueados} bloqueado(s) no Questor`} />
         <Card r="Valor original" v={brl(tot.original)} />
@@ -292,10 +306,10 @@ export default function Inadimplentes() {
           <option value="sim">Só bloqueados</option>
           <option value="nao">Só não bloqueados</option>
         </select>
-        <select className="search" style={{ flex: "0 0 auto" }} value={esc} onChange={(e) => setEsc(Number(e.target.value))}>
-          <option value={0}>Todos os escritórios</option>
-          {Object.entries(ESCRITORIOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
+        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: "var(--muted)" }}>Vencimentos desde
+          <input className="search" type="date" style={{ flex: "0 0 auto" }} value={desde} onChange={(e) => setDesde(e.target.value)} />
+          {desde && <button className="btn" style={{ padding: "3px 10px", fontSize: 12 }} onClick={() => setDesde("")}>Todos</button>}
+        </label>
         <span style={{ position: "relative", flex: "0 1 260px", minWidth: 0, display: "flex" }}>
           <input className="search" list="inad-lista-grupos" style={{ width: "100%", minWidth: 0 }} placeholder="Pesquisar grupo…" value={grupoBusca}
             title={gruposEm ? `Grupos importados em ${new Date(gruposEm).toLocaleDateString("pt-BR")}` : "Grupos ainda não importados"}
