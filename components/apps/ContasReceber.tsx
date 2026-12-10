@@ -527,7 +527,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
       </div>
       <label style={campo}>Descrição (vai na nota)<input className="search" style={inp} maxLength={180} value={f.descricao} onChange={(e) => mexe("descricao", e.target.value)} placeholder="ex.: Contabilidade retroativa" /></label>
       <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={f.faturar} onChange={(e) => mexe("faturar", e.target.checked)} /> Faturar agora (gera nota REC, título e boleto)</label>
-      {f.faturar && Number(f.parcelas) > 1 && <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={f.mesmaEmissao} onChange={(e) => mexe("mesmaEmissao", e.target.checked)} /> Mesma data de emissão (hoje) nas {f.parcelas} parcelas, para identificar o parcelamento</label>}
+      {f.faturar && Number(f.parcelas) > 1 && <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={f.mesmaEmissao} onChange={(e) => mexe("mesmaEmissao", e.target.checked)} /> Mesma data de emissão da 1ª parcela ({f.competencia.split("-").reverse().join("/")}) nas {f.parcelas} parcelas, para identificar o parcelamento</label>}
       {num(f.valor) > 0 && <div style={{ fontSize: 12, opacity: 0.8 }}>{Number(f.parcelas) > 1 ? `${f.parcelas} parcelas de ${brl(num(f.valor))} = ${brl(total)}, uma por mês, mesmo dia de vencimento.` : `Total ${brl(total)}.`}</div>}
       {erro && <div className="banner error">{erro}</div>}
       <Resultado r={res} />
