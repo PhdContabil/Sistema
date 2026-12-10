@@ -5,6 +5,7 @@ import { questor, erroQuestor } from "@/lib/financeiro/questor-pagar";
 export const dynamic = "force-dynamic";
 let cacheBanco: { em: number; json: unknown } | null = null;
 let cacheServ: { em: number; json: unknown } | null = null;
+let cacheServTodos: { em: number; json: unknown } | null = null;
 
 /** GET ?tipo=banco | clientes&nome= — listas de apoio. */
 export async function GET(req: Request) {
@@ -27,12 +28,17 @@ export async function GET(req: Request) {
     return NextResponse.json(r.json);
   }
   if (p.get("tipo") === "servicos") {
-    if (cacheServ && Date.now() - cacheServ.em < 60 * 60_000) return NextResponse.json(cacheServ.json);
-    const r = await questor("GET", "/lookups/servicos", { query: { limit: 2000 } });
+    // ?todos=1 traz o catálogo inteiro; padrão: só os serviços que o Financeiro faturou desde o início do ano passado.
+    const todos = p.get("todos") === "1";
+    const cache = todos ? cacheServTodos : cacheServ;
+    if (cache && Date.now() - cache.em < 60 * 60_000) return NextResponse.json(cache.json);
+    const desde = `${new Date().getFullYear() - 1}-01-01`;
+    const r = await questor("GET", "/lookups/servicos", { query: todos ? { limit: 2000 } : { limit: 2000, usados_desde: desde } });
     if (r.status >= 300) return NextResponse.json({ error: erroQuestor(r.json) }, { status: 502 });
     const dados = ((r.json as { dados?: { codigo: number; descricao: string }[] }).dados ?? []).map((x) => ({ codigo: x.codigo, descricao: x.descricao })).sort((x, y) => x.descricao.localeCompare(y.descricao, "pt-BR"));
-    cacheServ = { em: Date.now(), json: { dados } };
-    return NextResponse.json(cacheServ.json);
+    const novo = { em: Date.now(), json: { dados, filtrado: !todos } };
+    if (todos) cacheServTodos = novo; else cacheServ = novo;
+    return NextResponse.json(novo.json);
   }
   return NextResponse.json({ error: "tipo inválido" }, { status: 400 });
 }

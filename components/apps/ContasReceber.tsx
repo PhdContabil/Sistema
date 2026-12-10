@@ -442,6 +442,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
   const [cliente, setCliente] = useState<Cli | null>(null);
   const [servicos, setServicos] = useState<{ codigo: number; descricao: string }[]>([]);
   const [servBusca, setServBusca] = useState("");
+  const [servTodos, setServTodos] = useState(false);
   const proxMes = (() => { const [a, m] = hoje().split("-").map(Number); return new Date(a, m, 1).toLocaleDateString("en-CA").slice(0, 7); })();
   const [f, setF] = useState({ competencia: hoje().slice(0, 7), valor: "", parcelas: "1", vencimento: proxMes + "-10", descricao: "", faturar: true });
   const [pend, setPend] = useState<Var[]>([]);
@@ -453,7 +454,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
   const [mudou, setMudou] = useState(false);
   const serv = servicos.find((x) => `${x.codigo} - ${x.descricao}` === servBusca);
 
-  useEffect(() => { fetch("/api/financeiro/contas-receber/apoio?tipo=servicos").then((r) => r.json()).then((j) => setServicos(j.dados ?? [])).catch(() => null); }, []);
+  useEffect(() => { fetch(`/api/financeiro/contas-receber/apoio?tipo=servicos${servTodos ? "&todos=1" : ""}`).then((r) => r.json()).then((j) => setServicos(j.dados ?? [])).catch(() => null); }, [servTodos]);
   async function carregarPend(c = cliente) {
     if (!c) return setPend([]);
     const r = await fetch(`/api/financeiro/contas-receber/variaveis?codigocliente=${c.codigocliente}&situacao=pendente&escritorio=${escritorio}`).then((x) => x.json()).catch(() => ({}));
@@ -495,6 +496,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
       <label style={campo}>Serviço *
         <input className="search" style={inp} list="cr-servicos" value={servBusca} onChange={(e) => { setServBusca(e.target.value); setSimOk(false); }} placeholder="Digite para buscar (ex.: Regularização, Acordo de Dívidas)" />
         <datalist id="cr-servicos">{servicos.map((x) => <option key={x.codigo} value={`${x.codigo} - ${x.descricao}`} />)}</datalist>
+        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11, opacity: 0.8 }}><input type="checkbox" checked={servTodos} onChange={(e) => setServTodos(e.target.checked)} /> Mostrar todos os serviços do catálogo (padrão: só os usados pelo Financeiro)</label>
       </label>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 14 }}>
         <label style={campo}>Competência (1ª parcela)<input className="search" style={inp} type="month" value={f.competencia} onChange={(e) => mexe("competencia", e.target.value)} /></label>
