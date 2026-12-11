@@ -85,7 +85,7 @@ export const MODULES: ModuleDef[] = [
       { name: "Distrato", desc: "Distrato de prestação de serviços com os dados do Questor e os boletos em aberto, em PDF.", href: "/m/financeiro/distrato" },
       { name: "Controle de Inadimplentes", desc: "Clientes com honorários vencidos, com juros e multa, por faixa de atraso.", href: "/m/financeiro/inadimplentes" },
       { name: "Contas a Pagar", desc: "Faturas e boletos a pagar: lê o código de barras e mostra o que vence.", href: "/m/financeiro/contas-pagar" },
-      { name: "Régua de Cobrança", desc: "Cobrança automática dos inadimplentes por WhatsApp, com prévia, textos editáveis e histórico.", href: "/m/financeiro/regua-cobranca" },
+      { name: "Régua de Cobrança", desc: "Cobrança automática dos inadimplentes por WhatsApp, com prévia, textos editáveis e histórico.", href: "/m/financeiro/regua-cobranca", apenasTI: true },
       { name: "Contas a Receber", desc: "Títulos a receber do Questor: baixa, estorno, prorrogação e título avulso.", href: "/m/financeiro/contas-receber" },
       { name: "Fluxo de Caixa", desc: "Projeção de entradas e saídas por período." },
       { name: "Conciliação Bancária", desc: "Cruzamento automático de extratos." },
