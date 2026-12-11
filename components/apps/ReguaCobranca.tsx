@@ -6,7 +6,8 @@ type Nivel = "primeira" | "lembrete" | "bloqueio" | "encerramento";
 interface Config { ativo: boolean; intervalo: number; limite_dia: number; escritorios: number[]; textos: Record<Nivel, string> }
 interface Envio { id: number; data: string; escritorio: number; codigocliente: number; cliente: string; telefone: string | null; nivel: Nivel; qtd: number; valor: number; documentos: string; texto: string; status: string; erro: string | null; enviado_em: string | null }
 interface Pausa { escritorio: number; codigocliente: number; cliente: string; motivo: string; ate: string | null; criado_por: string }
-interface Dados { hoje: string; config: Config; padroes: Record<Nivel, string>; conexao: string; envios: Envio[]; pausas: Pausa[]; error?: string }
+interface Contato { escritorio: number; codigocliente: number; cliente: string; celular: string; atualizado_por: string }
+interface Dados { hoje: string; config: Config; padroes: Record<Nivel, string>; conexao: string; envios: Envio[]; pausas: Pausa[]; contatos: Contato[]; error?: string }
 
 const NOME_NIVEL: Record<Nivel, string> = { primeira: "1ª cobrança", lembrete: "Lembrete", bloqueio: "Aviso de bloqueio", encerramento: "Encerramento" };
 const STATUS: Record<string, { nome: string; cor: string }> = {
@@ -19,7 +20,11 @@ const dt = (s: string) => s.slice(0, 10).split("-").reverse().join("/");
 
 export default function ReguaCobranca() {
   const [d, setD] = useState<Dados | null>(null);
-  const [aba, setAba] = useState<"hoje" | "historico" | "pausados" | "config">("hoje");
+  const [aba, setAba] = useState<"hoje" | "historico" | "contatos" | "pausados" | "config">("hoje");
+  const [fCel, setFCel] = useState("");
+  const [fSit, setFSit] = useState("");
+  const [cel, setCel] = useState<Record<string, string>>({});
+  const [zap, setZap] = useState<{ nome: string; numero: string }[] | null>(null);
   const [cfg, setCfg] = useState<Config | null>(null);
   const [msg, setMsg] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -43,11 +48,31 @@ export default function ReguaCobranca() {
     } finally { setOcupado(false); }
   }
 
-  const hoje = useMemo(() => (d?.envios ?? []).filter((e) => e.data === d?.hoje), [d]);
-  const hist = useMemo(() => {
-    const b = busca.trim().toLowerCase();
-    return (d?.envios ?? []).filter((e) => !b || e.cliente?.toLowerCase().includes(b) || String(e.codigocliente) === b);
-  }, [d, busca]);
+  const filtrar = (l: Envio[]) => {
+    const b = busca.trim().toLowerCase(), c = fCel.replace(/\D/g, "");
+    return l.filter((e) => (!b || e.cliente?.toLowerCase().includes(b) || String(e.codigocliente) === b)
+      && (!c || String(e.telefone ?? "").replace(/\D/g, "").includes(c)) && (!fSit || e.status === fSit));
+  };
+  const hojeTodos = useMemo(() => (d?.envios ?? []).filter((e) => e.data === d?.hoje), [d]);
+  const hoje = useMemo(() => filtrar(hojeTodos), [hojeTodos, busca, fCel, fSit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hist = useMemo(() => filtrar((d?.envios ?? []).filter((e) => e.status !== "previa")), [d, busca, fCel, fSit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const semCelular = useMemo(() => {
+    const vistos = new Map<string, Envio>();
+    for (const e of d?.envios ?? []) if (e.status === "sem_telefone") { const k = `${e.escritorio}-${e.codigocliente}`; if (!vistos.has(k)) vistos.set(k, e); }
+    const ja = new Set((d?.contatos ?? []).map((c) => `${c.escritorio}-${c.codigocliente}`));
+    return [...vistos.values()].filter((e) => !ja.has(`${e.escritorio}-${e.codigocliente}`));
+  }, [d]);
+  const filtros = (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      <input className="search" placeholder="Cliente (código ou nome)" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ width: 240 }} />
+      <input className="search" placeholder="Celular" value={fCel} onChange={(e) => setFCel(e.target.value)} style={{ width: 150 }} />
+      <select className="search" value={fSit} onChange={(e) => setFSit(e.target.value)}>
+        <option value="">Situação: todas</option>
+        {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.nome}</option>)}
+      </select>
+      {(busca || fCel || fSit) && <button className="btn" style={{ padding: "3px 10px", fontSize: 12 }} onClick={() => { setBusca(""); setFCel(""); setFSit(""); }}>Limpar</button>}
+    </div>
+  );
   const cont = (l: Envio[], s: string) => l.filter((e) => e.status === s).length;
 
   if (!d) return <div style={{ opacity: 0.7 }}>Carregando…</div>;
@@ -100,23 +125,64 @@ export default function ReguaCobranca() {
       </div>
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", borderBottom: "1px solid var(--border)", paddingBottom: 8 }}>
-        {([["hoje", `Hoje (${hoje.length})`], ["historico", "Histórico"], ["pausados", `Pausados (${d.pausas.length})`], ["config", "Textos e configuração"]] as const).map(([id, nome]) =>
+        {([["hoje", `Hoje (${hojeTodos.length})`], ["historico", "Histórico"], ["contatos", `Contatos${semCelular.length ? ` (${semCelular.length} sem celular)` : ""}`], ["pausados", `Pausados (${d.pausas.length})`], ["config", "Textos e configuração"]] as const).map(([id, nome]) =>
           <button key={id} className={aba === id ? "btn primary" : "btn"} onClick={() => setAba(id)}>{nome}</button>)}
       </div>
       {msg && <div className="banner" style={{ fontSize: 13 }}>{msg}</div>}
 
       {aba === "hoje" && (<>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
-          <span>{dt(d.hoje)} · {cont(hoje, "enviado")} enviado(s) · {cont(hoje, "fila")} na fila · {cont(hoje, "previa")} em prévia · {cont(hoje, "sem_telefone")} sem celular · {cont(hoje, "erro")} erro(s)</span>
+          <span>{dt(d.hoje)} · {cont(hojeTodos, "enviado")} enviado(s) · {cont(hojeTodos, "fila")} na fila · {cont(hojeTodos, "previa")} em prévia · {cont(hojeTodos, "sem_telefone")} sem celular · {cont(hojeTodos, "erro")} erro(s)</span>
           <button className="btn" disabled={ocupado} onClick={() => void acao({ acao: "previa" }, "Lista do dia atualizada.")}>{ocupado ? "Calculando…" : "Atualizar lista de hoje"}</button>
         </div>
+        {filtros}
         <Tabela l={hoje} />
       </>)}
 
       {aba === "historico" && (<>
-        <input className="search" placeholder="Buscar cliente (código ou nome)" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ maxWidth: 360 }} />
-        <Tabela l={hist.filter((e) => e.status !== "previa")} comData />
+        {filtros}
+        <Tabela l={hist} comData />
       </>)}
+
+      {aba === "contatos" && (
+        <div style={{ display: "grid", gap: 14 }}>
+          <div style={{ fontSize: 13, opacity: 0.8 }}>O celular informado aqui vale antes do cadastro do Questor. Ao salvar, o Núcleo confere se o número tem WhatsApp.
+            {" "}<button className="btn" style={{ padding: "2px 10px", fontSize: 12 }} disabled={ocupado || !conectado} onClick={async () => { setOcupado(true); const r = await fetch("/api/financeiro/regua-cobranca", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "contatos_zap" }) }); const j = await r.json().catch(() => ({})); setZap(j.contatos ?? []); setMsg(`${(j.contatos ?? []).length} contato(s) do WhatsApp carregado(s): comece a digitar o nome no campo do celular para escolher.`); setOcupado(false); }}>Carregar contatos do WhatsApp</button></div>
+          <datalist id="zap-contatos">{(zap ?? []).map((z) => <option key={z.numero} value={z.numero.slice(2)}>{z.nome}</option>)}</datalist>
+          <div>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>Clientes da régua sem celular válido ({semCelular.length})</div>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <thead><tr style={{ textAlign: "left", color: "var(--muted)" }}>{["Cliente", "No cadastro do Questor", "Celular (DDD + número)", ""].map((h) => <th key={h} style={{ padding: "6px 8px", fontWeight: 500 }}>{h}</th>)}</tr></thead>
+              <tbody>
+                {semCelular.map((e) => { const k = `${e.escritorio}-${e.codigocliente}`; return (
+                  <tr key={k} style={{ borderTop: "1px solid var(--border, #2a3756)" }}>
+                    <td style={{ padding: "6px 8px" }}><b>{e.codigocliente}</b> {e.cliente} <span style={{ fontSize: 11, opacity: 0.6 }}>{ESC[e.escritorio]}</span></td>
+                    <td style={{ padding: "6px 8px", fontSize: 12, opacity: 0.75 }}>{e.erro?.replace(/^Sem celular válido no cadastro \((.*)\)$/, "$1") ?? "—"}</td>
+                    <td style={{ padding: "6px 8px" }}><input className="search" list="zap-contatos" style={{ width: 200 }} placeholder="11 91234-5678" value={cel[k] ?? ""} onChange={(x) => setCel({ ...cel, [k]: x.target.value })} /></td>
+                    <td style={{ padding: "6px 8px" }}><button className="btn" style={{ padding: "2px 10px", fontSize: 12 }} disabled={ocupado || !cel[k]} onClick={() => void acao({ acao: "contato", escritorio: e.escritorio, codigocliente: e.codigocliente, cliente: e.cliente, celular: cel[k] }, "Celular salvo.")}>Salvar</button></td>
+                  </tr>); })}
+                {!semCelular.length && <tr><td colSpan={4} style={{ padding: 12, opacity: 0.7 }}>Nenhum cliente sem celular. (Clique em "Atualizar lista de hoje" na aba Hoje para recalcular.)</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>Celulares informados no Núcleo ({d.contatos.length})</div>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <tbody>
+                {d.contatos.map((c) => (
+                  <tr key={`${c.escritorio}-${c.codigocliente}`} style={{ borderTop: "1px solid var(--border, #2a3756)" }}>
+                    <td style={{ padding: "6px 8px" }}><b>{c.codigocliente}</b> {c.cliente} <span style={{ fontSize: 11, opacity: 0.6 }}>{ESC[c.escritorio]}</span></td>
+                    <td style={{ padding: "6px 8px" }}>{c.celular}</td>
+                    <td style={{ padding: "6px 8px", fontSize: 12, opacity: 0.7 }}>por {c.atualizado_por?.split("@")[0]}</td>
+                    <td style={{ padding: "6px 8px" }}><button className="btn" style={{ padding: "2px 10px", fontSize: 12 }} disabled={ocupado} onClick={() => void acao({ acao: "contato", escritorio: c.escritorio, codigocliente: c.codigocliente, celular: "" }, "Celular removido (volta a usar o do Questor).")}>Remover</button></td>
+                  </tr>
+                ))}
+                {!d.contatos.length && <tr><td style={{ padding: 12, opacity: 0.7 }}>Nenhum.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {aba === "pausados" && (
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>

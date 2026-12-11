@@ -47,3 +47,21 @@ export async function qrCode(): Promise<string | null> {
   const j = (await r.json().catch(() => ({}))) as { base64?: string };
   return j.base64 ?? null;
 }
+
+/** Confere quais números têm WhatsApp. Devolve { numero: true/false }. */
+export async function temWhatsapp(numeros: string[]): Promise<Record<string, boolean>> {
+  if (!numeros.length) return {};
+  const r = await fetch(`${URL_()}/chat/whatsappNumbers/${encodeURIComponent(INST())}`, { method: "POST", headers: { apikey: KEY(), "Content-Type": "application/json" }, body: JSON.stringify({ numbers: numeros }), cache: "no-store" });
+  const j = (await r.json().catch(() => [])) as { exists?: boolean; number?: string; jid?: string }[];
+  const out: Record<string, boolean> = {};
+  for (const x of Array.isArray(j) ? j : []) { const n = String(x.number ?? x.jid ?? "").replace(/\D/g, ""); if (n) out[n] = !!x.exists; }
+  return out;
+}
+/** Contatos salvos no WhatsApp do Financeiro (nome + número), para vincular a clientes. */
+export async function contatosWhatsapp(): Promise<{ nome: string; numero: string }[]> {
+  const r = await fetch(`${URL_()}/chat/findContacts/${encodeURIComponent(INST())}`, { method: "POST", headers: { apikey: KEY(), "Content-Type": "application/json" }, body: JSON.stringify({ where: {} }), cache: "no-store" }).catch(() => null);
+  if (!r?.ok) return [];
+  const j = (await r.json().catch(() => [])) as { remoteJid?: string; id?: string; pushName?: string; name?: string }[];
+  return (Array.isArray(j) ? j : []).map((c) => ({ nome: String(c.pushName ?? c.name ?? ""), numero: String(c.remoteJid ?? c.id ?? "").split("@")[0] }))
+    .filter((c) => /^55\d{10,11}$/.test(c.numero));
+}

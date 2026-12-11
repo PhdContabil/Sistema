@@ -27,3 +27,10 @@ create table if not exists cobranca_pausas (
 alter table cobranca_config enable row level security;
 alter table cobranca_envios enable row level security;
 alter table cobranca_pausas enable row level security;
+-- Celular informado no Núcleo (vale antes do cadastro do Questor)
+create table if not exists cobranca_contatos (
+  escritorio int not null, codigocliente int not null, cliente text, celular text not null,
+  atualizado_por text, atualizado_em timestamptz not null default now(),
+  primary key (escritorio, codigocliente)
+);
+alter table cobranca_contatos enable row level security;

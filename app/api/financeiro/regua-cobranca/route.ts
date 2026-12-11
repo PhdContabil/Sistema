@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/societario/supabase-server";
 import { obterNivelAcesso, podeAcessarApp } from "@/lib/acesso";
 import { db } from "@/lib/financeiro/solicitacoes";
 import { gerarFila, hojeSP, lerConfig } from "@/lib/cobranca/servico";
-import { enviarTexto, estadoConexao, normalizarCelular, qrCode } from "@/lib/cobranca/whatsapp";
+import { contatosWhatsapp, enviarTexto, estadoConexao, normalizarCelular, qrCode, temWhatsapp } from "@/lib/cobranca/whatsapp";
 import { TEXTOS_PADRAO } from "@/lib/cobranca/regua";
 
 export const dynamic = "force-dynamic";
@@ -23,12 +23,13 @@ export async function GET(req: Request) {
   const dias = Math.min(120, Number(new URL(req.url).searchParams.get("dias")) || 30);
   const desde = new Date(Date.now() - dias * 86_400_000).toISOString().slice(0, 10);
   const b = db();
-  const [cfg, conexao, env, pz] = await Promise.all([
+  const [cfg, conexao, env, pz, ct] = await Promise.all([
     lerConfig(), estadoConexao(),
     b.from("cobranca_envios").select("id,data,escritorio,codigocliente,cliente,telefone,nivel,qtd,valor,documentos,texto,status,erro,enviado_em,por").gte("data", desde).order("data", { ascending: false }).order("id", { ascending: false }).limit(2000),
     b.from("cobranca_pausas").select("*").order("criado_em", { ascending: false }),
+    b.from("cobranca_contatos").select("*").order("atualizado_em", { ascending: false }),
   ]);
-  return NextResponse.json({ hoje: hojeSP(), config: cfg, padroes: TEXTOS_PADRAO, conexao, envios: env.data ?? [], pausas: pz.data ?? [] });
+  return NextResponse.json({ hoje: hojeSP(), config: cfg, padroes: TEXTOS_PADRAO, conexao, envios: env.data ?? [], pausas: pz.data ?? [], contatos: ct.data ?? [] });
 }
 
 /** POST { acao: salvar | previa | pausar | retomar | reenviar | cancelar | testar, ... } */
@@ -59,6 +60,19 @@ export async function POST(req: Request) {
     case "cancelar":
       await banco.from("cobranca_envios").update({ status: "cancelado", erro: `Cancelado por ${email}` }).eq("id", Number(b.id)).eq("status", "fila");
       return NextResponse.json({ ok: true });
+    case "contato": {
+      const esc = Number(b.escritorio), cli = Number(b.codigocliente);
+      if (!b.celular) { await banco.from("cobranca_contatos").delete().eq("escritorio", esc).eq("codigocliente", cli); return NextResponse.json({ ok: true }); }
+      const n = normalizarCelular(String(b.celular));
+      if (!n) return NextResponse.json({ error: "Celular inválido (use DDD + número de celular)." }, { status: 400 });
+      const tem = (await temWhatsapp([n]).catch(() => ({} as Record<string, boolean>)))[n];
+      if (tem === false) return NextResponse.json({ error: `O número ${n} não tem WhatsApp.` }, { status: 400 });
+      await banco.from("cobranca_contatos").upsert({ escritorio: esc, codigocliente: cli, cliente: String(b.cliente ?? ""), celular: n, atualizado_por: email, atualizado_em: new Date().toISOString() });
+      // Atualiza a lista de hoje para esse cliente.
+      await banco.from("cobranca_envios").update({ telefone: n, status: (await lerConfig()).ativo ? "fila" : "previa", erro: null }).eq("data", hojeSP()).eq("escritorio", esc).eq("codigocliente", cli).eq("status", "sem_telefone");
+      return NextResponse.json({ ok: true, numero: n });
+    }
+    case "contatos_zap": return NextResponse.json({ contatos: await contatosWhatsapp() });
     case "qrcode": return NextResponse.json({ qr: await qrCode() });
     case "testar": {
       const n = normalizarCelular(String(b.numero ?? ""));

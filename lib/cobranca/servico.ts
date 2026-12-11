@@ -16,6 +16,8 @@ export async function lerConfig(): Promise<ConfigRegua> {
 }
 
 async function telefoneDo(escritorio: number, codigocliente: number): Promise<{ bruto: string; numero: string | null }> {
+  const { data: man } = await db().from("cobranca_contatos").select("celular").eq("escritorio", escritorio).eq("codigocliente", codigocliente).maybeSingle();
+  if (man?.celular) return { bruto: "informado no Núcleo", numero: String(man.celular) };
   const r = await questor("GET", "/financeiro/clientes", { query: { codigo: codigocliente, escritorio } });
   const j = r.json as { dados?: Record<string, unknown>[] } | Record<string, unknown>[] | null;
   const c = (Array.isArray(j) ? j : j?.dados ?? [])[0] ?? {};
