@@ -26,6 +26,7 @@ export default function ReguaCobranca() {
   const [aberto, setAberto] = useState<number | null>(null);
   const [busca, setBusca] = useState("");
   const [teste, setTeste] = useState("");
+  const [qr, setQr] = useState<string | null>(null);
 
   async function carregar() {
     const r = await fetch("/api/financeiro/regua-cobranca?dias=60"); const j = await r.json();
@@ -92,7 +93,9 @@ export default function ReguaCobranca() {
         </div>
         <div className={`banner ${conectado ? "" : "error"}`} style={{ flex: "1 1 260px", fontSize: 13 }}>
           <b>WhatsApp do Financeiro: {conectado ? "conectado" : d.conexao === "nao_configurado" ? "ainda não configurado" : "desconectado"}</b><br />
-          {conectado ? "Pronto para enviar." : "A conexão é feita no servidor (Evolution API), lendo o QR Code com o celular do Financeiro."}
+          {conectado ? "Pronto para enviar." : <>Leia o QR Code com o celular do Financeiro (WhatsApp › Aparelhos conectados › Conectar um aparelho).{" "}
+            {d.conexao !== "nao_configurado" && <button className="btn" style={{ padding: "2px 8px", fontSize: 12 }} disabled={ocupado} onClick={async () => { setOcupado(true); const r = await fetch("/api/financeiro/regua-cobranca", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "qrcode" }) }); const j = await r.json().catch(() => ({})); setQr(j.qr ?? null); setMsg(j.qr ? "QR Code gerado: vale por cerca de 30 segundos. Depois de ler, clique em Atualizar a página." : "Não consegui gerar o QR Code."); setOcupado(false); }}>Mostrar QR Code</button>}
+            {qr && <div style={{ marginTop: 8 }}><img src={qr.startsWith("data:") ? qr : `data:image/png;base64,${qr}`} alt="QR Code do WhatsApp" style={{ width: 240, height: 240, background: "#fff", padding: 8, borderRadius: 8 }} /></div>}</>}
         </div>
       </div>
 

@@ -19,8 +19,11 @@ async function telefoneDo(escritorio: number, codigocliente: number): Promise<{ 
   const r = await questor("GET", "/financeiro/clientes", { query: { codigo: codigocliente, escritorio } });
   const j = r.json as { dados?: Record<string, unknown>[] } | Record<string, unknown>[] | null;
   const c = (Array.isArray(j) ? j : j?.dados ?? [])[0] ?? {};
-  const cands = [c.celular, c.whatsapp, c.telefone, c.fone].map((x) => String(x ?? "")).filter(Boolean);
-  for (const t of cands.flatMap((x) => x.split(/[;,/]| e /))) { const n = normalizarCelular(t, String(c.ddd ?? c.dddcelular ?? "")); if (n) return { bruto: cands.join(" / "), numero: n }; }
+  // 1º os contatos do tipo Celular (celular e ddd vêm alinhados, separados por ";"); depois o que estiver no campo telefone.
+  const cels = String(c.celular ?? "").split(";").filter(Boolean), ddds = String(c.ddd ?? "").split(";");
+  for (const [i, t] of cels.entries()) { const n = normalizarCelular(t, ddds[i] ?? ddds[0]); if (n) return { bruto: cels.join(" / "), numero: n }; }
+  const cands = [c.telefone, c.fone].map((x) => String(x ?? "")).filter(Boolean);
+  for (const t of cands.flatMap((x) => x.split(/[;,/]| e /))) { const n = normalizarCelular(t, ddds[0]); if (n) return { bruto: cands.join(" / "), numero: n }; }
   return { bruto: cands.join(" / "), numero: null };
 }
 

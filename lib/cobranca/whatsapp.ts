@@ -39,3 +39,11 @@ export async function estadoConexao(): Promise<string> {
   const j = (await r.json().catch(() => ({}))) as { instance?: { state?: string }; state?: string };
   return j.instance?.state ?? j.state ?? "desconhecido";
 }
+
+/** QR Code para conectar o celular (base64 da imagem), quando a instância não está conectada. */
+export async function qrCode(): Promise<string | null> {
+  const r = await fetch(`${URL_()}/instance/connect/${encodeURIComponent(INST())}`, { headers: { apikey: KEY() }, cache: "no-store" }).catch(() => null);
+  if (!r?.ok) return null;
+  const j = (await r.json().catch(() => ({}))) as { base64?: string };
+  return j.base64 ?? null;
+}

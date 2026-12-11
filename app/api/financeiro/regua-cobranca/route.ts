@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/societario/supabase-server";
 import { obterNivelAcesso, podeAcessarApp } from "@/lib/acesso";
 import { db } from "@/lib/financeiro/solicitacoes";
 import { gerarFila, hojeSP, lerConfig } from "@/lib/cobranca/servico";
-import { enviarTexto, estadoConexao, normalizarCelular } from "@/lib/cobranca/whatsapp";
+import { enviarTexto, estadoConexao, normalizarCelular, qrCode } from "@/lib/cobranca/whatsapp";
 import { TEXTOS_PADRAO } from "@/lib/cobranca/regua";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +59,7 @@ export async function POST(req: Request) {
     case "cancelar":
       await banco.from("cobranca_envios").update({ status: "cancelado", erro: `Cancelado por ${email}` }).eq("id", Number(b.id)).eq("status", "fila");
       return NextResponse.json({ ok: true });
+    case "qrcode": return NextResponse.json({ qr: await qrCode() });
     case "testar": {
       const n = normalizarCelular(String(b.numero ?? ""));
       if (!n) return NextResponse.json({ error: "Celular inválido (use DDD + número)." }, { status: 400 });
