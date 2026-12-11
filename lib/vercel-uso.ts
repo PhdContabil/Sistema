@@ -4,8 +4,18 @@ const API = "https://api.vercel.com";
 const TOKEN = () => process.env.VERCEL_API_TOKEN ?? "";
 const TEAM = () => process.env.VERCEL_TEAM_ID ?? "";
 const PROJETO = () => process.env.VERCEL_PROJECT_ID_NUCLEO ?? process.env.VERCEL_PROJECT_ID ?? "";
-/** Crédito mensal incluso no plano (USD). Pro = 20. */
-export const CREDITO_USD = () => Number(process.env.VERCEL_CREDITO_USD || 20);
+/** Limite do ciclo (USD): crédito incluso do Pro (20) + quanto aceitamos pagar a mais (VERCEL_EXTRA_MAX_USD). */
+export const CREDITO_USD = () => Number(process.env.VERCEL_CREDITO_USD || 20) + Number(process.env.VERCEL_EXTRA_MAX_USD || 0);
+/** Dia em que o ciclo de cobrança da Vercel vira (o time fecha no dia 22). */
+const DIA_CICLO = () => Number(process.env.VERCEL_CICLO_DIA || 22);
+/** Início e fim do ciclo de cobrança atual, e um rótulo "AAAA-MM-DD" do início (usado como "mês" nos avisos). */
+export function cicloAtual(agora = new Date()) {
+  const d = DIA_CICLO();
+  let ini = new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), d));
+  if (ini > agora) ini = new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth() - 1, d));
+  const fim = new Date(Date.UTC(ini.getUTCFullYear(), ini.getUTCMonth() + 1, d));
+  return { ini, fim, rotulo: ini.toISOString().slice(0, 10) };
+}
 
 export type Nivel = "ok" | "aviso" | "reforco" | "pausa";
 export function nivelDe(restantePct: number): Nivel {
@@ -18,10 +28,10 @@ async function v(path: string, init?: RequestInit) {
   return r;
 }
 
-/** Uso do mês corrente em USD (custo efetivo, sem a assinatura do plano). Lê /v1/billing/charges (FOCUS, JSON ou JSONL). */
+/** Uso do ciclo de cobrança atual em USD (custo efetivo, sem a assinatura do plano). Lê /v1/billing/charges (FOCUS, JSON ou JSONL). */
 export async function usoDoMes(agora = new Date()): Promise<{ usado: number; credito: number; restantePct: number; porServico: Record<string, number> }> {
-  const ini = new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), 1)).toISOString();
-  const fim = new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth() + 1, 1)).toISOString();
+  const { ini: i0, fim: f0 } = cicloAtual(agora);
+  const ini = i0.toISOString(), fim = f0.toISOString();
   const r = await v(`/v1/billing/charges?from=${encodeURIComponent(ini)}&to=${encodeURIComponent(fim)}`);
   if (!r.ok) throw new Error(`Vercel billing ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const txt = await r.text();

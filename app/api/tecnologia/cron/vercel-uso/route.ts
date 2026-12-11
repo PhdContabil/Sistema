@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { configurado, gravarEnv, lerEnv, nivelDe, usoDoMes, type Nivel } from "@/lib/vercel-uso";
+import { cicloAtual, configurado, gravarEnv, lerEnv, nivelDe, usoDoMes, type Nivel } from "@/lib/vercel-uso";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -11,7 +11,7 @@ const usd = (n: number) => `US$ ${n.toFixed(2)}`;
 /**
  * Cron diário (vercel.json). Mede o crédito da Vercel do mês e:
  *  ≤15% restante → e-mail de aviso; ≤10% → reforço; ≤7% → liga DEPLOYS_PAUSADOS=sim (scripts/vercel-ignore.sh ignora os builds).
- *  Dia 1 (mês novo) → volta DEPLOYS_PAUSADOS=nao e avisa. Cada nível é avisado uma vez por mês (VERCEL_USO_ALERTA = "AAAA-MM:nivel").
+ *  Dia 1 (ciclo novo) → volta DEPLOYS_PAUSADOS=nao e avisa. Cada nível é avisado uma vez por mês (VERCEL_USO_ALERTA = "AAAA-MM:nivel").
  * GET ?simular=1 só calcula, sem gravar nem enviar.
  */
 export async function GET(req: Request) {
@@ -22,7 +22,8 @@ export async function GET(req: Request) {
   if (!configurado()) return NextResponse.json({ error: "Faltam VERCEL_API_TOKEN e VERCEL_PROJECT_ID_NUCLEO." }, { status: 500 });
 
   const agora = new Date();
-  const mes = agora.toISOString().slice(0, 7);
+  const ciclo = cicloAtual(agora);
+  const mes = ciclo.rotulo; // ciclo de cobrança (vira no dia 22)
   const uso = await usoDoMes(agora);
   const nivel = nivelDe(uso.restantePct);
   if (p.get("simular") === "1") return NextResponse.json({ mes, nivel, ...uso });
@@ -36,8 +37,8 @@ export async function GET(req: Request) {
   // Mês novo: libera os deploys.
   if (pausado && nivel !== "pausa" && mesEstado !== mes) {
     await gravarEnv("DEPLOYS_PAUSADOS", "nao");
-    acoes.push("deploys liberados (mês novo)");
-    await avisar(`Vercel: deploys liberados de novo (${mes})`, `<p>O mês virou e o crédito da Vercel foi renovado. Os deploys do Núcleo voltaram ao normal.</p>${tabela(uso)}`);
+    acoes.push("deploys liberados (ciclo novo)");
+    await avisar(`Vercel: deploys liberados de novo (${mes})`, `<p>O ciclo de cobrança virou e o crédito da Vercel foi renovado. Os deploys do Núcleo voltaram ao normal.</p>${tabela(uso)}`);
   }
 
   if (ORDEM.indexOf(nivel) > ORDEM.indexOf(jaAvisado)) {
@@ -45,11 +46,11 @@ export async function GET(req: Request) {
       await gravarEnv("DEPLOYS_PAUSADOS", "sim");
       acoes.push("deploys pausados");
       await avisar(`🛑 Vercel: deploys PAUSADOS – crédito em ${uso.restantePct.toFixed(1)}%`,
-        `<p><b>Restam ${uso.restantePct.toFixed(1)}% do crédito do mês.</b> Para o Núcleo não parar, os deploys foram pausados até o dia 1.</p>
+        `<p><b>Restam ${uso.restantePct.toFixed(1)}% do crédito do mês.</b> Para o Núcleo não parar, os deploys foram pausados até o ciclo virar (dia 22).</p>
          <p>O site continua no ar normalmente; só não sobem versões novas. Em emergência, um commit com <code>[forcar-deploy]</code> na mensagem passa mesmo assim.</p>${tabela(uso)}`);
     } else if (nivel === "reforco") {
       await avisar(`⚠️ Vercel: crédito em ${uso.restantePct.toFixed(1)}% – segurar os deploys`,
-        `<p><b>Restam ${uso.restantePct.toFixed(1)}% do crédito do mês.</b> Suba para PRD só o essencial. Em 7% os deploys serão pausados até o dia 1.</p>${tabela(uso)}`);
+        `<p><b>Restam ${uso.restantePct.toFixed(1)}% do crédito do mês.</b> Suba para PRD só o essencial. Em 7% os deploys serão pausados até o ciclo virar (dia 22).</p>${tabela(uso)}`);
     } else {
       await avisar(`Vercel: crédito em ${uso.restantePct.toFixed(1)}% – atenção aos deploys`,
         `<p>Restam ${uso.restantePct.toFixed(1)}% do crédito do mês. Vale juntar ajustes e subir menos vezes (cada deploy gasta Build CPU).</p>${tabela(uso)}`);
