@@ -26,7 +26,9 @@ export async function GET(req: Request) {
   const mes = ciclo.rotulo; // ciclo de cobrança (vira no dia 22)
   const uso = await usoDoMes(agora);
   const nivel = nivelDe(uso.restantePct);
-  if (p.get("simular") === "1") return NextResponse.json({ mes, nivel, ...uso });
+  // Antes de VERCEL_GUARDA_INICIO (AAAA-MM-DD, início de um ciclo) só mede: sem avisos nem pausa.
+  const inicio = process.env.VERCEL_GUARDA_INICIO ?? "";
+  if (p.get("simular") === "1" || (inicio && mes < inicio)) return NextResponse.json({ mes, nivel, ativo: !(inicio && mes < inicio), ...uso });
 
   const estado = (await lerEnv("VERCEL_USO_ALERTA"))?.value ?? "";
   const [mesEstado, nivelEstado] = estado.split(":") as [string, Nivel | undefined];
