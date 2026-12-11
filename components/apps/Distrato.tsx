@@ -27,6 +27,9 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
   const [info, setInfo] = useState("");
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
+  const [clientes, setClientes] = useState<{ codigo: number; nome: string; profissionais: boolean }[]>([]);
+  const [sel, setSel] = useState<number[]>([]);
+  const [extra, setExtra] = useState("");
   // Depois de gerar: pergunta se quer encerrar a empresa no Questor (Baixar Matriz / Filiais).
   const [enc, setEnc] = useState<{ aberto: boolean; data: string; msg: string; erro: string; simOk: boolean; feito: boolean; ocupado: boolean }>({ aberto: false, data: "", msg: "", erro: "", simOk: false, feito: false, ocupado: false });
   const ultimoDia = (m: string) => { const [a, mm] = m.split("-").map(Number); return new Date(a, mm, 0).toLocaleDateString("en-CA"); };
@@ -43,13 +46,14 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
   }
   const caixa = useRef<HTMLDivElement>(null);
 
-  async function gerar() {
+  async function gerar(escolha?: number[]) {
     setErro(""); setInfo(""); setCarregando(true);
     try {
-      const r = await fetch("/api/financeiro/distrato", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigoempresa: cod, dataIso: data, mesVigencia: mes }) });
+      const r = await fetch("/api/financeiro/distrato", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigoempresa: cod, dataIso: data, mesVigencia: mes, clientes: escolha ?? (sel.length ? sel : undefined) }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Erro ao gerar.");
       setEnc({ aberto: true, data: ultimoDia(mes || j.mesVigencia), msg: "", erro: "", simOk: false, feito: false, ocupado: false });
+      setClientes(j.clientes ?? []); setSel(j.selecionados ?? []);
       setTexto(j.texto); if (!mes) setMes(j.mesVigencia); setInfo(`${j.razao} · ${j.servicos} serviço(s) do contrato · ${j.boletos} boleto(s) em aberto no Questor`);
     } catch (e) { setErro(e instanceof Error ? e.message : String(e)); setTexto(""); }
     setCarregando(false);
@@ -71,16 +75,32 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
         <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4, flex: "1 1 360px" }}>Empresa (código ou nome)
-          <input className="search" list="distrato-empresas" value={busca} onChange={(e) => { setBusca(e.target.value); setMes(""); }} placeholder="ex.: 1104 ou FOCASP" onKeyDown={(e) => e.key === "Enter" && cod && void gerar()} />
+          <input className="search" list="distrato-empresas" value={busca} onChange={(e) => { setBusca(e.target.value); setMes(""); setSel([]); setClientes([]); }} placeholder="ex.: 1104 ou FOCASP" onKeyDown={(e) => e.key === "Enter" && cod && void gerar()} />
           <datalist id="distrato-empresas">{empresas.map((e) => <option key={e.codigoempresa} value={rotulo(e)} />)}</datalist>
           {busca && !cod && <span style={{ fontSize: 11, color: "var(--muted)" }}>Escolha uma empresa da lista ou digite o código.</span>}</label>
         <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>Data do distrato
           <input className="search" type="date" value={data} onChange={(e) => setData(e.target.value)} /></label>
         <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>Último mês de vigência
           <input className="search" type="month" value={mes} onChange={(e) => setMes(e.target.value)} title="Vazio = automático: mês do último encerramento dos serviços no Questor" /></label>
-        <button className="btn primary" onClick={() => void gerar()} disabled={!cod || carregando}>{carregando ? "Gerando…" : "Gerar distrato"}</button>
+        <button className="btn primary" onClick={() => void gerar(sel.length ? sel : undefined)} disabled={!cod || carregando}>{carregando ? "Gerando…" : "Gerar distrato"}</button>
         {texto && <button className="btn" onClick={imprimir}>Imprimir / PDF</button>}
       </div>
+      {clientes.length > 0 && (
+        <div style={{ fontSize: 13, display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+          <span style={{ opacity: 0.75 }}>Cadastros de cliente desta empresa (os serviços dos marcados entram no distrato):</span>
+          {clientes.map((c) => (
+            <label key={c.codigo} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input type="checkbox" checked={sel.includes(c.codigo)} disabled={carregando}
+                onChange={(e) => { const n = e.target.checked ? [...sel, c.codigo] : sel.filter((x) => x !== c.codigo); if (!n.length) return; setSel(n); void gerar(n); }} />
+              <b>{c.codigo}</b> {c.nome}
+            </label>
+          ))}
+          <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input className="search" style={{ width: 130 }} placeholder="Outro cliente (cód.)" value={extra} onChange={(e) => setExtra(e.target.value.replace(/\D/g, ""))} />
+            <button className="btn" style={{ padding: "3px 10px", fontSize: 12 }} disabled={!extra || carregando} onClick={() => { const n = [...new Set([...sel, Number(extra)])]; setExtra(""); void gerar(n); }}>Incluir</button>
+          </span>
+        </div>
+      )}
       {erro && <p style={{ color: "#e0645c", margin: 0 }}>{erro}</p>}
       {info && <p style={{ fontSize: 13, opacity: 0.75, margin: 0 }}>{info}. Dá para editar o texto abaixo antes de imprimir.</p>}
       {texto && enc.aberto && (
