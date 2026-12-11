@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 
-const hoje = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Distrato de Prestação de Serviços Profissionais (modelo 9 do Access), com dados do Questor. */
@@ -21,7 +20,6 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
     const achadas = empresas.filter((e) => (e.nome ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(n));
     return achadas.length === 1 ? String(achadas[0].codigoempresa) : "";
   })();
-  const [data, setData] = useState(hoje());
   const [mes, setMes] = useState(""); // vazio = automático (último encerramento dos serviços)
   const [texto, setTexto] = useState("");
   const [info, setInfo] = useState("");
@@ -49,12 +47,13 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
   async function gerar(escolha?: number[]) {
     setErro(""); setInfo(""); setCarregando(true);
     try {
-      const r = await fetch("/api/financeiro/distrato", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigoempresa: cod, dataIso: data, mesVigencia: mes, clientes: escolha ?? (sel.length ? sel : undefined) }) });
+      const r = await fetch("/api/financeiro/distrato", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigoempresa: cod, dataIso: mes || undefined, mesVigencia: mes ? mes.slice(0, 7) : undefined, clientes: escolha ?? (sel.length ? sel : undefined) }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Erro ao gerar.");
-      setEnc({ aberto: true, data: ultimoDia(mes || j.mesVigencia), msg: "", erro: "", simOk: false, feito: false, ocupado: false });
+      const fimSug = mes || ultimoDia(j.mesVigencia);
+      setEnc({ aberto: true, data: fimSug, msg: "", erro: "", simOk: false, feito: false, ocupado: false });
       setClientes(j.clientes ?? []); setSel(j.selecionados ?? []);
-      setTexto(j.texto); if (!mes) setMes(j.mesVigencia); setInfo(`${j.razao} · ${j.servicos} serviço(s) do contrato · ${j.boletos} boleto(s) em aberto no Questor`);
+      setTexto(j.texto); if (!mes) setMes(fimSug); setInfo(`${j.razao} · ${j.servicos} serviço(s) do contrato · ${j.boletos} boleto(s) em aberto no Questor`);
     } catch (e) { setErro(e instanceof Error ? e.message : String(e)); setTexto(""); }
     setCarregando(false);
   }
@@ -78,10 +77,8 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
           <input className="search" list="distrato-empresas" value={busca} onChange={(e) => { setBusca(e.target.value); setMes(""); setSel([]); setClientes([]); }} placeholder="ex.: 1104 ou FOCASP" onKeyDown={(e) => e.key === "Enter" && cod && void gerar()} />
           <datalist id="distrato-empresas">{empresas.map((e) => <option key={e.codigoempresa} value={rotulo(e)} />)}</datalist>
           {busca && !cod && <span style={{ fontSize: 11, color: "var(--muted)" }}>Escolha uma empresa da lista ou digite o código.</span>}</label>
-        <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>Data do distrato
-          <input className="search" type="date" value={data} onChange={(e) => setData(e.target.value)} /></label>
-        <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>Último mês de vigência
-          <input className="search" type="month" value={mes} onChange={(e) => setMes(e.target.value)} title="Vazio = automático: mês do último encerramento dos serviços no Questor" /></label>
+        <label style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 4 }}>Último dia de vigência
+          <input className="search" type="date" value={mes} onChange={(e) => { setMes(e.target.value); setEnc((x) => ({ ...x, aberto: false })); }} title="É a data do distrato e a data de encerramento no Gerenciador. Vazio = automático: último dia do mês do último encerramento dos serviços no Questor." /></label>
         <button className="btn primary" onClick={() => void gerar(sel.length ? sel : undefined)} disabled={!cod || carregando}>{carregando ? "Gerando…" : "Gerar distrato"}</button>
         {texto && <button className="btn" onClick={imprimir}>Imprimir / PDF</button>}
       </div>
@@ -108,7 +105,7 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
           <b>Deseja encerrar a empresa no Questor?</b>
           <span>Grava a data de encerramento na matriz e nas filiais (como o processo "Baixar Matriz / Filiais" do Gerenciador de Empresas).</span>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <label style={{ display: "flex", gap: 6, alignItems: "center" }}>Data de encerramento <input className="search" type="date" value={enc.data} onChange={(e) => setEnc({ ...enc, data: e.target.value, simOk: false })} /></label>
+            <span>Data de encerramento: <b>{enc.data.split("-").reverse().join("/")}</b> (o último dia de vigência)</span>
             {!enc.feito && <button className="btn" disabled={enc.ocupado || !enc.data} onClick={() => void encerrar(true)}>{enc.ocupado ? "Aguarde…" : "Simular"}</button>}
             {!enc.feito && <button className="btn primary" disabled={enc.ocupado || !enc.simOk} title={enc.simOk ? "" : "Simule primeiro"} onClick={() => void encerrar(false)}>Encerrar empresa</button>}
             {!enc.feito && <button className="btn" onClick={() => setEnc({ ...enc, aberto: false })}>Agora não</button>}
