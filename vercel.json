@@ -32,6 +32,14 @@
     {
       "path": "/api/tecnologia/cron/vercel-uso",
       "schedule": "17 */6 * * *"
+    },
+    {
+      "path": "/api/financeiro/cron/regua-cobranca?etapa=gerar",
+      "schedule": "40 11 * * 1-5"
+    },
+    {
+      "path": "/api/financeiro/cron/regua-cobranca?etapa=enviar",
+      "schedule": "*/10 12-16 * * 1-5"
     }
   ],
   "functions": {
