@@ -62,6 +62,25 @@ export function ultimoDiaDoMes(v: string): string {
 }
 
 /**
+ * O sócio fazia parte da sociedade em algum dia da competência (AAAA-MM)?
+ * Entrada e saída vêm do quadro societário do Questor (AAAA-MM-DD, com ou sem hora).
+ * A data de saída conta como dia de sócio, então quem saiu em 01/12 ainda tem
+ * a competência 12/2026 em aberto. Sem data de entrada ou de saída, vale como aberta.
+ */
+export function socioNaCompetencia(
+  s: { datainiciosocio?: string | null; datafimsocio?: string | null },
+  competencia: string,
+): boolean {
+  const primeiro = `${competencia}-01`;
+  const ultimo = ultimoDiaDoMes(primeiro);
+  const entrada = s.datainiciosocio?.slice(0, 10);
+  const saida = s.datafimsocio?.slice(0, 10);
+  if (entrada && entrada > ultimo) return false;
+  if (saida && saida < primeiro) return false;
+  return true;
+}
+
+/**
  * Sugestão de IRRF, igual ao formulário de ajuste do Access (o mais completo):
  * competência anterior a 2026 não retém; de 2026 em diante, 10% sobre o total
  * quando a distribuição passa de R$ 50.000,00. Sempre editável na tela.
