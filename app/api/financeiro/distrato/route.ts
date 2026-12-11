@@ -21,13 +21,23 @@ export async function POST(req: Request) {
   const dataIso = /^\d{4}-\d{2}-\d{2}$/.test(b.dataIso ?? "") ? b.dataIso! : hoje;
   try {
     const empresa = await getEmpresaCadastroDetalhado(cod);
-    const cliente = Number((empresa as { codigocliente?: number }).codigocliente) || 0;
-    // Serviços fixos do cliente no Financeiro (todos, inclusive encerrados) — mesma fonte do Access.
+    // A empresa pode ter mais de um cliente no Financeiro: o do próprio contrato (em geral com o mesmo código da empresa)
+    // e um "- PROFISSIONAIS", que fatura os MEIs ligados ao salão. O cadastro da empresa às vezes aponta para o de profissionais,
+    // então o distrato usa o cliente do contrato e deixa de fora os serviços dos profissionais (MEI).
+    const candidatos = [...new Set([cod, Number((empresa as { codigocliente?: number }).codigocliente) || 0].filter(Boolean))];
+    const clientes = (await Promise.all(candidatos.map(async (c) => {
+      const r = await q("/financeiro/clientes", { codigo: c });
+      const x = ((r.json?.dados ?? []) as { codigocliente?: number; codigoempresa?: number; nome?: string }[])[0];
+      return x && Number(x.codigoempresa) === cod ? { codigo: Number(x.codigocliente), nome: String(x.nome ?? "") } : null;
+    }))).filter(Boolean) as { codigo: number; nome: string }[];
+    const doContrato = clientes.filter((c) => !/profission/i.test(c.nome));
+    const usar = (doContrato.length ? doContrato : clientes).map((c) => c.codigo);
     let todos: ServicoContrato[] = [];
-    if (cliente) {
+    for (const cliente of usar.length ? usar : candidatos) {
       const sf = await q("/financeiro/servicos-fixos", { vigentes: "false", salao: cliente });
-      if (sf.status === 200) todos = ((sf.json.dados ?? []) as { descricao?: string; competfinalvalid?: string | null }[])
-        .filter((x) => x.descricao).map((x) => ({ descricao: String(x.descricao), competfinalvalid: x.competfinalvalid ?? null }));
+      if (sf.status === 200) todos = todos.concat(((sf.json.dados ?? []) as { descricao?: string; competfinalvalid?: string | null; codigoempresa_mei?: number | null; codigocliente?: number }[])
+        .filter((x) => x.descricao && !x.codigoempresa_mei && Number(x.codigocliente) === cliente && Number((x as { codigoservicoescrit?: number }).codigoservicoescrit) !== 999)
+        .map((x) => ({ descricao: String(x.descricao), competfinalvalid: x.competfinalvalid ?? null })));
     }
     const servicos = servicosDoDistrato(todos);
     const mesVigencia = /^\d{4}-\d{2}$/.test(b.mesVigencia ?? "") ? b.mesVigencia! : mesVigenciaSugerido(servicos, hoje.slice(0, 7));

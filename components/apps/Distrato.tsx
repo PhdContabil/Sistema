@@ -27,6 +27,20 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
   const [info, setInfo] = useState("");
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
+  // Depois de gerar: pergunta se quer encerrar a empresa no Questor (Baixar Matriz / Filiais).
+  const [enc, setEnc] = useState<{ aberto: boolean; data: string; msg: string; erro: string; simOk: boolean; feito: boolean; ocupado: boolean }>({ aberto: false, data: "", msg: "", erro: "", simOk: false, feito: false, ocupado: false });
+  const ultimoDia = (m: string) => { const [a, mm] = m.split("-").map(Number); return new Date(a, mm, 0).toLocaleDateString("en-CA"); };
+  async function encerrar(simular: boolean) {
+    if (!simular && !window.confirm(`Encerrar a empresa ${cod} no Questor com data de ${enc.data.split("-").reverse().join("/")}? Isso grava a data de encerramento na matriz e nas filiais.`)) return;
+    setEnc((x) => ({ ...x, ocupado: true, erro: "", msg: "" }));
+    try {
+      const r = await fetch("/api/financeiro/distrato/encerrar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigoempresa: cod, data_encerramento: enc.data, simular }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? "Falha.");
+      const av = ((j.avisos ?? []) as string[]).join(" · ");
+      setEnc((x) => ({ ...x, ocupado: false, simOk: simular ? true : x.simOk, feito: !simular, msg: simular ? `Simulação OK${av ? `: ${av}` : ""}. Confira e clique em Encerrar.` : `Empresa encerrada no Questor${av ? `: ${av}` : ""}.` }));
+    } catch (e) { setEnc((x) => ({ ...x, ocupado: false, erro: e instanceof Error ? e.message : String(e) })); }
+  }
   const caixa = useRef<HTMLDivElement>(null);
 
   async function gerar() {
@@ -35,6 +49,7 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
       const r = await fetch("/api/financeiro/distrato", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigoempresa: cod, dataIso: data, mesVigencia: mes }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Erro ao gerar.");
+      setEnc({ aberto: true, data: ultimoDia(mes || j.mesVigencia), msg: "", erro: "", simOk: false, feito: false, ocupado: false });
       setTexto(j.texto); if (!mes) setMes(j.mesVigencia); setInfo(`${j.razao} · ${j.servicos} serviço(s) do contrato · ${j.boletos} boleto(s) em aberto no Questor`);
     } catch (e) { setErro(e instanceof Error ? e.message : String(e)); setTexto(""); }
     setCarregando(false);
@@ -68,6 +83,20 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
       </div>
       {erro && <p style={{ color: "#e0645c", margin: 0 }}>{erro}</p>}
       {info && <p style={{ fontSize: 13, opacity: 0.75, margin: 0 }}>{info}. Dá para editar o texto abaixo antes de imprimir.</p>}
+      {texto && enc.aberto && (
+        <div className="banner" style={{ fontSize: 13, display: "grid", gap: 8, maxWidth: 860 }}>
+          <b>Deseja encerrar a empresa no Questor?</b>
+          <span>Grava a data de encerramento na matriz e nas filiais (como o processo "Baixar Matriz / Filiais" do Gerenciador de Empresas).</span>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <label style={{ display: "flex", gap: 6, alignItems: "center" }}>Data de encerramento <input className="search" type="date" value={enc.data} onChange={(e) => setEnc({ ...enc, data: e.target.value, simOk: false })} /></label>
+            {!enc.feito && <button className="btn" disabled={enc.ocupado || !enc.data} onClick={() => void encerrar(true)}>{enc.ocupado ? "Aguarde…" : "Simular"}</button>}
+            {!enc.feito && <button className="btn primary" disabled={enc.ocupado || !enc.simOk} title={enc.simOk ? "" : "Simule primeiro"} onClick={() => void encerrar(false)}>Encerrar empresa</button>}
+            {!enc.feito && <button className="btn" onClick={() => setEnc({ ...enc, aberto: false })}>Agora não</button>}
+          </div>
+          {enc.msg && <span>{enc.msg}</span>}
+          {enc.erro && <span style={{ color: "#e0645c" }}>{enc.erro}</span>}
+        </div>
+      )}
       {texto && (
         <div ref={caixa} contentEditable suppressContentEditableWarning
           style={{ whiteSpace: "pre-wrap", textAlign: "justify", lineHeight: 1.5, fontFamily: "'Times New Roman', serif", fontSize: 14, background: "#fbfbf8", color: "#111", borderRadius: 10, padding: "28px 34px", maxWidth: 860 }}>
