@@ -13,7 +13,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
   const recibo = {
     colaborador: t("colaborador", 120), cpf: t("cpf", 30), pagadora,
     empresa_colaborador: [725, 893].includes(Number(b.empresa_colaborador)) ? Number(b.empresa_colaborador) : null,
-    valor: Number(b.valor) || 0, data: t("data", 10), proveniente: t("proveniente", 300),
+    valor: Number(b.valor) || 0, data: t("data", 10), proveniente: t("proveniente", 300), pagamento: t("pagamento", 300),
     vias: Math.max(1, Math.min(4, Number(b.vias) || 1)), por: q.email, em: new Date().toISOString(),
   };
   if (!recibo.colaborador) return NextResponse.json({ error: "Informe o colaborador." }, { status: 400 });

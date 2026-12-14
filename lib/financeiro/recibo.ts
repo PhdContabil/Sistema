@@ -27,6 +27,8 @@ export interface DadosRecibo {
   valor: number;
   data: string; // AAAA-MM-DD
   proveniente: string;
+  /** Dados para reembolso/pagamento (Pix ou conta) que saem no recibo — ticket #1489. */
+  pagamento?: string;
   vias: number;
 }
 

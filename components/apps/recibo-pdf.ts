@@ -33,7 +33,12 @@ export function gerarReciboPdf(d: DadosRecibo): void {
     if (ext[1]) doc.text(ext.slice(1).join(" ").slice(0, 120), X + 4, y0 + 61);
     doc.setFont("times", "normal"); doc.setFontSize(10); doc.text("Proveniente de:", X + 4, y0 + 69);
     doc.setFont("times", "bold");
-    doc.text(doc.splitTextToSize(d.proveniente || "", W - 8).slice(0, 3), X + 4, y0 + 74);
+    doc.text(doc.splitTextToSize(d.proveniente || "", W - 8).slice(0, 2), X + 4, y0 + 74);
+    if (d.pagamento) {
+      doc.setFont("times", "normal"); doc.setFontSize(9); doc.text("Dados para pagamento:", X + 4, y0 + 83);
+      doc.setFont("times", "bold"); doc.text(doc.splitTextToSize(d.pagamento, W - 44)[0], X + 38, y0 + 83);
+      doc.setFontSize(10);
+    }
     doc.text(dataExt, 105, y0 + 90, { align: "center" });
     doc.line(110, y0 + 104, 186, y0 + 104);
     doc.text(d.colaborador.toUpperCase(), 148, y0 + 109, { align: "center" });

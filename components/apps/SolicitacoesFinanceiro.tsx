@@ -24,9 +24,12 @@ interface Solic {
   reembolso?: Reemb | null;
   recibo?: (DadosRecibo & { por?: string; em?: string }) | null;
 }
-type Reemb = { tipo_doc?: "cpf" | "cnpj"; forma: "pix" | "conta" | "vt" | "recibo"; pix_tipo?: string; pix_chave?: string; banco?: string; agencia?: string; conta?: string; titular?: string; documento?: string };
+type Reemb = { tipo_doc?: "cpf" | "cnpj"; forma: "pix" | "conta" | "vt" | "recibo"; pix_tipo?: string; pix_chave?: string; banco?: string; agencia?: string; conta?: string; titular?: string; documento?: string ; dados_pagamento?: boolean; pag?: Pag; pagamento?: Pag | null };
+type Pag = { forma: "pix" | "conta"; pix_tipo?: string; pix_chave?: string; banco?: string; agencia?: string; conta?: string; titular?: string; documento?: string };
+const PAG_VAZIO: Pag = { forma: "pix", pix_tipo: "cpf", pix_chave: "", banco: "", agencia: "", conta: "", titular: "", documento: "" };
+const textoPag = (p: Pag) => p.forma === "conta" ? `${p.banco} · ag. ${p.agencia} · conta ${p.conta} · titular ${p.titular}${p.documento ? ` (${p.documento})` : ""}` : `Pix (${({ cpf: "CPF", email: "e-mail", telefone: "celular", aleatoria: "chave aleatória" } as Record<string, string>)[p.pix_tipo ?? ""] ?? p.pix_tipo}): ${p.pix_chave} · titular ${p.titular}${p.documento ? ` (${p.documento})` : ""}`;
 const REEMB_VAZIO: Reemb = { forma: "pix", pix_tipo: "cpf", pix_chave: "", banco: "", agencia: "", conta: "", titular: "", documento: "" };
-const textoReemb = (d: Reemb) => d.forma === "vt" || d.forma === "recibo" ? `${(d.tipo_doc ?? "cpf").toUpperCase()}: ${d.documento ?? ""}${d.titular ? ` · ${d.titular}` : ""}` : d.forma === "conta"
+const textoReemb = (d: Reemb) => d.forma === "vt" || d.forma === "recibo" ? `${(d.tipo_doc ?? "cpf").toUpperCase()}: ${d.documento ?? ""}${d.titular ? ` · ${d.titular}` : ""}${d.pagamento ? ` · Pagamento: ${textoPag(d.pagamento)}` : ""}` : d.forma === "conta"
   ? `${d.banco} · agência ${d.agencia} · conta ${d.conta}`
   : `Pix (${({ cpf: "CPF", email: "e-mail", telefone: "celular", aleatoria: "chave aleatória" } as Record<string, string>)[d.pix_tipo ?? ""] ?? d.pix_tipo}): ${d.pix_chave}`;
 interface Anexo { id: number; nome: string | null; tipo: string | null; criado_em: string; criado_por: string }
@@ -110,7 +113,9 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
     ? (editar.itens?.length ? editar.itens : [{ item: editar.item, quantidade: 1, valor: editar.valor, link: editar.link, descricao: editar.descricao }])
         .map((x) => ({ item: x.item, quantidade: String(x.quantidade ?? 1).replace(".", ","), valor: x.valor == null ? "" : x.valor.toFixed(2).replace(".", ","), link: x.link ?? "", descricao: x.descricao ?? "" }))
     : rascunho?.itens ?? [{ ...ITEM_VAZIO }]);
-  const [reemb, setReemb] = useState<Reemb>(editar?.reembolso ?? rascunho?.reembolso ?? REEMB_VAZIO);
+  const [reemb, setReemb] = useState<Reemb>(() => { const r = editar?.reembolso ?? rascunho?.reembolso ?? REEMB_VAZIO; return r.pagamento ? { ...r, dados_pagamento: true, pag: r.pagamento } : r; });
+  const pag = reemb.pag ?? PAG_VAZIO;
+  const setPag = (p: Partial<Pag>) => setReemb({ ...reemb, pag: { ...pag, ...p } });
   const [arquivos, setArquivos] = useState<File[]>([]);
   const preenchido = itens.some((x) => x.item.trim() || x.valor.trim() || x.link.trim() || x.descricao.trim());
   useEffect(() => {
@@ -193,6 +198,41 @@ function Nova({ fechar, criada, editar }: { fechar: () => void; criada: (id: num
             </div>
           </div>
         )}
+        {(categoria === "compra" || categoria === "outros") && (
+          <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
+            <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
+              <b>Dados para pagamento</b>
+              <label style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="radio" checked={!!reemb.dados_pagamento} onChange={() => setReemb({ ...reemb, dados_pagamento: true, pag: reemb.pag ?? { ...PAG_VAZIO, titular: reemb.titular ?? "", documento: reemb.documento ?? "" } })} /> Sim</label>
+              <label style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="radio" checked={!reemb.dados_pagamento} onChange={() => setReemb({ ...reemb, dados_pagamento: false })} /> Não</label>
+            </div>
+            {reemb.dados_pagamento && (<>
+              <div style={{ display: "flex", gap: 14, fontSize: 13 }}>
+                <label style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="radio" checked={pag.forma === "pix"} onChange={() => setPag({ forma: "pix" })} /> Pix</label>
+                <label style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="radio" checked={pag.forma === "conta"} onChange={() => setPag({ forma: "conta" })} /> Conta bancária</label>
+              </div>
+              {pag.forma === "pix" ? (
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr)", gap: 8 }}>
+                  <label style={campo}>Tipo de chave
+                    <select className="search" style={cabe} value={pag.pix_tipo} onChange={(e) => setPag({ pix_tipo: e.target.value })}>
+                      <option value="cpf">CPF</option><option value="telefone">Celular</option><option value="email">E-mail</option><option value="aleatoria">Chave aleatória</option>
+                    </select>
+                  </label>
+                  <label style={campo}>Chave Pix *<input className="search" style={cabe} value={pag.pix_chave} onChange={(e) => setPag({ pix_chave: e.target.value })} /></label>
+                </div>
+              ) : (
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)", gap: 8 }}>
+                  <label style={campo}>Banco *<input className="search" style={cabe} value={pag.banco} onChange={(e) => setPag({ banco: e.target.value })} /></label>
+                  <label style={campo}>Agência *<input className="search" style={cabe} value={pag.agencia} onChange={(e) => setPag({ agencia: e.target.value })} /></label>
+                  <label style={campo}>Conta *<input className="search" style={cabe} value={pag.conta} onChange={(e) => setPag({ conta: e.target.value })} /></label>
+                </div>
+              )}
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1fr)", gap: 8 }}>
+                <label style={campo}>Nome do titular *<input className="search" style={cabe} value={pag.titular} onChange={(e) => setPag({ titular: e.target.value })} /></label>
+                <label style={campo}>CPF/CNPJ do titular<input className="search" style={cabe} value={pag.documento} maxLength={18} onChange={(e) => setPag({ documento: mascaraDoc(e.target.value) })} /></label>
+              </div>
+            </>)}
+          </div>
+        )}
         {categoria === "reembolso" && (
           <div style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 10, display: "grid", gap: 8 }}>
             <div style={{ fontSize: 13, fontWeight: 600 }}>Para onde o Financeiro deve devolver o dinheiro</div>
@@ -258,6 +298,8 @@ function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
     data: r0?.data ?? hoje,
     // Proveniente de: a referência que o colaborador escreveu na descrição do item (ou o nome do item).
     proveniente: r0?.proveniente ?? `${CATEGORIAS[s.categoria] ?? "Solicitação"} - ${(s.itens?.length ? s.itens : [{ item: s.item, descricao: s.descricao }]).map((x) => (x.descricao ?? "").trim() || x.item).join("; ")}`.slice(0, 300),
+    // Dados para reembolso/pagamento no recibo (ticket #1489): facilita achar a chave Pix na hora de pagar.
+    pagamento: r0?.pagamento ?? (s.reembolso?.forma === "pix" || s.reembolso?.forma === "conta" ? textoPag(s.reembolso as Pag) : s.reembolso?.pagamento ? textoPag(s.reembolso.pagamento) : ""),
     vias: r0?.vias ?? 1,
   });
   const [ocupado, setOcupado] = useState(false);
@@ -325,6 +367,7 @@ function Recibo({ s, salvo }: { s: Solic; salvo: () => void }) {
         <label style={campo}>Vias<input className="search" style={cabe} type="number" min={1} max={4} value={f.vias} onChange={(e) => setF({ ...f, vias: Number(e.target.value) })} /></label>
       </div>
       <label style={campo}>Proveniente de<input className="search" style={cabe} value={f.proveniente} onChange={(e) => setF({ ...f, proveniente: e.target.value })} /></label>
+      <label style={campo}>Dados para pagamento (saem no recibo)<input className="search" style={cabe} placeholder="Pix ou conta bancária" value={f.pagamento ?? ""} onChange={(e) => setF({ ...f, pagamento: e.target.value })} /></label>
       {erro && <div className="banner error">{erro}</div>}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <span style={{ fontSize: 12, color: "var(--muted)" }}>{r0?.em ? `Atualizado em ${dth(r0.em)}` : ""}</span>

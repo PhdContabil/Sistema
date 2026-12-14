@@ -47,7 +47,10 @@ export interface DadosReembolso {
   pix_tipo?: string; pix_chave?: string;
   banco?: string; agencia?: string; conta?: string;
   titular?: string; documento?: string;
+  /** Compra/Outros: dados para pagamento (opcional, "Dados para pagamento = SIM"), no mesmo formato do reembolso. */
+  pagamento?: DadosPagamento | null;
 }
+export interface DadosPagamento { forma: "pix" | "conta"; pix_tipo?: string; pix_chave?: string; banco?: string; agencia?: string; conta?: string; titular?: string; documento?: string }
 
 /** Valida os dados de reembolso. Obrigatório quando a categoria é reembolso. */
 export function montarReembolso(categoria: string, r: unknown): { erro: string } | { dados: DadosReembolso | null } {
@@ -60,7 +63,23 @@ export function montarReembolso(categoria: string, r: unknown): { erro: string }
   // Todas as categorias têm recibo: CPF ou CNPJ de quem recebe (pedido da Eloiza/Débora, 09/12/2026).
   if (categoria !== "reembolso") {
     if (!docOk) return { erro: `Informe o ${tipo_doc.toUpperCase()} de quem vai receber (vai no recibo).` };
-    return { dados: { forma: "recibo", tipo_doc, titular, documento } };
+    // "Dados para pagamento" (Compra/Outros, ticket #1489): SIM → mesmos campos do reembolso; NÃO → fluxo de sempre.
+    let pagamento: DadosPagamento | null = null;
+    if (x.dados_pagamento === true && categoria !== "vt") {
+      const p = (x.pag ?? {}) as Record<string, unknown>;
+      const tp = (k: string, max = 120) => String(p[k] ?? "").trim().slice(0, max);
+      const ptit = tp("titular"), pdoc = tp("documento", 30);
+      if (p.forma === "conta") {
+        const banco = tp("banco"), agencia = tp("agencia", 20), conta = tp("conta", 30);
+        if (!banco || !agencia || !conta || !ptit) return { erro: "Dados para pagamento: preencha banco, agência, conta e o nome do titular." };
+        pagamento = { forma: "conta", banco, agencia, conta, titular: ptit, documento: pdoc };
+      } else {
+        const pix_chave = tp("pix_chave", 140);
+        if (!pix_chave || !ptit) return { erro: "Dados para pagamento: informe a chave Pix e o nome do titular." };
+        pagamento = { forma: "pix", pix_tipo: tp("pix_tipo", 20) || "outra", pix_chave, titular: ptit, documento: pdoc };
+      }
+    }
+    return { dados: { forma: "recibo", tipo_doc, titular, documento, pagamento } };
   }
   if (documento && !docOk) return { erro: `Reembolso: ${tipo_doc.toUpperCase()} do titular inválido.` };
   if (x.forma === "conta") {
@@ -74,10 +93,16 @@ export function montarReembolso(categoria: string, r: unknown): { erro: string }
   return { dados: { forma: "pix", pix_tipo: t("pix_tipo", 20) || "outra", pix_chave, titular, documento, tipo_doc } };
 }
 
+/** "Pix (CPF): 123... · titular Fulano (000...)" ou "Conta: banco · ag. · conta · titular". */
+export function textoPagamento(p: DadosPagamento | null | undefined): string {
+  if (!p) return "";
+  const tit = `${p.titular ?? ""}${p.documento ? ` (${p.documento})` : ""}`;
+  return p.forma === "conta" ? `${p.banco} · ag. ${p.agencia} · conta ${p.conta} · titular ${tit}` : `Pix (${p.pix_tipo}): ${p.pix_chave} · titular ${tit}`;
+}
 export function textoReembolso(d: DadosReembolso | null | undefined): string {
   if (!d) return "";
   const tit = `${d.titular ?? ""}${d.documento ? ` (${d.documento})` : ""}`;
-  if (d.forma === "vt" || d.forma === "recibo") return `${(d.tipo_doc ?? "cpf").toUpperCase()}: ${d.documento ?? ""}${d.titular ? ` · ${d.titular}` : ""}`;
+  if (d.forma === "vt" || d.forma === "recibo") return `${(d.tipo_doc ?? "cpf").toUpperCase()}: ${d.documento ?? ""}${d.titular ? ` · ${d.titular}` : ""}${d.pagamento ? ` · Pagamento: ${textoPagamento(d.pagamento)}` : ""}`;
   return d.forma === "conta"
     ? `Conta: ${d.banco} · ag. ${d.agencia} · conta ${d.conta} · titular ${tit}`
     : `Pix (${d.pix_tipo}): ${d.pix_chave} · titular ${tit}`;
