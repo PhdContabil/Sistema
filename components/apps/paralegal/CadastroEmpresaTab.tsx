@@ -243,6 +243,7 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
   const [camposErro, setCamposErro] = useState<Set<string>>(new Set());
   const [avisos, setAvisos] = useState<string[] | null>(null);
   const [preview, setPreview] = useState<{ codigoempresa: unknown; codigocliente: unknown; tabelas: string[] } | null>(null);
+  const [regimeNormal, setRegimeNormal] = useState<"LP" | "LR">("LP");
   const [resultado, setResultado] = useState<{ tipo: "sucesso" | "falha"; titulo: string; linhas: string[] } | null>(null);
   const [enviando, setEnviando] = useState<"preview" | "confirmar" | null>(null);
   const dadosUltimoEnvioRef = useRef<typeof DADOS_VAZIO | null>(null);
@@ -547,7 +548,7 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
     const r = await fetch("/api/paralegal/cadastro-empresa", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dados: ehMei ? { ...dadosMontados, apelidoestab: meiExtra.salao || "53278", codigoativmunic: meiExtra.ativmunic.trim() } : dadosMontados, dry_run: dryRun, confirmar, idempotency_key: dryRun ? undefined : idempotencyKeyRef.current, mei: ehMei }),
+      body: JSON.stringify({ dados: ehMei ? { ...dadosMontados, apelidoestab: meiExtra.salao || "53278", codigoativmunic: meiExtra.ativmunic.trim() } : dadosMontados, dry_run: dryRun, confirmar, idempotency_key: dryRun ? undefined : idempotencyKeyRef.current, mei: ehMei, regime_normal: !ehMei && String(dados.tipoenquad) === "1" ? regimeNormal : undefined }),
     });
     const corpo = await r.json();
     return { ok: r.ok, corpo };
@@ -604,7 +605,12 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
         setResultado({
           tipo: "sucesso",
           titulo: `Empresa "${dadosUltimoEnvioRef.current?.nomeempresa ?? ""}" (código ${corpo.codigoempresa}) criada com sucesso.`,
-          linhas: corpo.codigocliente ? [`Código do cliente (financeiro): ${corpo.codigocliente}`] : [],
+          linhas: [
+            ...(corpo.codigocliente ? [`Código do cliente (financeiro): ${corpo.codigocliente}`] : []),
+            ...(corpo.configuracao_modulos ? [corpo.configuracao_modulos.ok
+              ? `Módulos configurados (${corpo.configuracao_modulos.regime === "LP" ? "Lucro Presumido" : "Simples Nacional"}): Contábil, Patrimonial e Fiscal, plano de contas e contabilização automática todo dia 5.`
+              : `Atenção: os módulos NÃO foram configurados automaticamente${corpo.configuracao_modulos.motivo ? ` (${corpo.configuracao_modulos.motivo})` : ""}. Avise a T.I.`] : []),
+          ],
         });
         setPreview(null);
         idempotencyKeyRef.current = null;
@@ -707,6 +713,14 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
                 {enquadramentos.map((n) => <option key={n.codigo} value={n.codigo}>{REGIME_TRIBUTARIO_LABEL[String(n.codigo)] ?? n.descricao}</option>)}
               </select>
             </label>
+            {!ehMei && String(dados.tipoenquad) === "1" && (
+              <label>Lucro (para configurar os módulos)
+                <select value={regimeNormal} onChange={(e) => setRegimeNormal(e.target.value as "LP" | "LR")}>
+                  <option value="LP">Lucro Presumido</option>
+                  <option value="LR">Lucro Real (configurar à mão)</option>
+                </select>
+              </label>
+            )}
             <label>Tabela de feriado
               <select required value={dados.codigotabferiado} onChange={(e) => campo("codigotabferiado", e.target.value)} className={erro("codigotabferiado")}>
                 <option value="">{carregandoListas ? "carregando..." : "selecione"}</option>
