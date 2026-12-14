@@ -3274,3 +3274,12 @@ table.grid.fpg-tabela tr.fpg-aberta td { box-shadow: inset 0 0 0 9999px color-mi
 .prm-confete-forte i:nth-child(5n+4) { background: #7be495; width: 12px; height: 7px; }
 @keyframes prmConfete { 0% { transform: translateY(0) rotate(0); opacity: 1; } 85% { opacity: 1; } 100% { transform: translateY(420px) translateX(30px) rotate(var(--r)); opacity: 0; } }
 .prm-selecionado > *:not(.prm-confete) { position: relative; z-index: 1; }
+
+.prm-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.prm-item { display: flex; flex-direction: column; gap: 6px; padding: 22px; border-radius: 14px; text-decoration: none; color: #fff;
+  background: linear-gradient(150deg, var(--c), color-mix(in srgb, var(--c) 70%, #000)); box-shadow: 0 10px 24px rgba(0,0,0,.25); transition: transform .2s ease; }
+.prm-item:hover { transform: translateY(-3px); }
+.prm-item-icone { font-size: 34px; }
+.prm-item strong { font-size: 20px; }
+.prm-item small { font-size: 13px; opacity: .85; }
+.prm-item em { margin-top: 8px; font-style: normal; font-size: 13px; font-weight: 800; color: #ffd98a; }

@@ -44,7 +44,7 @@ export default function RevelacaoPremio({ nome, voltar, inicial = 0, chave = "pr
           {sp.tema === "natal" ? <KitNatalFolder nome={primeiro} /> : <PremioFolder nome={primeiro} />}
           {sp.tema === "premio" && (
             <div className="prm-acoes">
-              <Link className="btn" href="/m/pessoas/remuneracao/premio-fim-de-ano">Fica guardado em Remuneração ›</Link>
+              <Link className="btn" href="/m/pessoas/remuneracao/premio-fim-de-ano?item=vale">Fica guardado em Remuneração ›</Link>
             </div>
           )}
         </>
