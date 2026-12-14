@@ -17,7 +17,7 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { waitUntil } from "@vercel/functions";
 import {
-  agoraBrasilia, definirInicioLote, definirTravaLote, obterParametros, registrarRotina, sincronizarObrigadas, transmitirLote,
+  competenciaDaRotina, definirInicioLote, definirTravaLote, obterParametros, registrarRotina, sincronizarObrigadas, transmitirLote,
 } from "@/lib/dctfweb";
 
 export const dynamic = "force-dynamic";
@@ -83,12 +83,15 @@ async function encadear(base: string, elo: number, falhas: number): Promise<numb
 const dataBrasilia = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
 async function executar(c: { continuar: boolean; elo: number; falhas: number; base: string }) {
-  const { competenciaAnterior: comp, diaHoje } = agoraBrasilia();
+  let comp = "";
   try {
     const p = await obterParametros();
+    // Mensal no dia configurado (competência anterior); 13º em 15/12 (AAAA-13, prazo dia 20).
+    const hoje = competenciaDaRotina(p.dia_transmissao);
+    if (!hoje) return;                                                   // não é dia de rodada
+    comp = hoje;
     if (!c.continuar) {
       if (!p.auto_transmissao) return;                                   // automação desligada
-      if (diaHoje !== p.dia_transmissao) return;                         // não é o dia
       const ts = p.lote_ts ? Date.parse(p.lote_ts) : 0;
       if (ts && Date.now() - ts < TRAVA_MS) return;                      // já há cadeia rodando
     }
