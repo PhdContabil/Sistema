@@ -77,6 +77,7 @@ export async function POST(req: Request) {
     if (ok && body.mei && !body.dry_run) await invalidarListaMEI(); // MEI novo aparece na hora na lista
     // Empresa nova (não MEI) gravada de verdade: já configura os módulos por trás (Contábil, Patrimonial, Fiscal,
     // plano de contas da empresa modelo e agenda do QUIU no dia 5). SN = Simples (enquadramento 2/3); LP pelo seletor.
+    // Contador fiscal responsável: sempre o mesmo (CONTADOR_FISCAL_PADRAO, padrão 1 = ED CARLOS).
     let configuracao_modulos: unknown = undefined;
     if (ok && !body.mei && !body.dry_run && corpo?.codigoempresa) {
       const enq = String(d.tipoenquad);
@@ -85,7 +86,7 @@ export async function POST(req: Request) {
         const inicio = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }); // início dos trabalhos = entrada na PHD
         const cfg = await chamar("POST", `/empresas/${corpo.codigoempresa}/configurar-modulos`, {
           query: { dry_run: "false" }, liberar: true, usuario: user?.email ?? null, idempotencia: `cfgmod-auto-${corpo.codigoempresa}`,
-          corpo: { regime, data_inicio_trabalhos: inicio, copiar_plano_contas: true, agendar_quiu: true, agendar_patrimonial: true, dias_quiu: [5] },
+          corpo: { regime, data_inicio_trabalhos: inicio, codigo_contador_fiscal: Number(process.env.CONTADOR_FISCAL_PADRAO || 1), copiar_plano_contas: true, agendar_quiu: true, agendar_patrimonial: true, dias_quiu: [5] },
         }).catch((e) => ({ status: 502, json: { erro: e instanceof Error ? e.message : "falha" } }));
         configuracao_modulos = { ok: cfg.status < 300, regime, inicio, resposta: cfg.json };
       } else {
