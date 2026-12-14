@@ -48,7 +48,7 @@ export const SETORES: Setor[] = [
   {
     id: "contabil", nome: "Setor Contábil",
     pessoas: [
-      { nome: "Mônica", formacao: "Contadora", funcao: "Encarregada" },
+      { nome: "Monica", formacao: "Contadora", funcao: "Encarregada" },
       { nome: "Carolina", formacao: "Contadora", funcao: "Analista" },
       { nome: "Maísa", formacao: "Contadora", funcao: "Assistente" },
       { nome: "Julia Rodrigues", formacao: "Psicologia (estudando)", funcao: "Auxiliar" },
