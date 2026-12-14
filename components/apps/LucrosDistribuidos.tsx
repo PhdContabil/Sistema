@@ -66,7 +66,7 @@ export default function LucrosDistribuidos({
   erroServidor: string | null;
 }) {
   const [busca, setBusca] = useState("");
-  const [socios, setSocios] = useState<Array<{ codigo: number; nome: string }>>([]);
+  const [socios, setSocios] = useState<Array<{ codigo: number; nome: string; saida?: string | null }>>([]);
   const [socio, setSocio] = useState("");
   const [competencia, setCompetencia] = useState(hoje().slice(0, 7));
   const [dataPagamento, setDataPagamento] = useState(hoje());
@@ -105,22 +105,28 @@ export default function LucrosDistribuidos({
   }, [busca, empresas]);
   const nomeEscolhida = empresas.find((e) => e.codigo === codigo)?.nome ?? "";
 
-  // Sócios atuais da empresa escolhida.
+  // Quem escolhe outra empresa recomeça sem sócio selecionado.
+  useEffect(() => { setSocio(""); }, [codigo]);
+
+  // Sócios da empresa escolhida NA COMPETÊNCIA informada (quem já saiu ainda aparece nos meses em que fazia parte).
   useEffect(() => {
-    setSocios([]); setSocio("");
+    setSocios([]);
     if (!codigo) return;
     let vivo = true;
-    fetch(`/api/contabil/lucros-distribuidos/socios?empresa=${codigo}`)
+    const comp = /^\d{4}-\d{2}$/.test(competencia) ? `&competencia=${competencia}` : "";
+    fetch(`/api/contabil/lucros-distribuidos/socios?empresa=${codigo}${comp}`)
       .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
       .then(({ ok: bom, j }) => {
         if (!vivo) return;
         if (!bom) { setErro(j.error ?? "Falha ao carregar os sócios."); return; }
-        setSocios(j.socios ?? []);
-        if ((j.socios ?? []).length === 1) setSocio(String(j.socios[0].codigo));
+        const lista: Array<{ codigo: number; nome: string; saida?: string | null }> = j.socios ?? [];
+        setSocios(lista);
+        // Mantém o sócio já escolhido se ele continua válido na nova competência.
+        setSocio((atual) => (lista.some((s) => String(s.codigo) === atual) ? atual : lista.length === 1 ? String(lista[0].codigo) : ""));
       })
       .catch(() => vivo && setErro("Falha ao carregar os sócios."));
     return () => { vivo = false; };
-  }, [codigo]);
+  }, [codigo, competencia]);
 
   function recalcularIrrf(rend: string, comp: string) {
     const s = sugerirIrrf(num(rend), comp);
@@ -315,8 +321,8 @@ export default function LucrosDistribuidos({
             Sócio
             <select style={entrada} value={socio} disabled={!codigo || socios.length === 0}
               onChange={(e) => { setSocio(e.target.value); setRes(null); }}>
-              <option value="">{codigo ? (socios.length ? "Escolha…" : "Sem sócios atuais") : "Escolha a empresa"}</option>
-              {socios.map((s) => <option key={s.codigo} value={s.codigo}>{s.nome}</option>)}
+              <option value="">{codigo ? (socios.length ? "Escolha…" : "Sem sócios nesta competência") : "Escolha a empresa"}</option>
+              {socios.map((s) => <option key={s.codigo} value={s.codigo}>{s.nome}{s.saida ? ` (saiu em ${dataBR(s.saida)})` : ""}</option>)}
             </select>
           </label>
           <label style={campo}>

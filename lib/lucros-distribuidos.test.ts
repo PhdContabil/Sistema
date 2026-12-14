@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  LucroInvalido, desdobrarLiquido, montarAjuste, montarPlano, sugerirIrrf, ultimoDiaDoMes, type EntradaLucro,
+  LucroInvalido, desdobrarLiquido, montarAjuste, montarPlano, socioNaCompetencia, sugerirIrrf, ultimoDiaDoMes, type EntradaLucro,
 } from "./lucros-distribuidos.ts";
 
 const base: EntradaLucro = {
@@ -121,4 +121,24 @@ test("desdobrarLiquido: o líquido sempre bate em centavos e o imposto fica a 1 
     assert.ok(Math.abs(d.imposto * 100 - d.rendimento * 10) <= 1.0001, `imposto ${liquido}`);
     assert.equal(d.base, d.rendimento);
   }
+});
+
+test("socioNaCompetencia: sócio que saiu em 01/12 ainda vale em 11/2026 (ticket 1476)", () => {
+  const eduardo = { datainiciosocio: "2018-03-01", datafimsocio: "2026-12-01" };
+  assert.equal(socioNaCompetencia(eduardo, "2026-11"), true);
+  assert.equal(socioNaCompetencia(eduardo, "2026-12"), true);
+  assert.equal(socioNaCompetencia(eduardo, "2027-01"), false);
+});
+
+test("socioNaCompetencia: ainda não era sócio na competência", () => {
+  const novo = { datainiciosocio: "2026-06-15", datafimsocio: null };
+  assert.equal(socioNaCompetencia(novo, "2026-05"), false);
+  assert.equal(socioNaCompetencia(novo, "2026-06"), true);
+  assert.equal(socioNaCompetencia(novo, "2030-01"), true);
+});
+
+test("socioNaCompetencia: sem datas vale como sócio atual e aceita hora na data", () => {
+  assert.equal(socioNaCompetencia({}, "2026-11"), true);
+  assert.equal(socioNaCompetencia({ datainiciosocio: "2026-11-30T00:00:00", datafimsocio: null }, "2026-11"), true);
+  assert.equal(socioNaCompetencia({ datainiciosocio: null, datafimsocio: "2026-10-31T00:00:00" }, "2026-11"), false);
 });

@@ -32,7 +32,7 @@ export async function POST(req: Request) {
 
   try {
     // Nomes só para o log: sócio que já saiu da empresa não impede a exclusão.
-    const nomes = await resolverNomes(codigoempresa, codigosocio).catch(() => ({ nomeEmpresa: null, nomeSocio: null }));
+    const nomes = await resolverNomes(codigoempresa, codigosocio, /^\d{4}-\d{2}/.test(competencia) ? competencia.slice(0, 7) : dataAtual.slice(0, 7)).catch(() => ({ nomeEmpresa: null, nomeSocio: null }));
     // O Questor reaproveita o número do lançamento: cada exclusão concluída avança a geração da chave.
     const chaveBase = chaveExclusao(codigoempresa, chaveQ);
     const chave = comGeracao(chaveBase, await geracaoExclusao(chaveBase).catch(() => 0));
