@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import RevelacaoPremio from "./RevelacaoPremio";
+import { SURPRESAS, surpresaDaVaga, type ChaveSurpresa } from "@/lib/pessoas/surpresas";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/societario/supabase-browser";
 
@@ -12,6 +13,7 @@ interface Vaga {
   atribuicoes: string[]; conhecimentos: string[]; habilidades: string[]; aberta: boolean; created_at: string;
   confidencial?: boolean; divulgada_em?: string | null; divulgacao_erro?: string | null; total_respostas?: number;
   surpresa?: boolean;
+  surpresa_chave?: string | null;
   regime?: string | null; modalidade?: string | null; horario?: string | null;
   local_trabalho?: string | null; remuneracao?: string | null;
   beneficios?: string[] | null; beneficios_obs?: string | null;
@@ -135,7 +137,7 @@ export default function Oportunidades({
 function VagasAbertas({ vagas, vagaInicial, nome }: { vagas: Vaga[]; vagaInicial?: string; nome?: string }) {
   const [sel, setSel] = useState<Vaga | null>(() => vagas.find((v) => v.id === vagaInicial) ?? null);
   useEffect(() => { if (sel) window.scrollTo({ top: 0 }); }, [sel]);
-  if (sel?.surpresa) return <RevelacaoPremio nome={nome} voltar={() => setSel(null)} />;
+  if (sel?.surpresa) return <RevelacaoPremio nome={nome} chave={surpresaDaVaga(sel)!.chave} voltar={() => setSel(null)} />;
   if (sel) return <DetalheVaga vaga={sel} voltar={() => setSel(null)} />;
   if (!vagas.length) return <p className="opv-vazio">Nenhuma vaga aberta no momento.</p>;
   return (
@@ -398,7 +400,7 @@ function LinhaResposta({ r, vaga }: { r: Resposta; vaga: string }) {
   );
 }
 
-const VAZIA = { id: "", titulo: "", area: "", nivel: "", descricao: "", atribuicoes: "", conhecimentos: "", habilidades: "", aberta: true, confidencial: true, surpresa: false,
+const VAZIA = { id: "", titulo: "", area: "", nivel: "", descricao: "", atribuicoes: "", conhecimentos: "", habilidades: "", aberta: true, confidencial: true, surpresa: false, surpresa_chave: "premio-2026" as string,
   regime: "", modalidade: "", horario: "", local_trabalho: "", remuneracao: "", beneficios: "", beneficios_obs: "" };
 type Edicao = typeof VAZIA;
 
@@ -409,7 +411,7 @@ function GestaoVagas({ vagas }: { vagas: Vaga[] }) {
 
   function editar(v: Vaga) {
     setErro("");
-    setEd({ ...v, atribuicoes: v.atribuicoes.join("\n"), conhecimentos: v.conhecimentos.join("\n"), habilidades: v.habilidades.join("\n"), confidencial: v.confidencial !== false, surpresa: !!v.surpresa,
+    setEd({ ...v, atribuicoes: v.atribuicoes.join("\n"), conhecimentos: v.conhecimentos.join("\n"), habilidades: v.habilidades.join("\n"), confidencial: v.confidencial !== false, surpresa: !!v.surpresa, surpresa_chave: v.surpresa_chave || "premio-2026",
       regime: v.regime ?? "", modalidade: v.modalidade ?? "", horario: v.horario ?? "", local_trabalho: v.local_trabalho ?? "",
       remuneracao: v.remuneracao ?? "", beneficios: (v.beneficios ?? []).join("\n"), beneficios_obs: v.beneficios_obs ?? "" });
   }
@@ -465,8 +467,15 @@ function GestaoVagas({ vagas }: { vagas: Vaga[] }) {
           <input type="checkbox" checked={ed.confidencial} onChange={(e) => setEd({ ...ed, confidencial: e.target.checked })} /> Vaga confidencial (não divulgar por e-mail)
         </label>
         <label className="opv-check">
-          <input type="checkbox" checked={ed.surpresa} onChange={(e) => setEd({ ...ed, surpresa: e.target.checked })} /> 🎁 Vaga surpresa (ao abrir, revela o prêmio de fim de ano; sem formulário e sem LinkedIn)
+          <input type="checkbox" checked={ed.surpresa} onChange={(e) => setEd({ ...ed, surpresa: e.target.checked })} /> 🎁 Vaga surpresa (ao abrir, revela uma surpresa; sem formulário e sem LinkedIn)
         </label>
+        {ed.surpresa && (
+          <label>Qual surpresa
+            <select value={ed.surpresa_chave} onChange={(e) => setEd({ ...ed, surpresa_chave: e.target.value })}>
+              {Object.values(SURPRESAS).map((s) => <option key={s.chave} value={s.chave}>{s.nome}</option>)}
+            </select>
+          </label>
+        )}
         {!ed.confidencial && <p className="opv-vazio">Ao salvar, a vaga aberta será divulgada uma única vez por e-mail para geral@phdcontabil.com.br, com o PDF anexo.</p>}
         {erro && <p className="opv-erro">{erro}</p>}
         <div className="opv-botoes">
@@ -486,7 +495,7 @@ function GestaoVagas({ vagas }: { vagas: Vaga[] }) {
         <tbody>
           {vagas.map((v) => (
             <tr key={v.id}>
-              <td><strong>{v.titulo}</strong>{v.surpresa && <div className="opv-vazio">🎁 Vaga surpresa</div>}</td><td>{v.area}</td><td>{v.nivel}</td>
+              <td><strong>{v.titulo}</strong>{v.surpresa && <div className="opv-vazio">🎁 Vaga surpresa · {surpresaDaVaga(v)?.nome}</div>}</td><td>{v.area}</td><td>{v.nivel}</td>
               <td><span className={`opv-sit ${v.aberta ? "aberta" : "fechada"}`}>{v.aberta ? "Aberta" : "Fechada"}</span></td>
               <td>
                 {v.divulgada_em ? `Divulgada em ${dataBR(v.divulgada_em)}` : v.confidencial !== false ? "Confidencial" : "Não divulgada"}
