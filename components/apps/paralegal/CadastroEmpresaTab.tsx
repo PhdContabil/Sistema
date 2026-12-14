@@ -847,13 +847,13 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
                     {opcoesEstadoCivil}
                   </select>
                 </label>
-                <label>RG
+                <label>RG ou CIN (opcional)
                   <input type="text" placeholder="00.000.000-0" maxLength={12} value={s.numerorg} onChange={(e) => editarSocio(s.id, { numerorg: mascararRg(e.target.value) })} />
                 </label>
-                <label>UF emissora do RG
+                <label>UF emissora (opcional)
                   <input type="text" placeholder="ex: SP" maxLength={2} style={{ textTransform: "uppercase" }} value={s.siglaestadorg} onChange={(e) => editarSocio(s.id, { siglaestadorg: e.target.value.replace(/[^a-zA-Z]/g, "").slice(0, 2).toUpperCase() })} />
                 </label>
-                <label>Data de emissão do RG
+                <label>Data de emissão do RG/CIN (opcional)
                   <input type="date" value={s.datarg} onChange={(e) => editarSocio(s.id, { datarg: e.target.value })} />
                 </label>
                 <label>Faz declaração de pessoa física com a PHD?
