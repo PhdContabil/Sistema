@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  agoraBrasilia, divergente, ehJaTransmitida, motivoBloqueio, motivoSemGuia, origemDoXml,
+  agoraBrasilia, competenciaDaRotina, divergente, ehJaTransmitida, motivoBloqueio, motivoSemGuia, origemDoXml,
   situacaoDasMensagens, transmissaoComSucesso, valorDoXml, xmlDosDados,
 } from "./dctfweb-regras.ts";
 
@@ -67,4 +67,14 @@ test("competência anterior no fuso de Brasília", () => {
   // 01/12/2026 02:00 UTC = 30/11/2026 23:00 em Brasília
   assert.deepEqual(agoraBrasilia(new Date("2026-12-01T02:00:00Z")), { competenciaAnterior: "2026-10", diaHoje: 30 });
   assert.deepEqual(agoraBrasilia(new Date("2026-01-15T15:00:00Z")), { competenciaAnterior: "2025-12", diaHoje: 15 });
+});
+
+test("competência da rotina: mensal e 13º em 15/12", () => {
+  assert.equal(competenciaDaRotina(25, new Date("2026-12-25T15:00:00Z")), "2026-11");
+  assert.equal(competenciaDaRotina(25, new Date("2026-12-15T15:00:00Z")), "2026-13");
+  assert.equal(competenciaDaRotina(25, new Date("2026-11-15T15:00:00Z")), null);
+  assert.equal(competenciaDaRotina(25, new Date("2026-12-10T15:00:00Z")), null);
+  // dia configurado = 15: mensal fica no 15, 13º vai para o 14
+  assert.equal(competenciaDaRotina(15, new Date("2026-12-15T15:00:00Z")), "2026-11");
+  assert.equal(competenciaDaRotina(15, new Date("2026-12-14T15:00:00Z")), "2026-13");
 });

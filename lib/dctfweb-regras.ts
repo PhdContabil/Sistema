@@ -125,3 +125,21 @@ export function agoraBrasilia(base = new Date()) {
     diaHoje: br.getDate(),
   };
 }
+
+/** Dia de dezembro em que a rotina transmite o 13º (AAAA-13). O prazo é dia 20. */
+export const DIA_13 = 15;
+
+/**
+ * Competência que a rotina automática deve transmitir hoje, ou null se hoje não
+ * é dia de rodada. Mensal: no dia configurado, a competência anterior.
+ * 13º: em 15/12 (ou 14/12 se o dia configurado também for 15, para não brigar
+ * com a rodada mensal de 11), a competência AAAA-13.
+ */
+export function competenciaDaRotina(diaTransmissao: number, base = new Date()): string | null {
+  const { competenciaAnterior, diaHoje } = agoraBrasilia(base);
+  const br = new Date(base.toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
+  const dia13 = diaTransmissao === DIA_13 ? DIA_13 - 1 : DIA_13;
+  if (br.getMonth() === 11 && diaHoje === dia13) return `${br.getFullYear()}-13`;
+  if (diaHoje === diaTransmissao) return competenciaAnterior;
+  return null;
+}
