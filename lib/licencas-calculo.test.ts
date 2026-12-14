@@ -134,3 +134,13 @@ test("pareceMei: razão social no padrão de MEI", () => {
   assert.equal(pareceMei("LOJA 1234 LTDA"), false);
   assert.equal(pareceMei(null), false);
 });
+
+test("C.L.I. 'Pendente de AVCB/CLCB' conta como vencida (vermelho) e só vale para a C.L.I.", () => {
+  assert.equal(interpretar("Pendente de AVCB/CLCB", HOJE).estado, "pendente_avcb");
+  assert.deepEqual(validarValorLicenca("cli", "pendente de avcb/clcb"), { ok: true, valor: "Pendente de AVCB/CLCB" });
+  assert.equal(validarValorLicenca("visa", "Pendente de AVCB/CLCB").ok, false);
+  const s = situacaoEmpresa({ visa: "Não se aplica", cli: "Pendente de AVCB/CLCB", municipal: "C.L.I." }, HOJE);
+  assert.equal(s.geral, "vencida");
+  assert.equal(s.acao, "Pendente de AVCB/CLCB: regularizar");
+  assert.equal(licencaEditavel(s.cli.estado), true);
+});
