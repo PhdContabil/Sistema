@@ -36,6 +36,6 @@ export const VAGA_DEMO = {
 /** true depois que alguma vaga surpresa foi divulgada por e-mail (na prévia, sempre). */
 export async function premioLiberado(): Promise<boolean> {
   if (EM_PREVIA) return true;
-  const { data } = await supabaseAdmin().from("opv_vagas").select("id").eq("surpresa", true).not("divulgada_em", "is", null).limit(1);
+  const { data } = await supabaseAdmin().from("opv_vagas").select("id").eq("surpresa", true).eq("surpresa_chave", "premio-2026").not("divulgada_em", "is", null).limit(1);
   return !!data?.length;
 }
