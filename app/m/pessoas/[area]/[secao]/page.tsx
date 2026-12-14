@@ -10,7 +10,8 @@ import EventosPHD from "@/components/pessoas/EventosPHD";
 import { getArea, getSecao } from "@/lib/pessoas/conteudos";
 import { appInitials } from "@/lib/modules";
 import PremioFolder from "@/components/pessoas/PremioFolder";
-import { premioLiberado } from "@/lib/pessoas/premio";
+import KitNatalFolder from "@/components/pessoas/KitNatalFolder";
+import { premioLiberado, surpresaLiberada } from "@/lib/pessoas/premio";
 import { quemOpv } from "@/lib/pessoas/oportunidades";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +38,7 @@ export default async function SecaoPage({ params }: { params: { area: string; se
       {s.especial === "livro" && <LivroHistoria />}
       {s.especial === "cultura" && <CulturaEstrategia />}
       {s.especial === "premio" && <PremioFolder nome={nomePremio} />}
+      {s.especial === "premio" && (await surpresaLiberada("kit-natal-2026")) && <div style={{ marginTop: 24 }}><KitNatalFolder nome={nomePremio} /></div>}
       {s.especial === "evento" && <Suspense fallback={null}><EventosPHD /></Suspense>}
 
       {/* Terceiro nível: sub-itens */}
