@@ -36,7 +36,8 @@ async function chamar(req: Request, rota: string, params: Record<string, string>
   }
   const query: Record<string, string> = { ...params }; delete query.rota;
   if (r0.metodo === "POST") {
-    const simular = corpo?.simular !== false || !gravacaoCRLiberada();
+    // Fora de PRD (dev/preview) sempre simula, mesmo com a chave de escrita configurada.
+    const simular = corpo?.simular !== false || !gravacaoCRLiberada() || process.env.VERCEL_ENV === "preview";
     query.dry_run = String(simular);
     const { simular: _s, ...resto } = corpo ?? {}; void _s;
     const r = await questor("POST", caminho, { query, corpo: resto, usuario: email, idempotencia: `nucleo-${rota}-${Date.now()}` });
