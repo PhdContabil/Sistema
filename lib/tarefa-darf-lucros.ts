@@ -98,7 +98,8 @@ export async function criarTarefaDarfLucros(d: DadosTarefaDarf): Promise<Resulta
     const comp = competenciaTareffa(d.competencia);
     const corpo = montarCorpoAvulso({
       servicoId: servico.id, clienteId: emp.tareffaId, usuarioId, competencia: d.competencia,
-      referencia: `Lucros ${comp} · sócio ${d.codigosocio}`,
+      // Referência SEMPRE vazia: com ela preenchida o Tareffa não baixa a tarefa sozinho (pedido do Fiscal).
+      referencia: "",
       observacoes: [
         `Lucros distribuídos ${comp}: ${d.nomeSocio ?? "sócio " + d.codigosocio}.`,
         `Rendimento ${reais(d.rendimento)} · base IRRF ${reais(d.baseIrrf)} · IRRF a pagar ${reais(d.imposto)}.`,
