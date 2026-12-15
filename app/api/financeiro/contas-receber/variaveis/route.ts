@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   return NextResponse.json(r.json);
 }
 
-type Lanc = { competencia: string; vencimento: string; parcela: number; valor: number };
+type Lanc = { competencia: string; vencimento: string; parcela: number; valor: number; id?: string };
 
 /**
  * POST — lança serviço variável (até 3 parcelas, uma por mês) e, com faturar=true, fatura cada competência
@@ -73,7 +73,9 @@ export async function POST(req: Request) {
   const emissaoUnica = b.mesmaEmissao !== false && parcelas > 1 ? (emissao1 > hojeSP ? hojeSP : emissao1) : undefined;
   if (b.faturar) {
     for (const l of gravados) {
-      const f = await questor("POST", "/financeiro/faturamento", { query: { dry_run: false }, corpo: { codigocliente: corpo.codigocliente, competencia: l.competencia, vencimento: l.vencimento, escritorio, ...(emissaoUnica ? { data_emissao: emissaoUnica } : {}) }, usuario: email, idempotencia: `nucleo-fat-${corpo.codigocliente}-${l.competencia}-${Math.floor(Date.now() / 60000)}` });
+      // Fatura só o que acabou de ser lançado (ids da API), nunca outros pendentes da mesma competência (caso cliente 516, 15/12/2026).
+      const ids = gravados.filter((g) => g.competencia === l.competencia && g.vencimento === l.vencimento && g.id).map((g) => g.id!);
+      const f = await questor("POST", "/financeiro/faturamento", { query: { dry_run: false }, corpo: { codigocliente: corpo.codigocliente, competencia: l.competencia, vencimento: l.vencimento, escritorio, ...(ids.length ? { variaveis: ids } : {}), ...(emissaoUnica ? { data_emissao: emissaoUnica } : {}) }, usuario: email, idempotencia: `nucleo-fat-${corpo.codigocliente}-${l.competencia}-${Math.floor(Date.now() / 60000)}` });
       const j = f.json as Record<string, unknown> | null;
       const doc = (j?.documento ?? (j?.titulo as { documento?: string } | undefined)?.documento ?? (j?.nota as { documento?: string } | undefined)?.documento) as string | undefined;
       if (f.status >= 300) { faturados.push({ competencia: l.competencia, ok: false, erro: erroQuestor(j) }); avisos.push(`Competência ${l.competencia.split("-").reverse().join("/")}: NÃO faturada (${erroQuestor(j)}). Fature depois em "Variáveis pendentes".`); }
