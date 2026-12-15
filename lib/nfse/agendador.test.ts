@@ -2,13 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { esperaMs, elegivel, motivoAgrupado, proximaRodada, emPool } from "./agendador.ts";
 
-test("backoff cresce e para em 6 h, nunca desiste", () => {
+test("backoff cresce até 6 h e, depois de 40 tentativas, 1 vez por dia; nunca desiste", () => {
   assert.equal(esperaMs(0), 0);
   assert.equal(esperaMs(2), 30 * 60_000);
   assert.equal(esperaMs(25), 90 * 60_000);
-  assert.equal(esperaMs(1111), 6 * 3600_000);
+  assert.equal(esperaMs(39), 120 * 60_000);
+  assert.equal(esperaMs(1111), 24 * 3600_000);
   const agora = Date.parse("2026-12-01T12:00:00Z");
-  assert.ok(elegivel({ pdf_tentativas: 1111, pdf_ultima_tentativa: "2026-12-01T05:59:00Z" }, agora));
+  assert.ok(elegivel({ pdf_tentativas: 1111, pdf_ultima_tentativa: "2026-11-30T11:59:00Z" }, agora));
+  assert.ok(!elegivel({ pdf_tentativas: 1111, pdf_ultima_tentativa: "2026-12-01T05:59:00Z" }, agora));
   assert.ok(!elegivel({ pdf_tentativas: 2, pdf_ultima_tentativa: "2026-12-01T11:50:00Z" }, agora));
   assert.ok(elegivel({ pdf_tentativas: 0, pdf_ultima_tentativa: null }, agora));
 });

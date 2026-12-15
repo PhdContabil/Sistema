@@ -155,10 +155,12 @@ export async function baixarDanfseOficial(chave: string, amb: 1 | 2, c: Cert): P
       const r = await pedirDanfse(url, c);
       if (r.pdf) return { pdf: r.pdf, motivo: "" };
       motivos.push(`${url.replace(base, "")}: ${r.motivo}`);
-      if (!/tempo esgotado|ECONNRESET|socket|HTTP 5\d\d/.test(r.motivo)) break;
+      // "503 No server is available" é o ADN fora do ar: repetir na hora só gasta tempo/CPU.
+      if (/HTTP 503/.test(r.motivo) || !/tempo esgotado|ECONNRESET|socket|HTTP 5\d\d/.test(r.motivo)) break;
     }
   }
-  console.error("[danfse oficial]", chave, motivos.join(" | "));
+  // Falha do Portal Nacional (fora do nosso controle): aviso, não erro — quem chama cai na réplica e o agendador tenta depois.
+  console.warn("[danfse oficial]", chave, motivos.join(" | "));
   return { pdf: null, motivo: motivos.join(" | ") };
 }
 

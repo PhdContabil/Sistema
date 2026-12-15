@@ -235,12 +235,18 @@ async function nucleo(cfg, metodo, corpo) {
 }
 
 let rodando = false;
+/** Sem trabalho: a cada 1 min em dias úteis das 7h às 20h (Brasília); fora disso, a cada 15 min (economiza CPU do Núcleo). */
+function intervaloOcioso() {
+  const agora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
+  const dia = agora.getDay(), hora = agora.getHours();
+  return dia >= 1 && dia <= 5 && hora >= 7 && hora < 20 ? 60000 : 15 * 60000;
+}
 async function ciclo() {
   const cfg = lerConfig();
   estado.ativo = !!cfg;
   if (!cfg || rodando) return agendar(60000);
   rodando = true;
-  let proximo = 60000;
+  let proximo = intervaloOcioso();
   try {
     estado.site = cfg.site;
     estado.ultimaConsulta = new Date().toISOString();
