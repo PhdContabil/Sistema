@@ -22,13 +22,18 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   return NextResponse.json({ ...(r.json as object), simulado: simular });
 }
 
-/** DELETE ?simular=1 — exclui título sem baixa, sem nota e não contabilizado. */
+/** DELETE ?simular=1 — exclui título sem baixa (avulso) ou, se for de nota REC, a nota com título, boleto e serviços variáveis. */
 export async function DELETE(req: Request, { params }: { params: { id: string } }) {
   const email = await autorizadoCR();
   if (!email) return NextResponse.json({ error: "Sem acesso ao Financeiro." }, { status: 403 });
   if (!ID_DOC.test(params.id)) return NextResponse.json({ error: "Título inválido." }, { status: 400 });
   const simular = new URL(req.url).searchParams.get("simular") === "1" || !gravacaoCRLiberada();
-  const r = await questor("DELETE", `/financeiro/contas-receber/${encodeURIComponent(params.id)}`, { query: { escritorio: esc(req), dry_run: simular }, usuario: email, idempotencia: `nucleo-cr-del-${params.id}-${Date.now()}` });
+  // Título de nota REC (Nova cobrança): exclui a nota com título/boleto e apaga os serviços variáveis dela,
+  // para não voltarem como pendentes e entrarem no próximo faturamento.
+  const daNota = /^REC\d+$/i.test(params.id);
+  const r = daNota
+    ? await questor("DELETE", `/financeiro/notas/${encodeURIComponent(params.id)}`, { query: { escritorio: esc(req), dry_run: simular, excluir_variaveis: true }, usuario: email, idempotencia: `nucleo-nota-del-${params.id}-${Date.now()}` })
+    : await questor("DELETE", `/financeiro/contas-receber/${encodeURIComponent(params.id)}`, { query: { escritorio: esc(req), dry_run: simular }, usuario: email, idempotencia: `nucleo-cr-del-${params.id}-${Date.now()}` });
   if (r.status >= 300) return NextResponse.json({ error: erroQuestor(r.json) }, { status: 400 });
   return NextResponse.json({ ...(r.json as object), simulado: simular });
 }

@@ -45,7 +45,7 @@ export default function ContasReceber() {
   const [bancos, setBancos] = useState<Banco[]>([]);
 
   async function excluirLinha(t: Titulo) {
-    if (!window.confirm(`Excluir o título ${t.documento} de ${t.cliente}? Só funciona sem baixa e sem nota.`)) return;
+    if (!window.confirm(`Excluir o título ${t.documento} de ${t.cliente}?${/^REC/i.test(t.documento) ? " A nota REC, o boleto e o serviço variável dela também serão excluídos." : ""} Só funciona sem baixa.`)) return;
     const r = await fetch(`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}?escritorio=${t.escritorio}`, { method: "DELETE" });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) { window.alert(j.error ?? j.detail ?? "Não foi possível excluir."); return; }
@@ -242,7 +242,7 @@ function Detalhe({ t, bancos, liberado, fechar, abrirEnvio }: { t: Titulo; banco
     if (j && !simular && j.simulado !== true) setMudou(true);
   }
   async function excluir() {
-    if (!window.confirm(`Excluir o título ${t.documento}? Só funciona sem baixa e sem nota.`)) return;
+    if (!window.confirm(`Excluir o título ${t.documento}?${/^REC/i.test(t.documento) ? " A nota REC, o boleto e o serviço variável dela também serão excluídos." : ""} Só funciona sem baixa.`)) return;
     const j = await chamar(`/api/financeiro/contas-receber/${encodeURIComponent(t.id)}${qs}`, "DELETE");
     if (j && j.simulado !== true) setMudou(true);
   }
@@ -545,6 +545,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
       {cliente && Object.keys(porComp).length > 0 && (
         <div style={{ borderTop: "1px solid var(--border, #2a3756)", paddingTop: 10, display: "grid", gap: 6 }}>
           <div style={{ fontSize: 13, fontWeight: 600 }}>Variáveis pendentes de faturar deste cliente</div>
+          {porComp[f.competencia] && <div className="banner" style={{ fontSize: 12 }}>Atenção: já existem {porComp[f.competencia].length} lançamento(s) pendente(s) em {f.competencia.split("-").reverse().join("/")} para este cliente. A Nova cobrança fatura só o que você lançar agora; os pendentes continuam aqui até alguém faturar ou excluir.</div>}
           {Object.entries(porComp).sort().map(([comp, vs]) => (
             <div key={comp} style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", fontSize: 13, flexWrap: "wrap" }}>
               <span><b>{comp.split("-").reverse().join("/")}</b> · {vs.map((v) => `${v.servico} ${brl(v.valor)}${v.observacao ? ` (${v.observacao})` : ""}`).join("; ")}</span>
