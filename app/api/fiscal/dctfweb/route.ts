@@ -12,7 +12,7 @@ import {
 } from "@/lib/dctfweb";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 120; // consultas ao e-CAC/Serpro passavam de 60 s em dia de pico
 
 const falha = (e: unknown, padrao: string, status = 500) =>
   NextResponse.json({ error: e instanceof Error ? e.message : padrao }, { status });

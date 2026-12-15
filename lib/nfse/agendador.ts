@@ -1,8 +1,12 @@
 // Regras puras do agendador do PDF oficial + Zen (sem banco), para testar.
 
-/** Espera mínima antes de tentar de novo: 30 min, crescendo 30 min a cada 10 tentativas, no máximo 6 h. Nunca desiste. */
+/**
+ * Espera mínima antes de tentar de novo: 30 min, crescendo 30 min a cada 10 tentativas, no máximo 6 h.
+ * Depois de 40 tentativas (nota "teimosa", em geral o DANFSe do Portal fora do ar), 1 vez por dia. Nunca desiste.
+ */
 export function esperaMs(tentativas: number): number {
   if (!tentativas) return 0;
+  if (tentativas >= 40) return 24 * 60 * 60_000;
   const passos = Math.floor(tentativas / 10) + 1;
   return Math.min(6 * 60, passos * 30) * 60_000;
 }
