@@ -65,7 +65,7 @@ function faixaDe(e: Estado): Faixa {
   switch (e) {
     case "vigente": return "em_dia";
     case "vencendo": return "vencendo";
-    case "vencida": case "cassada": return "vencida";
+    case "vencida": case "cassada": case "pendente_avcb": return "vencida";
     case "sem_licenca": return "sem_licenca";
     case "nao_se_aplica": case "pessoa_fisica": return "nao_se_aplica";
     default: return "conferir"; // deferida, em análise, sem informação, outro
@@ -313,7 +313,7 @@ export default function PainelLicencas() {
     const alvo = atencao;
     const itens = todas.filter((e) => e.sit.geral === alvo).map((e) => {
       const tipos = TIPOS.map((t) => ({ t, sit: t.id === "visa" ? e.sit.visa : t.id === "cli" ? e.sit.cli : e.sit.municipal }))
-        .filter(({ sit }) => (alvo === "vencendo" ? sit.estado === "vencendo" : sit.estado === "vencida" || sit.estado === "cassada"));
+        .filter(({ sit }) => (alvo === "vencendo" ? sit.estado === "vencendo" : sit.estado === "vencida" || sit.estado === "cassada" || sit.estado === "pendente_avcb"));
       const comData = tipos.filter(({ sit }) => sit.dias != null);
       const dias = comData.length ? (alvo === "vencendo" ? Math.min(...comData.map(({ sit }) => sit.dias as number)) : Math.max(...comData.map(({ sit }) => sit.dias as number))) : null;
       return { e, tipos, dias };
@@ -562,7 +562,7 @@ export default function PainelLicencas() {
                     <div className={l.itemTexto}>
                       <div className={l.itemNome}>{e.empresa}</div>
                       <div className={l.itemSub}>
-                        {tipos.filter(({ t }) => !(t.id === "municipal" && e.sit.municipal.viaCli)).map(({ t, sit }) => `${NOME_TIPO[t.id]}${sit.data ? ` ${dataBR(sit.data)}` : " (cassada)"}`).join(" · ")}
+                        {tipos.filter(({ t }) => !(t.id === "municipal" && e.sit.municipal.viaCli)).map(({ t, sit }) => `${NOME_TIPO[t.id]}${sit.data ? ` ${dataBR(sit.data)}` : (sit.estado === "pendente_avcb" ? " (pendente de AVCB/CLCB)" : " (cassada)")}`).join(" · ")}
                         {e.municipio ? ` · ${e.municipio}` : ""}
                       </div>
                     </div>

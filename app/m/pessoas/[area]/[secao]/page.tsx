@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import Workspace from "@/components/Workspace";
 import Conteudo from "@/components/pessoas/Conteudo";
@@ -10,12 +11,13 @@ import EventosPHD from "@/components/pessoas/EventosPHD";
 import { getArea, getSecao } from "@/lib/pessoas/conteudos";
 import { appInitials } from "@/lib/modules";
 import PremioFolder from "@/components/pessoas/PremioFolder";
-import { premioLiberado } from "@/lib/pessoas/premio";
+import KitNatalFolder from "@/components/pessoas/KitNatalFolder";
+import { premioLiberado, surpresaLiberada } from "@/lib/pessoas/premio";
 import { quemOpv } from "@/lib/pessoas/oportunidades";
 
 export const dynamic = "force-dynamic";
 
-export default async function SecaoPage({ params }: { params: { area: string; secao: string } }) {
+export default async function SecaoPage({ params, searchParams }: { params: { area: string; secao: string }; searchParams?: { item?: string } }) {
   const a = getArea(params.area);
   const s = a ? getSecao(a.id, params.secao) : undefined;
   if (!a || !s) redirect("/m/pessoas");
@@ -36,7 +38,7 @@ export default async function SecaoPage({ params }: { params: { area: string; se
       {s.especial === "pessoas" && <Equipe />}
       {s.especial === "livro" && <LivroHistoria />}
       {s.especial === "cultura" && <CulturaEstrategia />}
-      {s.especial === "premio" && <PremioFolder nome={nomePremio} />}
+      {s.especial === "premio" && (await PremiosDoAno({ nome: nomePremio, item: searchParams?.item, base: `/m/pessoas/${a.id}/${s.id}` }))}
       {s.especial === "evento" && <Suspense fallback={null}><EventosPHD /></Suspense>}
 
       {/* Terceiro nível: sub-itens */}
@@ -63,5 +65,29 @@ export default async function SecaoPage({ params }: { params: { area: string; se
       )}
 
     </Workspace>
+  );
+}
+
+
+// Prêmios 2026: cada presente no seu próprio card; ao abrir, mostra só aquele.
+async function PremiosDoAno({ nome, item, base }: { nome?: string; item?: string; base: string }) {
+  const kit = await surpresaLiberada("kit-natal-2026");
+  const itens = [
+    { id: "vale", titulo: "Vale-presente", sub: "Cartão Pluxee Multibenefícios · Gift", icone: "💳", cor: "#1b1f3b" },
+    ...(kit ? [{ id: "kit", titulo: "Kit Natalino", sub: "Bolsa térmica, Chester, panettone e mais", icone: "🎄", cor: "#b3191e" }] : []),
+  ];
+  if (item === "vale") return <><Link className="opv-voltar" href={base}>‹ Todos os prêmios</Link><div style={{ marginTop: 12 }}><PremioFolder nome={nome} /></div></>;
+  if (item === "kit" && kit) return <><Link className="opv-voltar" href={base}>‹ Todos os prêmios</Link><div style={{ marginTop: 12 }}><KitNatalFolder nome={nome} /></div></>;
+  return (
+    <div className="prm-lista">
+      {itens.map((i) => (
+        <Link key={i.id} href={`${base}?item=${i.id}`} className="prm-item" style={{ ["--c" as string]: i.cor }}>
+          <span className="prm-item-icone">{i.icone}</span>
+          <strong>{i.titulo}</strong>
+          <small>{i.sub}</small>
+          <em>Abrir ›</em>
+        </Link>
+      ))}
+    </div>
   );
 }

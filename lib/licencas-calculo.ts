@@ -11,6 +11,7 @@ export type Estado =
   | "vencendo"       // vence dentro da janela de alerta
   | "vencida"        // data de validade já passou
   | "cassada"        // "Cassado/Vencido" sem data
+  | "pendente_avcb"  // C.L.I. "Pendente de AVCB/CLCB": tratada como vencida (vermelho)
   | "sem_licenca"    // "Sem C.L.I."
   | "deferida"       // "Deferido sem data": tem, mas não dá pra saber o prazo
   | "em_analise"     // "Em análise"
@@ -73,6 +74,7 @@ export function interpretar(
   if (/^sem informa/.test(t) || t === "sem data" || t === "-") return { ...base, estado: "sem_info" };
   if (/^sem c\.?l\.?i/.test(t) || /^n[aã]o possui/.test(t) || t === "nao possui") return { ...base, estado: "sem_licenca" };
   if (/^cassad/.test(t) || t === "vencido") return { ...base, estado: "cassada" };
+  if (/^pendente de avcb/.test(t)) return { ...base, estado: "pendente_avcb" };
   if (/^deferido/.test(t)) return { ...base, estado: "deferida" };
   if (/^em an[aá]lise/.test(t) || t === "em analise") return { ...base, estado: "em_analise" };
   if (t === "c.l.i." || t === "cli") return { ...base, estado: "junto_cli" };
@@ -116,7 +118,7 @@ export const ORDEM_GERAL: Record<Geral, number> = {
 };
 
 const PESO: Partial<Record<Estado, Geral>> = {
-  vencida: "vencida", cassada: "vencida",
+  vencida: "vencida", cassada: "vencida", pendente_avcb: "vencida",
   vencendo: "vencendo",
   sem_licenca: "sem_licenca",
   em_analise: "pendente", deferida: "pendente", outro: "pendente",
@@ -159,6 +161,7 @@ export function situacaoEmpresa(l: LinhaLicenca, hoje: string, diasAlerta = DIAS
 
 function acaoDe(geral: Geral, todos: Situacao[]): string | null {
   if (geral === "vencida") {
+    if (todos.some((s) => s.estado === "pendente_avcb")) return "Pendente de AVCB/CLCB: regularizar";
     const cassada = todos.some((s) => s.estado === "cassada");
     return cassada ? "Cassada/vencida: regularizar" : "Vencida: renovar agora";
   }
@@ -191,6 +194,7 @@ export const ESTADO_ROTULO: Record<Estado, string> = {
   vencendo: "Vencendo",
   vencida: "Vencida",
   cassada: "Cassada/vencida",
+  pendente_avcb: "Pendente de AVCB/CLCB",
   sem_licenca: "Sem licença",
   deferida: "Deferida (sem data)",
   em_analise: "Em análise",
@@ -202,7 +206,7 @@ export const ESTADO_ROTULO: Record<Estado, string> = {
 };
 
 export const ESTADO_TOM: Record<Estado, string> = {
-  vigente: "#16a34a", vencendo: "#d97706", vencida: "#dc2626", cassada: "#dc2626",
+  vigente: "#16a34a", vencendo: "#d97706", vencida: "#dc2626", cassada: "#dc2626", pendente_avcb: "#dc2626",
   sem_licenca: "#9333ea", deferida: "#0891b2", em_analise: "#0891b2", junto_cli: "#64748b",
   sem_info: "#64748b", nao_se_aplica: "#94a3b8", pessoa_fisica: "#94a3b8", outro: "#b45309",
 };
@@ -237,6 +241,7 @@ export const OPCOES_SITUACAO: { valor: string; rotulo: string; so?: TipoLicenca[
   { valor: "Em análise", rotulo: "Em análise" },
   { valor: "Deferido sem data", rotulo: "Deferida (sem data)" },
   { valor: "Cassado/Vencido", rotulo: "Cassada / vencida" },
+  { valor: "Pendente de AVCB/CLCB", rotulo: "Pendente de AVCB/CLCB", so: ["cli"] },
   { valor: "Não se aplica", rotulo: "Não se aplica" },
   { valor: "C.L.I.", rotulo: "Junto com a C.L.I.", so: ["municipal"] },
 ];
