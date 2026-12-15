@@ -25,6 +25,7 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
   const [info, setInfo] = useState("");
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
+  const [encFin, setEncFin] = useState(true);
   const [clientes, setClientes] = useState<{ codigo: number; nome: string; profissionais: boolean }[]>([]);
   const [sel, setSel] = useState<number[]>([]);
   const [extra, setExtra] = useState("");
@@ -38,7 +39,16 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
       const r = await fetch("/api/financeiro/distrato/encerrar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigoempresa: cod, data_encerramento: enc.data, simular }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Falha.");
-      const av = ((j.avisos ?? []) as string[]).join(" · ");
+      // Também encerra os serviços fixos e baixa o cadastro no financeiro de cada cliente marcado (opção do quadro).
+      const extras: string[] = [];
+      if (encFin) {
+        for (const c of sel) {
+          const rf = await fetch(`/api/financeiro/lote?rota=encerrar-cliente`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: c, competencia_final: enc.data.slice(0, 7), baixar_cadastro: true, motivo: `Distrato ${enc.data.split("-").reverse().join("/")}`, simular }) });
+          const jf = await rf.json().catch(() => ({}));
+          extras.push(rf.ok ? `cliente ${c}: ${(jf.servicos ?? []).length} serviço(s) fixo(s) encerrado(s)${jf.cadastro_baixado ? " e cadastro baixado" : ""}` : `cliente ${c}: ${jf.error ?? "falha"}`);
+        }
+      }
+      const av = [...((j.avisos ?? []) as string[]), ...extras].join(" · ");
       setEnc((x) => ({ ...x, ocupado: false, simOk: simular ? true : x.simOk, feito: !simular, msg: simular ? `Simulação OK${av ? `: ${av}` : ""}. Confira e clique em Encerrar.` : `Empresa encerrada no Questor${av ? `: ${av}` : ""}.` }));
     } catch (e) { setEnc((x) => ({ ...x, ocupado: false, erro: e instanceof Error ? e.message : String(e) })); }
   }
@@ -104,6 +114,7 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
         <div className="banner" style={{ fontSize: 13, display: "grid", gap: 8, maxWidth: 860 }}>
           <b>Deseja encerrar a empresa no Questor?</b>
           <span>Grava a data de encerramento na matriz e nas filiais (como o processo "Baixar Matriz / Filiais" do Gerenciador de Empresas).</span>
+          <label style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={encFin} onChange={(e) => setEncFin(e.target.checked)} /> Encerrar também os serviços fixos (mensalidade) até o último mês de vigência e baixar o cadastro no financeiro dos clientes marcados</label>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <span>Data de encerramento: <b>{enc.data.split("-").reverse().join("/")}</b> (o último dia de vigência)</span>
             {!enc.feito && <button className="btn" disabled={enc.ocupado || !enc.data} onClick={() => void encerrar(true)}>{enc.ocupado ? "Aguarde…" : "Simular"}</button>}
