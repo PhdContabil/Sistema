@@ -43,7 +43,7 @@ export default function Distrato({ inicial, empresas }: { inicial: number | null
       const extras: string[] = [];
       if (encFin) {
         for (const c of sel) {
-          const rf = await fetch(`/api/financeiro/lote?rota=encerrar-cliente`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: c, competencia_final: enc.data.slice(0, 7), baixar_cadastro: true, motivo: `Distrato ${enc.data.split("-").reverse().join("/")}`, simular }) });
+          const rf = await fetch(`/api/financeiro/lote?rota=encerrar-cliente&escritorio=1`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: c, competencia_final: enc.data.slice(0, 7), baixar_cadastro: true, motivo: `Distrato ${enc.data.split("-").reverse().join("/")}`, simular }) });
           const jf = await rf.json().catch(() => ({}));
           extras.push(rf.ok ? `cliente ${c}: ${(jf.servicos ?? []).length} serviço(s) fixo(s) encerrado(s)${jf.cadastro_baixado ? " e cadastro baixado" : ""}` : `cliente ${c}: ${jf.error ?? "falha"}`);
         }
