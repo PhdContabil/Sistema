@@ -1,6 +1,6 @@
 "use client";
 
-// Formulário "Incluir tarefa" (DP → Tareffa) dentro do ticket do Trabalhista. PILOTO.
+// Formulário "Incluir tarefa" (→ Tareffa) dentro do ticket do Trabalhista e do Fiscal.
 import { useEffect, useMemo, useState } from "react";
 
 const INPUT = "bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-slate-100";
@@ -116,7 +116,7 @@ export function FormTarefaDp({ valor, onChange }: { valor: DadosTarefaDp; onChan
             ))}
           </div>
         )}
-        <input className={`${INPUT} w-full mb-1`} placeholder="Buscar serviço (ex.: pensão, VT, cesta)" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <input className={`${INPUT} w-full mb-1`} placeholder="Buscar serviço (ex.: pensão, VT, DCTFWeb, ICMS)" value={busca} onChange={(e) => setBusca(e.target.value)} />
         {erroLista && <p className="text-xs text-red-600">{erroLista}</p>}
         {busca.trim().length >= 2 && (
         <div className="max-h-40 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-lg">

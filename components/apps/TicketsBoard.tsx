@@ -915,7 +915,7 @@ function DetalheTicket({
             </div>
           )}
 
-          {t.sector === "trabalhista" && <PainelTarefaDp ticketId={String(t.id)} />}
+          {(t.sector === "trabalhista" || t.sector === "fiscal") && <PainelTarefaDp ticketId={String(t.id)} />}
 
           <div>
             <h3 className="text-xs uppercase tracking-widest text-slate-500 mb-2">Comentários ({comentarios.length})</h3>
@@ -1183,7 +1183,7 @@ function NovoTicket({
       if (!r.ok) { setErro(j.error ?? "Não foi possível criar."); return; }
 
       if (comTarefa && j.id) {
-        const rp = await fetch(`/api/tickets/${j.id}/tarefa-dp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(tarefa) });
+        const rp = await fetch(`/api/tickets/${j.id}/tarefa-dp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...tarefa, setor }) });
         if (!rp.ok) { const jp = await rp.json().catch(() => ({})); setErro(`Ticket #${j.id} criado, mas o pedido do Tareffa falhou: ${jp.error ?? rp.status}`); return; }
         setEnviado(String(j.id));
         return;
@@ -1231,7 +1231,7 @@ function NovoTicket({
         ) : (<>
         <div className="px-6 py-5 space-y-4">
           {erro && <div className="bg-red-50 dark:bg-red-900/30 border border-red-300 dark:border-red-800 text-red-700 dark:text-red-200 text-sm rounded-lg px-4 py-3">{erro}</div>}
-          {setor === "trabalhista" && (
+          {(setor === "trabalhista" || setor === "fiscal") && (
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={comTarefa} onChange={(e) => setComTarefa(e.target.checked)} />
               Incluir serviço no Tareffa
