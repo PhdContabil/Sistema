@@ -283,6 +283,30 @@ async function preparar(job, creds, ctl) {
       await acao(page, ['xpath=//*[@id="pnlInfoIBSCBS"]/div[1]/div/div[2]/label'], (l) => l.click(), { nome: 'pergunta IBS/CBS', timeout: 6000 }).catch(() => ctl.log('Pergunta IBS/CBS não apareceu (ok).'));
       await acao(page, '#DataCompetencia', async (l) => { await l.fill(''); await l.type(brDate(job.data), { delay: 40 }); await l.press('Tab'); }, { nome: 'data de competência' });
       await sleep(3500);
+      // Perguntas que o portal só mostra DEPOIS da data de competência (dez/2026): IBS/CBS = Não e
+      // 'Você irá emitir esta NFS-e como?' = Prestador/Fornecedor. Sem elas o bloco do tomador não abre.
+      for (const [pergunta, opcao, nome] of [
+        ['Preencher as informa', '^N[aã]o$', 'IBS/CBS = Não'],
+        ['emitir esta NFS-e como', '^Prestador', 'emitir como Prestador/Fornecedor'],
+      ]) {
+        const ok = await page.evaluate(([p, o]) => {
+          const re = new RegExp(o, 'i');
+          for (const lb of document.querySelectorAll('label')) {
+            if (!re.test((lb.innerText || '').trim())) continue;
+            let el = lb;
+            for (let i = 0; i < 5 && el; i++, el = el.parentElement) {
+              if ((el.innerText || '').includes(p)) {
+                const inp = lb.querySelector('input') || (lb.htmlFor && document.getElementById(lb.htmlFor));
+                if (inp && inp.checked) return 'ja';
+                lb.click(); if (inp && !inp.checked) inp.click();
+                return 'ok';
+              }
+            }
+          }
+          return '';
+        }, [pergunta, opcao]).catch(() => '');
+        if (ok) { ctl.log(nome + (ok === 'ja' ? ' (já marcado).' : '.')); await sleep(1500); }
+      }
       if (tomador) {
         await cliqueRobusto(page, ['xpath=//*[@id="pnlTomador"]/div[1]/div/div/div[1]/label/span', 'xpath=//*[@id="pnlTomador"]/div[1]/div/div/div[1]/label', '#pnlTomador label:has-text("Brasil")'], 'tipo de tomador (Brasil)');
         await sleep(1000);
