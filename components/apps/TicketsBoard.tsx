@@ -1185,7 +1185,7 @@ function NovoTicket({
       if (comTarefa && j.id) {
         const rp = await fetch(`/api/tickets/${j.id}/tarefa-dp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...tarefa, setor }) });
         if (!rp.ok) { const jp = await rp.json().catch(() => ({})); setErro(`Ticket #${j.id} criado, mas o pedido do Tareffa falhou: ${jp.error ?? rp.status}`); return; }
-        setEnviado(String(j.id));
+        setEnviado(String(j.numero ?? j.id));
         return;
       }
 

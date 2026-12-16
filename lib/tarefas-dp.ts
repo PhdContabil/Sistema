@@ -61,18 +61,28 @@ export interface PedidoTarefaDp {
 
 type Registro = Record<string, PedidoTarefaDp>;
 
+async function lerSemCache(sb: NonNullable<ReturnType<typeof admin>>, arq: string): Promise<string | null> {
+  const { data } = await sb.storage.from(BUCKET).createSignedUrl(arq, 60);
+  if (!data?.signedUrl) return null;
+  const r = await fetch(`${data.signedUrl}&t=${Date.now()}`, { cache: "no-store" }).catch(() => null);
+  if (!r?.ok) return null;
+  return r.text();
+}
+
 async function ler(): Promise<Registro> {
   const sb = admin();
   if (!sb) return {};
-  const { data, error } = await sb.storage.from(BUCKET).download(ARQ);
-  if (error || !data) return {};
-  try { return JSON.parse(await data.text()) as Registro; } catch { return {}; }
+  // Lê sempre a versão mais nova: o download direto vinha do cache do Storage (até 1 h) e a tela
+  // mostrava pedido vazio logo depois de criar (e um salvar em cima disso podia apagar pedidos).
+  const txt = await lerSemCache(sb, ARQ);
+  if (txt == null) return {};
+  try { return JSON.parse(txt) as Registro; } catch { return {}; }
 }
 
 async function salvar(reg: Registro): Promise<void> {
   const sb = admin();
   if (!sb) throw new Error("Supabase não configurado.");
-  const { error } = await sb.storage.from(BUCKET).upload(ARQ, new Blob([JSON.stringify(reg)], { type: "application/json" }), { upsert: true, contentType: "application/json" });
+  const { error } = await sb.storage.from(BUCKET).upload(ARQ, new Blob([JSON.stringify(reg)], { type: "application/json" }), { upsert: true, contentType: "application/json", cacheControl: "0" });
   if (error) throw new Error(`Não foi possível salvar o pedido: ${error.message}`);
 }
 
@@ -87,9 +97,9 @@ const ARQ_APROV = "tarefas-dp-aprovadores.json";
 export async function lerAprovadores(): Promise<string[]> {
   const sb = admin();
   if (!sb) return [];
-  const { data, error } = await sb.storage.from(BUCKET).download(ARQ_APROV);
-  if (error || !data) return [];
-  try { return (JSON.parse(await data.text()) as string[]).map((e) => e.toLowerCase()); } catch { return []; }
+  const txt = await lerSemCache(sb, ARQ_APROV);
+  if (txt == null) return [];
+  try { return (JSON.parse(txt) as string[]).map((e) => e.toLowerCase()); } catch { return []; }
 }
 
 export async function definirAprovador(email: string, aprova: boolean): Promise<string[]> {
@@ -98,7 +108,7 @@ export async function definirAprovador(email: string, aprova: boolean): Promise<
   const e = email.toLowerCase();
   const atual = (await lerAprovadores()).filter((x) => x !== e);
   if (aprova) atual.push(e);
-  const { error } = await sb.storage.from(BUCKET).upload(ARQ_APROV, new Blob([JSON.stringify(atual)], { type: "application/json" }), { upsert: true, contentType: "application/json" });
+  const { error } = await sb.storage.from(BUCKET).upload(ARQ_APROV, new Blob([JSON.stringify(atual)], { type: "application/json" }), { upsert: true, contentType: "application/json", cacheControl: "0" });
   if (error) throw new Error(error.message);
   return atual;
 }
