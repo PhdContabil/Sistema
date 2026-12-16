@@ -7,7 +7,7 @@ import { calcularDivergencias, TIPOS } from "@/lib/mei/conferencia-financeiro";
 // Conferência MEI x Financeiro. Setor MEI (app "Conferência Financeiro") trata e dá o OK;
 // Financeiro (app "Conferência MEI") só lê.
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 90; // lista MEI (até 40 s) + serviços fixos (até 15 s) com folga
 
 const APP_MEI = "Sistema MEI"; // a conferência fica dentro do Sistema MEI (tela "Divergências Financeiro")
 const SITUACOES = ["pendente", "ajustado", "justificado"];

@@ -128,13 +128,26 @@ export function clientesDoProprioMei(meis: { cod: number; codigocliente: number 
   return r;
 }
 
+const servFixosCache = new Map<number, { t: number; dados: MensalidadeMei[] }>();
 export async function mensalidadesMei(meiPorCliente: Map<number, number>, codigosMei?: Set<number>): Promise<{ dados: MensalidadeMei[]; falhas: string[] }> {
   const dados: MensalidadeMei[] = [];
   const falhas: string[] = [];
-  for (const esc of Object.keys(ESCRITORIOS_MEI).map(Number)) {
-    const r = await q("/financeiro/servicos-fixos", esc === 1 ? {} : { codigoescrit: esc });
-    if (r.status !== 200) { falhas.push(`${ESCRITORIOS_MEI[esc]} (${r.status})`); continue; }
-    for (const x of (r.json.dados ?? []) as MensalidadeMei[]) {
+  // Os 3 escritórios em paralelo, cada um com no máximo 15 s. Se o Questor não responder a tempo,
+  // usa a última leitura boa daquele escritório (até 6 h) em vez de estourar os 60 s da função (504).
+  const escs = Object.keys(ESCRITORIOS_MEI).map(Number);
+  const respostas = await Promise.all(escs.map(async (esc) => {
+    const r = await Promise.race([
+      q("/financeiro/servicos-fixos", esc === 1 ? {} : { codigoescrit: esc }),
+      dormir(15_000).then(() => ({ status: 504, json: {} as Json })),
+    ]);
+    if (r.status === 200) { servFixosCache.set(esc, { t: Date.now(), dados: (r.json.dados ?? []) as MensalidadeMei[] }); return { esc, status: 200, dados: (r.json.dados ?? []) as MensalidadeMei[] }; }
+    const c = servFixosCache.get(esc);
+    if (c && Date.now() - c.t < 6 * 3600_000) return { esc, status: 200, dados: c.dados };
+    return { esc, status: r.status, dados: [] as MensalidadeMei[] };
+  }));
+  for (const { esc, status, dados: lista } of respostas) {
+    if (status !== 200) { falhas.push(`${ESCRITORIOS_MEI[esc]} (${status})`); continue; }
+    for (const x of lista) {
       if (x.codigoescrit !== esc || x.competfinalvalid || !SERVICOS_MENSALIDADE.includes(x.codigoservicoescrit)) continue;
       // 1) o que a API já separou; 2) o código depois de "[DICDATABASE]" (só se for um MEI da carteira);
       // 3) o cliente financeiro do próprio MEI.
