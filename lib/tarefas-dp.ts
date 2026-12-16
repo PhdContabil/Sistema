@@ -91,24 +91,33 @@ export async function obterPedido(ticketId: string): Promise<PedidoTarefaDp | nu
 }
 
 // ------------------------------------------------------------------ aprovadores
-// Quem pode aprovar além da T.I. (marcado na tela Tickets > Usuários; por enquanto só para o Trabalhista).
-const ARQ_APROV = "tarefas-dp-aprovadores.json";
+// Quem pode aprovar além da T.I., SEPARADO POR SETOR (marcado na tela Tickets > Usuários).
+// O arquivo antigo (tarefas-dp-aprovadores.json) continua sendo o do Trabalhista.
+const ARQ_APROV: Record<SetorTarefa, string> = {
+  trabalhista: "tarefas-dp-aprovadores.json",
+  fiscal: "tarefas-fiscal-aprovadores.json",
+};
 
-export async function lerAprovadores(): Promise<string[]> {
+export async function lerAprovadores(setor: SetorTarefa = "trabalhista"): Promise<string[]> {
   const sb = admin();
   if (!sb) return [];
-  const txt = await lerSemCache(sb, ARQ_APROV);
+  const txt = await lerSemCache(sb, ARQ_APROV[setor]);
   if (txt == null) return [];
   try { return (JSON.parse(txt) as string[]).map((e) => e.toLowerCase()); } catch { return []; }
 }
 
-export async function definirAprovador(email: string, aprova: boolean): Promise<string[]> {
+export async function aprovadoresPorSetor(): Promise<Record<SetorTarefa, string[]>> {
+  const [trabalhista, fiscal] = await Promise.all([lerAprovadores("trabalhista"), lerAprovadores("fiscal")]);
+  return { trabalhista, fiscal };
+}
+
+export async function definirAprovador(email: string, aprova: boolean, setor: SetorTarefa = "trabalhista"): Promise<string[]> {
   const sb = admin();
   if (!sb) throw new Error("Supabase não configurado.");
   const e = email.toLowerCase();
-  const atual = (await lerAprovadores()).filter((x) => x !== e);
+  const atual = (await lerAprovadores(setor)).filter((x) => x !== e);
   if (aprova) atual.push(e);
-  const { error } = await sb.storage.from(BUCKET).upload(ARQ_APROV, new Blob([JSON.stringify(atual)], { type: "application/json" }), { upsert: true, contentType: "application/json", cacheControl: "0" });
+  const { error } = await sb.storage.from(BUCKET).upload(ARQ_APROV[setor], new Blob([JSON.stringify(atual)], { type: "application/json" }), { upsert: true, contentType: "application/json", cacheControl: "0" });
   if (error) throw new Error(error.message);
   return atual;
 }
