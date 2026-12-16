@@ -16,7 +16,8 @@
 // com HTTP 500 por causa de acento no nome da receita) e a resposta passa de
 // 400 KB, porque o PDF vem embutido no JSON.
 
-const BASE = process.env.SEFAZ_SP_DARE_BASE_URL || "https://apigateway.fazenda.sp.gov.br/dare-icms";
+const BASE = (process.env.SEFAZ_SP_DARE_BASE_URL || "https://apigateway.fazenda.sp.gov.br/dare-icms").replace(/\/+$/, "");
+const PELO_REPASSE = BASE.includes("/proxy/sefaz-dare");
 const CHAVE = process.env.SEFAZ_SP_DARE_API_KEY;
 
 export class SefazError extends Error {
@@ -84,6 +85,8 @@ async function chamar<T>(caminho: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: {
         "api-key": CHAVE,
+        // Via repasse do servidor da API do Questor (a Sefaz recusa conexões vindas da Vercel desde dez/2026).
+        ...(PELO_REPASSE ? { "X-API-Key": process.env.QUESTOR_API_KEY ?? "" } : {}),
         Accept: "application/json",
         // charset explícito: o corpo com acento precisa ir em UTF-8.
         ...(init?.body ? { "Content-Type": "application/json; charset=utf-8" } : {}),
