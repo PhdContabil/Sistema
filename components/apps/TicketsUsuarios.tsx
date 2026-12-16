@@ -360,7 +360,7 @@ export default function TicketsUsuarios({ meuEmail }: { meuEmail: string | null 
       }
 
       const aprovaAtual = aprovadores.includes(form.email.toLowerCase());
-      const aprovaNovo = form.sector === "trabalhista" && aprovaModal;
+      const aprovaNovo = (form.sector === "trabalhista" || form.sector === "fiscal") && aprovaModal;
       if (aprovaAtual !== aprovaNovo) {
         const ra = await fetch("/api/tarefas-dp/aprovadores", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email, aprova: aprovaNovo }) });
         const ja = await ra.json().catch(() => ({}));
@@ -603,7 +603,7 @@ export default function TicketsUsuarios({ meuEmail }: { meuEmail: string | null 
                 </select>
               </label>
 
-              {modal.form.sector === "trabalhista" && (
+              {(modal.form.sector === "trabalhista" || modal.form.sector === "fiscal") && (
                 <label className="flex items-start gap-2 text-sm pt-1">
                   <input type="checkbox" className="mt-0.5" checked={aprovaModal} onChange={(e) => setAprovaModal(e.target.checked)} />
                   <span>
