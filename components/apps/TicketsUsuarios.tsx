@@ -231,10 +231,10 @@ export default function TicketsUsuarios({ meuEmail }: { meuEmail: string | null 
   const [overridesModal, setOverridesModal] = useState<OverridesPessoa>(OVERRIDES_VAZIO);
   const [perfis, setPerfis] = useState<PerfilAdmin[] | null>(null);
   const [corrigindo, setCorrigindo] = useState<string | null>(null); // e-mail em andamento
-  const [aprovadores, setAprovadores] = useState<string[]>([]);
+  const [aprovadores, setAprovadores] = useState<Record<string, string[]>>({}); // por setor (trabalhista, fiscal)
   const [aprovaModal, setAprovaModal] = useState(false);
   useEffect(() => {
-    fetch("/api/tarefas-dp/aprovadores", { cache: "no-store" }).then((r) => r.json()).then((j) => setAprovadores(j.aprovadores ?? [])).catch(() => {});
+    fetch("/api/tarefas-dp/aprovadores", { cache: "no-store" }).then((r) => r.json()).then((j) => setAprovadores(j.porSetor ?? {})).catch(() => {});
   }, []);
 
   async function carregarPerfis() {
@@ -315,7 +315,7 @@ export default function TicketsUsuarios({ meuEmail }: { meuEmail: string | null 
 
   function abrirEdicao(u: PessoaTickets) {
     setOverridesModal(overridesPorEmail[u.email] ?? OVERRIDES_VAZIO);
-    setAprovaModal(aprovadores.includes(u.email.toLowerCase()));
+    setAprovaModal((aprovadores[u.sector] ?? []).includes(u.email.toLowerCase()));
     setModal({
       editando: true,
       form: { email: u.email, name: u.name, sector: u.sector },
@@ -359,13 +359,16 @@ export default function TicketsUsuarios({ meuEmail }: { meuEmail: string | null 
         if (!rp.ok) { setErro(jp.error ?? "Usuário salvo, mas as permissões não foram salvas."); return; }
       }
 
-      const aprovaAtual = aprovadores.includes(form.email.toLowerCase());
-      const aprovaNovo = (form.sector === "trabalhista" || form.sector === "fiscal") && aprovaModal;
-      if (aprovaAtual !== aprovaNovo) {
-        const ra = await fetch("/api/tarefas-dp/aprovadores", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email, aprova: aprovaNovo }) });
+      // Aprovação do Tareffa é por setor: vale só no setor da pessoa (sai do outro se ela mudou de setor).
+      const em = form.email.toLowerCase();
+      for (const s of ["trabalhista", "fiscal"]) {
+        const aprovaAtual = (aprovadores[s] ?? []).includes(em);
+        const aprovaNovo = form.sector === s && aprovaModal;
+        if (aprovaAtual === aprovaNovo) continue;
+        const ra = await fetch("/api/tarefas-dp/aprovadores", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email, setor: s, aprova: aprovaNovo }) });
         const ja = await ra.json().catch(() => ({}));
         if (!ra.ok) { setErro(ja.error ?? "Usuário salvo, mas a aprovação do Tareffa não foi salva."); return; }
-        setAprovadores(ja.aprovadores ?? []);
+        setAprovadores(ja.porSetor ?? {});
       }
 
       setOverridesPorEmail((o) => ({ ...o, [form.email]: overridesModal }));
@@ -608,7 +611,7 @@ export default function TicketsUsuarios({ meuEmail }: { meuEmail: string | null 
                   <input type="checkbox" className="mt-0.5" checked={aprovaModal} onChange={(e) => setAprovaModal(e.target.checked)} />
                   <span>
                     Aprova serviços do Tareffa
-                    <span className="block text-[11px] text-slate-400 dark:text-slate-500">Pode clicar em “Aprovar e gerar” nos pedidos de inclusão de serviço (a T.I. já aprova por padrão).</span>
+                    <span className="block text-[11px] text-slate-400 dark:text-slate-500">Pode clicar em “Aprovar e gerar” nos pedidos de inclusão de serviço do setor dele (a T.I. já aprova todos).</span>
                   </span>
                 </label>
               )}
