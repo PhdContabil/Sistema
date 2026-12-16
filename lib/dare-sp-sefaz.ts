@@ -18,6 +18,13 @@
 
 const BASE = (process.env.SEFAZ_SP_DARE_BASE_URL || "https://apigateway.fazenda.sp.gov.br/dare-icms").replace(/\/+$/, "");
 const PELO_REPASSE = BASE.includes("/proxy/sefaz-dare");
+
+/** Causa técnica de um "fetch failed" (DNS, conexão recusada, tempo esgotado, certificado). */
+function causaRede(e: unknown): string {
+  const c = (e as { cause?: { code?: string; message?: string } } | null)?.cause;
+  const txt = [c?.code, c?.message].filter(Boolean).join(" ");
+  return txt ? ` (${txt.slice(0, 160)})` : "";
+}
 const CHAVE = process.env.SEFAZ_SP_DARE_API_KEY;
 
 export class SefazError extends Error {
@@ -96,7 +103,7 @@ async function chamar<T>(caminho: string, init?: RequestInit): Promise<T> {
     });
   } catch (e) {
     throw new SefazError(
-      `Sefaz-SP fora do ar: ${e instanceof Error ? e.message : "falha de rede"}`,
+      `Sefaz-SP fora do ar: ${e instanceof Error ? e.message : "falha de rede"}${causaRede(e)} [${new URL(BASE).host}${PELO_REPASSE ? " via repasse" : ""}]`,
       502
     );
   }
