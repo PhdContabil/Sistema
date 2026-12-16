@@ -1,4 +1,4 @@
-// Pedidos "Incluir tarefa" do DP (tickets do Trabalhista) -> programação avulsa no Tareffa.
+// Pedidos "Incluir tarefa" dos tickets do Trabalhista e do Fiscal -> programação no Tareffa.
 // PILOTO, só em localhost por enquanto. Pedido guardado como JSON no bucket privado
 // "cache-nucleo" (sem tabela nova). A chamada ao Tareffa só acontece no botão
 // "Aprovar e gerar" (TI), e cada pedido pode ser simulado antes.
@@ -38,8 +38,12 @@ export interface ItemResultado {
   em: string;
 }
 
+export type SetorTarefa = "trabalhista" | "fiscal";
+export const SETORES_TAREFA: SetorTarefa[] = ["trabalhista", "fiscal"];
+
 export interface PedidoTarefaDp {
   ticketId: string;
+  setor?: SetorTarefa; // pedidos antigos (sem o campo) são do Trabalhista
   codigoErp: string;
   empresaNome: string | null;
   tareffaEmpresaId: number | null;
@@ -178,6 +182,7 @@ function ultimoDia(ano: number, mes: number) { return new Date(Date.UTC(ano, mes
 // ------------------------------------------------------------------ pedido
 
 export interface EntradaPedido {
+  setor?: SetorTarefa;
   codigoErp: string;
   servicos: ServicoPedido[];
   mesInicial: string;
@@ -188,6 +193,7 @@ export interface EntradaPedido {
 }
 
 export function validarEntrada(e: EntradaPedido): string | null {
+  if (e.setor && !SETORES_TAREFA.includes(e.setor)) return "Setor inválido para pedido de tarefa.";
   if (!/^\d+-\d+$/.test((e.codigoErp ?? "").trim())) return "Informe o código ERP da empresa no formato 1467-1.";
   if (!Array.isArray(e.servicos) || !e.servicos.length) return "Escolha pelo menos um serviço.";
   if (e.servicos.length > 15) return "No máximo 15 serviços por pedido.";
@@ -204,6 +210,7 @@ export async function salvarPedido(ticketId: string, e: EntradaPedido, autor: st
   const emp = await buscarEmpresaErp(e.codigoErp).catch(() => null);
   const p: PedidoTarefaDp = {
     ticketId,
+    setor: e.setor ?? "trabalhista",
     codigoErp: e.codigoErp.trim(),
     empresaNome: emp?.razaoSocial ?? null,
     tareffaEmpresaId: emp?.id ?? null,
@@ -231,7 +238,11 @@ export async function salvarPedido(ticketId: string, e: EntradaPedido, autor: st
 //     o Tareffa responde "Gerando programação para os serviços!" e cria em seguida, com o
 //     responsável e as datas das regras do próprio serviço.
 const PROG = "https://prd-api-servico-programado.ottimizza.dev";
-const DEPARTAMENTO_DP = Number(process.env.TAREFFA_DEPARTAMENTO_DP_ID ?? 19910);
+// Departamento do Tareffa usado na geração (Departamento Pessoal = 19910, Departamento Fiscal = 19909).
+const DEPARTAMENTO: Record<SetorTarefa, number> = {
+  trabalhista: Number(process.env.TAREFFA_DEPARTAMENTO_DP_ID ?? 19910),
+  fiscal: Number(process.env.TAREFFA_DEPARTAMENTO_FISCAL_ID ?? 19909),
+};
 const NOMES_MES = ["Janeiro", "Fevereiro", "Marco", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
 export async function executarPedido(ticketId: string, simular: boolean, quem: string): Promise<PedidoTarefaDp> {
@@ -273,7 +284,7 @@ export async function executarPedido(ticketId: string, simular: boolean, quem: s
       const corpo: Record<string, unknown> = {
         gerarPara: 1, apagarNaoIniciados: false, programadoParaAno: ano,
         gerarParaEmpresasPorCodigoERP: [p.codigoErp], servicosId: [s.id],
-        departamentoId: DEPARTAMENTO_DP, unidadeNegocio: null, caracteristicaId: null,
+        departamentoId: DEPARTAMENTO[p.setor ?? "trabalhista"], unidadeNegocio: null, caracteristicaId: null,
       };
       NOMES_MES.forEach((n, i) => { corpo[`programadoPara${n}`] = ms.includes(i + 1); });
       try {
