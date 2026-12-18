@@ -1,8 +1,8 @@
 // Excedentes da folha (ticket #1464).
 // Cada cliente tem uma franquia de funcionários no contrato (ex.: "4 FUN + 1 PL" = 5) e um valor por
 // funcionário que passar dela. Excedente = máx(0, processados na folha − franquia) × valor.
-// O faturamento de um mês cobra a folha do MÊS ANTERIOR (dez/2026 cobra a folha de nov/2026), igual à
-// planilha CONTROLE da Graciele. Processados = funcionários distintos no cálculo Mensal (tipo 1) da
+// A competência é a da FOLHA: o Financeiro lança o serviço variável 59 "Excedentes" com a competência da
+// folha (no fim do mês, já com a folha calculada) e ele vai no boleto do mês seguinte. Processados = funcionários distintos no cálculo Mensal (tipo 1) da
 // empresa no Questor (/rh/qtd-funcionarios, por estabelecimento). Exceções usam a quantidade à mão.
 // O cadastro (empresas e valores) fica no bucket privado "cache-nucleo", não no repositório (público).
 import { createClient } from "@supabase/supabase-js";
@@ -103,12 +103,6 @@ export async function excluirContrato(id: string, quem: string): Promise<Cadastr
   return cad;
 }
 
-/** "2026-12" (faturamento) -> "2026-11" (folha). */
-export function folhaDoFaturamento(comp: string): string {
-  const [a, m] = comp.split("-").map(Number);
-  return new Date(Date.UTC(a, m - 2, 1)).toISOString().slice(0, 7);
-}
-
 /** Funcionários no cálculo Mensal (tipo 1) da folha, por empresa e estabelecimento (/rh/qtd-funcionarios). */
 async function quantidades(folha: string): Promise<Map<string, number> | null> {
   const r = await questor("GET", "/rh/qtd-funcionarios", { query: { competencia: folha, tipo_calculo: 1 } });
@@ -121,9 +115,9 @@ async function quantidades(folha: string): Promise<Map<string, number> | null> {
   return m;
 }
 
-/** Calcula a competência de faturamento inteira (uma chamada ao Questor). */
+/** Calcula a competência (da folha) inteira, numa chamada ao Questor. */
 export async function calcular(comp: string): Promise<{ folha: string; linhas: LinhaExcedente[]; total: number; falhas: number }> {
-  const folha = folhaDoFaturamento(comp);
+  const folha = comp;
   const cad = await lerCadastro();
   const qtd = await quantidades(folha);
   if (!qtd) throw new Error("O Questor não respondeu a quantidade de funcionários. Tente de novo.");
@@ -144,4 +138,51 @@ export async function calcular(comp: string): Promise<{ folha: string; linhas: L
   });
   const total = Math.round(linhas.reduce((s, l) => s + l.total, 0) * 100) / 100;
   return { folha, linhas, total, falhas: 0 };
+}
+
+// ------------------------------------------------------------------ lançamento no faturamento
+
+export const SERVICO_EXCEDENTES = Number(process.env.SERVICO_EXCEDENTES ?? 59);
+
+export interface ResultadoLanc { id: string; codigocliente: number | null; nome: string; valor: number; ok: boolean; situacao: "lancado" | "ja_lancado" | "simulado" | "pulado" | "erro"; mensagem: string }
+
+/** Último dia do mês (data do serviço variável, igual ao que o Financeiro lança à mão). */
+function ultimoDia(comp: string): string {
+  const [a, m] = comp.split("-").map(Number);
+  return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+}
+
+/**
+ * Lança o serviço variável 59 de cada cliente com excedente na competência.
+ * Pula quem já tem o 59 lançado nessa competência (lançado à mão ou numa rodada anterior) e linhas com aviso
+ * de cadastro. `ids` limita aos clientes marcados na tela. simular = dry_run na API (nada gravado).
+ */
+export async function lancar(comp: string, simular: boolean, quem: string, ids?: string[]): Promise<ResultadoLanc[]> {
+  const { linhas } = await calcular(comp);
+  const alvo = linhas.filter((l) => l.total > 0 && (!ids?.length || ids.includes(l.id)));
+  const out: ResultadoLanc[] = [];
+  for (const l of alvo) {
+    const base = { id: l.id, codigocliente: l.codigocliente, nome: l.nome, valor: l.total };
+    if (!l.codigocliente) { out.push({ ...base, ok: false, situacao: "pulado", mensagem: "Sem código do cliente financeiro no cadastro." }); continue; }
+    if (l.aviso && /mesma empresa/.test(l.aviso)) { out.push({ ...base, ok: false, situacao: "pulado", mensagem: l.aviso }); continue; }
+    const ex = await questor("GET", "/financeiro/servicos-variaveis", { query: { codigocliente: l.codigocliente, situacao: "todos", escritorio: 1 } });
+    const itens = ((ex.json as { itens?: { codigoservicoescrit: number; competencia: string; valor: number; documento?: string | null }[] } | null)?.itens ?? []);
+    const ja = itens.find((i) => i.codigoservicoescrit === SERVICO_EXCEDENTES && i.competencia === comp);
+    if (ja) {
+      const dif = Math.abs((Number(ja.valor) || 0) - l.total) > 0.009;
+      out.push({ ...base, ok: true, situacao: "ja_lancado", mensagem: `Já lançado (${Number(ja.valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}${ja.documento ? ` · ${ja.documento}` : ""})${dif ? " — valor diferente do calculado" : ""}.` });
+      continue;
+    }
+    const corpo = {
+      codigocliente: l.codigocliente, codigoservicoescrit: SERVICO_EXCEDENTES, competencia: comp,
+      vencimento: ultimoDia(comp), valor: l.total, parcelas: 1, escritorio: 1,
+      descricao: `Excedentes folha ${comp.split("-").reverse().join("/")}: ${l.excedente} func. x ${l.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`,
+    };
+    const r = await questor("POST", "/financeiro/servicos-variaveis", { query: { dry_run: simular }, corpo, usuario: quem, idempotencia: `nucleo-exc-${l.codigocliente}-${comp}-${Math.round(l.total * 100)}${simular ? `-sim-${Date.now()}` : ""}` });
+    if (r.status >= 300) {
+      const j = r.json as { detail?: unknown; error?: string } | null;
+      out.push({ ...base, ok: false, situacao: "erro", mensagem: String(j?.error ?? (typeof j?.detail === "string" ? j.detail : JSON.stringify(j?.detail ?? r.status))).slice(0, 200) });
+    } else out.push({ ...base, ok: true, situacao: simular ? "simulado" : "lancado", mensagem: simular ? "Seria lançado." : "Lançado no Questor (entra no próximo faturamento)." });
+  }
+  return out;
 }
