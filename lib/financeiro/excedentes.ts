@@ -143,6 +143,7 @@ export async function calcular(comp: string): Promise<{ folha: string; linhas: L
 // ------------------------------------------------------------------ lançamento no faturamento
 
 export const SERVICO_EXCEDENTES = Number(process.env.SERVICO_EXCEDENTES ?? 59);
+const ESCRITORIOS_EXC = [1, 2, 893];
 
 export interface ResultadoLanc { id: string; codigocliente: number | null; nome: string; valor: number; ok: boolean; situacao: "lancado" | "ja_lancado" | "simulado" | "pulado" | "erro"; mensagem: string }
 
@@ -165,24 +166,35 @@ export async function lancar(comp: string, simular: boolean, quem: string, ids?:
     const base = { id: l.id, codigocliente: l.codigocliente, nome: l.nome, valor: l.total };
     if (!l.codigocliente) { out.push({ ...base, ok: false, situacao: "pulado", mensagem: "Sem código do cliente financeiro no cadastro." }); continue; }
     if (l.aviso && /mesma empresa/.test(l.aviso)) { out.push({ ...base, ok: false, situacao: "pulado", mensagem: l.aviso }); continue; }
-    const ex = await questor("GET", "/financeiro/servicos-variaveis", { query: { codigocliente: l.codigocliente, situacao: "todos", escritorio: 1 } });
-    const itens = ((ex.json as { itens?: { codigoservicoescrit: number; competencia: string; valor: number; documento?: string | null }[] } | null)?.itens ?? []);
-    const ja = itens.find((i) => i.codigoservicoescrit === SERVICO_EXCEDENTES && i.competencia === comp);
+    // O Excedente pode estar em qualquer escritório (ex.: ST VEST Cambuí é faturada pela PHD Negócios, escritório 2).
+    type Item = { codigoservicoescrit: number; competencia: string; valor: number; documento?: string | null; escritorio: number };
+    const porEsc = await Promise.all(ESCRITORIOS_EXC.map(async (esc) => {
+      const ex = await questor("GET", "/financeiro/servicos-variaveis", { query: { codigocliente: l.codigocliente, situacao: "todos", escritorio: esc } });
+      return (((ex.json as { itens?: Item[] } | null)?.itens ?? []) as Item[]).map((i) => ({ ...i, escritorio: esc }));
+    }));
+    const doServico = porEsc.flat().filter((i) => i.codigoservicoescrit === SERVICO_EXCEDENTES);
+    const ja = doServico.find((i) => i.competencia === comp);
     if (ja) {
       const dif = Math.abs((Number(ja.valor) || 0) - l.total) > 0.009;
-      out.push({ ...base, ok: true, situacao: "ja_lancado", mensagem: `Já lançado (${Number(ja.valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}${ja.documento ? ` · ${ja.documento}` : ""})${dif ? " — valor diferente do calculado" : ""}.` });
+      out.push({ ...base, ok: true, situacao: "ja_lancado", mensagem: `Já lançado (${Number(ja.valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}${ja.documento ? ` · ${ja.documento}` : ""}${ja.escritorio !== 1 ? ` · escritório ${ja.escritorio}` : ""})${dif ? " — valor diferente do calculado" : ""}.` });
       continue;
     }
+    // Lança no escritório em que o cliente já teve Excedente (o mais recente); sem histórico, no 1.
+    const ultimo = [...doServico].sort((a, b) => b.competencia.localeCompare(a.competencia))[0];
+    const escritorio = ultimo?.escritorio ?? 1;
     const corpo = {
       codigocliente: l.codigocliente, codigoservicoescrit: SERVICO_EXCEDENTES, competencia: comp,
-      vencimento: ultimoDia(comp), valor: l.total, parcelas: 1, escritorio: 1,
+      vencimento: ultimoDia(comp), valor: l.total, parcelas: 1, escritorio,
       descricao: `Excedentes folha ${comp.split("-").reverse().join("/")}: ${l.excedente} func. x ${l.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`,
     };
     const r = await questor("POST", "/financeiro/servicos-variaveis", { query: { dry_run: simular }, corpo, usuario: quem, idempotencia: `nucleo-exc-${l.codigocliente}-${comp}-${Math.round(l.total * 100)}${simular ? `-sim-${Date.now()}` : ""}` });
     if (r.status >= 300) {
       const j = r.json as { detail?: unknown; error?: string } | null;
       out.push({ ...base, ok: false, situacao: "erro", mensagem: String(j?.error ?? (typeof j?.detail === "string" ? j.detail : JSON.stringify(j?.detail ?? r.status))).slice(0, 200) });
-    } else out.push({ ...base, ok: true, situacao: simular ? "simulado" : "lancado", mensagem: simular ? "Seria lançado." : "Lançado no Questor (entra no próximo faturamento)." });
+    } else {
+      const onde = escritorio !== 1 ? ` (escritório ${escritorio})` : ultimo ? "" : " (escritório 1; cliente sem Excedente anterior)";
+      out.push({ ...base, ok: true, situacao: simular ? "simulado" : "lancado", mensagem: (simular ? "Seria lançado" : "Lançado no Questor, entra no próximo faturamento") + onde + "." });
+    }
   }
   return out;
 }
