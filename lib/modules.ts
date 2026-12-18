@@ -88,6 +88,7 @@ export const MODULES: ModuleDef[] = [
       { name: "Contas a Receber", desc: "Títulos a receber do Questor: baixa, estorno, prorrogação e título avulso.", href: "/m/financeiro/contas-receber" },
       { name: "Cobrança Bancária", desc: "Remessa dos boletos ao banco e retorno com baixa automática dos pagos.", href: "/m/financeiro/cobranca-bancaria" },
       { name: "Faturamento em Lote", desc: "Notas REC, títulos e boletos das mensalidades da competência, de uma vez.", href: "/m/financeiro/faturamento-lote" },
+      { name: "Excedentes da Folha", desc: "Funcionários acima da franquia do contrato e o valor a faturar.", href: "/m/financeiro/excedentes" },
       { name: "Reajuste de Honorários", desc: "Reajuste anual em lote dos serviços fixos, com prévia por cliente.", href: "/m/financeiro/reajuste" },
       { name: "Fluxo de Caixa", desc: "Projeção de entradas e saídas por período." },
       { name: "Conciliação Bancária", desc: "Cruzamento automático de extratos." },
