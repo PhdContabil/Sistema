@@ -3,8 +3,7 @@
 // funcionário que passar dela. Excedente = máx(0, processados na folha − franquia) × valor.
 // O faturamento de um mês cobra a folha do MÊS ANTERIOR (dez/2026 cobra a folha de nov/2026), igual à
 // planilha CONTROLE da Graciele. Processados = funcionários distintos no cálculo Mensal (tipo 1) da
-// empresa no Questor (/rh/liquidos). Filial sem código próprio usa a quantidade informada à mão até a
-// API devolver o estabelecimento.
+// empresa no Questor (/rh/qtd-funcionarios, por estabelecimento). Exceções usam a quantidade à mão.
 // O cadastro (empresas e valores) fica no bucket privado "cache-nucleo", não no repositório (público).
 import { createClient } from "@supabase/supabase-js";
 import { questor } from "./questor-pagar";
@@ -20,6 +19,8 @@ export interface ContratoExcedente {
   franquia: number;
   valor: number;
   filial: boolean;
+  /** Estabelecimento no Questor (1 = matriz). Vazio = soma de todos os estabelecimentos da empresa. */
+  codigoestab: number | null;
   /** Quantidade informada à mão (filial sem código no Questor). */
   qtdManual: number | null;
   obs: string;
@@ -81,6 +82,7 @@ export async function salvarContrato(x: Partial<ContratoExcedente>, quem: string
     franquia: Math.max(0, Math.round(Number(x.franquia) || 0)),
     valor: Math.round((Number(x.valor) || 0) * 100) / 100,
     filial: !!x.filial,
+    codigoestab: x.codigoestab ? Number(x.codigoestab) : null,
     qtdManual: x.qtdManual == null || String(x.qtdManual) === "" ? null : Math.max(0, Math.round(Number(x.qtdManual))),
     obs: String(x.obs ?? "").slice(0, 300),
   };
@@ -107,41 +109,39 @@ export function folhaDoFaturamento(comp: string): string {
   return new Date(Date.UTC(a, m - 2, 1)).toISOString().slice(0, 7);
 }
 
-/** Funcionários distintos no cálculo Mensal da empresa na competência da folha. */
-async function processados(codigoempresa: number, folha: string): Promise<number | null> {
-  const r = await questor("GET", "/rh/liquidos", { query: { codigoempresa, competencia: folha, tipo_calculo: 1, incluir_zerados: true } });
+/** Funcionários no cálculo Mensal (tipo 1) da folha, por empresa e estabelecimento (/rh/qtd-funcionarios). */
+async function quantidades(folha: string): Promise<Map<string, number> | null> {
+  const r = await questor("GET", "/rh/qtd-funcionarios", { query: { competencia: folha, tipo_calculo: 1 } });
   if (r.status !== 200) return null;
-  const dados = (r.json as { dados?: { codigofunccontr?: number }[] } | null)?.dados ?? [];
-  return new Set(dados.map((d) => d.codigofunccontr)).size;
+  const lista = (Array.isArray(r.json) ? r.json : ((r.json as { dados?: unknown[] } | null)?.dados ?? [])) as { codigoempresa: number; codigoestab: number; qtdfuncionarios: number }[];
+  const m = new Map<string, number>();
+  for (const x of lista) {
+    for (const k of [`${x.codigoempresa}-${x.codigoestab}`, `${x.codigoempresa}-*`]) m.set(k, (m.get(k) ?? 0) + (Number(x.qtdfuncionarios) || 0));
+  }
+  return m;
 }
 
-/** Calcula a competência de faturamento inteira (consulta o Questor 8 empresas por vez). */
+/** Calcula a competência de faturamento inteira (uma chamada ao Questor). */
 export async function calcular(comp: string): Promise<{ folha: string; linhas: LinhaExcedente[]; total: number; falhas: number }> {
   const folha = folhaDoFaturamento(comp);
   const cad = await lerCadastro();
-  const empresas = [...new Set(cad.contratos.filter((c) => c.qtdManual == null).map((c) => c.codigoempresa).filter((c): c is number => !!c))];
-  const qtd = new Map<number, number | null>();
-  for (let i = 0; i < empresas.length; i += 8) {
-    const lote = empresas.slice(i, i + 8);
-    const res = await Promise.all(lote.map((e) => processados(e, folha).catch(() => null)));
-    lote.forEach((e, j) => qtd.set(e, res[j]));
-  }
-  let falhas = 0;
+  const qtd = await quantidades(folha);
+  if (!qtd) throw new Error("O Questor não respondeu a quantidade de funcionários. Tente de novo.");
+  const semFolha = qtd.size === 0;
+  const chave = (c: ContratoExcedente) => `${c.codigoempresa}-${c.codigoestab ?? "*"}`;
   const linhas: LinhaExcedente[] = cad.contratos.map((c) => {
     let proc: number | null = null;
     let origem: LinhaExcedente["origem"] = "sem_dado";
     let aviso: string | null = null;
     if (c.qtdManual != null) { proc = c.qtdManual; origem = "manual"; }
-    else if (c.codigoempresa) {
-      proc = qtd.get(c.codigoempresa) ?? null;
-      if (proc == null) { falhas++; aviso = "O Questor não respondeu para esta empresa."; } else origem = "questor";
-    }
-    const dupl = !!c.codigoempresa && cad.contratos.filter((o) => o.codigoempresa === c.codigoempresa).length > 1;
-    if (origem === "questor" && dupl) aviso = "Empresa com matriz e filial em linhas separadas: o Questor ainda soma os estabelecimentos. Informe a quantidade à mão.";
-    else if (origem === "questor" && proc === 0) aviso = `Folha de ${folha.split("-").reverse().join("/")} sem funcionários processados (ainda não calculada?).`;
+    else if (c.codigoempresa) { proc = qtd.get(chave(c)) ?? 0; origem = "questor"; }
+    else aviso = "Sem código do Questor: informe o código ou a quantidade à mão.";
+    const dupl = !!c.codigoempresa && c.qtdManual == null && cad.contratos.filter((o) => o.qtdManual == null && chave(o) === chave(c)).length > 1;
+    if (dupl) aviso = "Mais de uma linha para a mesma empresa e estabelecimento: informe o estabelecimento (1 = matriz) em cada uma.";
+    else if (origem === "questor" && proc === 0) aviso = semFolha ? `Folha de ${folha.split("-").reverse().join("/")} ainda não calculada.` : "Sem funcionários no cálculo mensal desta folha.";
     const exc = proc == null ? 0 : Math.max(0, proc - c.franquia);
     return { ...c, processados: proc, origem, excedente: exc, total: Math.round(exc * c.valor * 100) / 100, aviso };
   });
   const total = Math.round(linhas.reduce((s, l) => s + l.total, 0) * 100) / 100;
-  return { folha, linhas, total, falhas };
+  return { folha, linhas, total, falhas: 0 };
 }

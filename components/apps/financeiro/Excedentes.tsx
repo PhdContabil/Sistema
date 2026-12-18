@@ -6,14 +6,14 @@ import { brl, th, td, campo, Aviso } from "./lote-ui";
 
 interface Contrato {
   id: string; codigoempresa: number | null; codigocliente: number | null; nome: string;
-  franquia: number; valor: number; filial: boolean; qtdManual: number | null; obs: string;
+  franquia: number; valor: number; filial: boolean; codigoestab: number | null; qtdManual: number | null; obs: string;
 }
 interface Linha extends Contrato { processados: number | null; origem: "questor" | "manual" | "sem_dado"; excedente: number; total: number; aviso: string | null }
 interface Resultado { competencia: string; folha: string; linhas: Linha[]; total: number; falhas: number }
 
 const mesAtual = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
 const mmaaaa = (c: string) => c.split("-").reverse().join("/");
-const vazio: Contrato = { id: "", codigoempresa: null, codigocliente: null, nome: "", franquia: 0, valor: 0, filial: false, qtdManual: null, obs: "" };
+const vazio: Contrato = { id: "", codigoempresa: null, codigocliente: null, nome: "", franquia: 0, valor: 0, filial: false, codigoestab: null, qtdManual: null, obs: "" };
 
 export default function Excedentes() {
   const [comp, setComp] = useState(mesAtual());
@@ -77,7 +77,7 @@ export default function Excedentes() {
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>
         Excedente = funcionários processados na folha do mês anterior − franquia do contrato, × valor por excedente.
-        Os processados vêm do cálculo Mensal do Questor; filiais sem código usam a quantidade informada à mão.
+        Os processados vêm do cálculo Mensal do Questor, por estabelecimento (matriz e filial separadas).
       </p>
       <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
         <label style={campo}>Faturamento<input type="month" className="search" value={comp} onChange={(e) => setComp(e.target.value)} /></label>
@@ -107,7 +107,7 @@ export default function Excedentes() {
           <tbody>
             {linhas.map((l) => (
               <tr key={l.id}>
-                <td style={td}><b>{l.codigoempresa ?? "—"}</b> {l.nome}{l.codigocliente ? <span style={{ color: "var(--muted)", fontSize: 11 }}> · cliente {l.codigocliente}</span> : null}</td>
+                <td style={td}><b>{l.codigoempresa ?? "—"}{l.codigoestab ? `-${l.codigoestab}` : ""}</b> {l.nome}{l.codigocliente ? <span style={{ color: "var(--muted)", fontSize: 11 }}> · cliente {l.codigocliente}</span> : null}</td>
                 <td style={{ ...td, textAlign: "right" }}>{l.franquia}</td>
                 <td style={{ ...td, textAlign: "right" }}>{l.processados ?? "—"}{l.origem === "manual" ? <span title="informado à mão" style={{ color: "var(--muted)" }}> ✎</span> : null}</td>
                 <td style={{ ...td, textAlign: "right" }}>{brl(l.valor)}</td>
@@ -135,6 +135,7 @@ export default function Excedentes() {
               <label style={{ ...campo, flex: 1 }}>Franquia (func.)<input className="search" inputMode="numeric" value={edit.franquia} onChange={(e) => setEdit({ ...edit, franquia: Number(e.target.value) || 0 })} /></label>
               <label style={{ ...campo, flex: 1 }}>Valor por excedente<input className="search" inputMode="decimal" value={edit.valor} onChange={(e) => setEdit({ ...edit, valor: Number(e.target.value.replace(",", ".")) || 0 })} /></label>
             </div>
+            <label style={campo}>Estabelecimento (1 = matriz; vazio = soma todos)<input className="search" inputMode="numeric" value={edit.codigoestab ?? ""} onChange={(e) => setEdit({ ...edit, codigoestab: e.target.value ? Number(e.target.value) : null })} /></label>
             <label style={campo}>Quantidade à mão (só filial ou exceção)<input className="search" inputMode="numeric" placeholder="vazio = pega do Questor" value={edit.qtdManual ?? ""} onChange={(e) => setEdit({ ...edit, qtdManual: e.target.value === "" ? null : Number(e.target.value) })} /></label>
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={edit.filial} onChange={(e) => setEdit({ ...edit, filial: e.target.checked })} />É filial</label>
             <label style={campo}>Observação<input className="search" value={edit.obs} onChange={(e) => setEdit({ ...edit, obs: e.target.value })} /></label>
