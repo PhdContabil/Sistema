@@ -10,6 +10,7 @@ interface Contrato {
 }
 interface Linha extends Contrato { processados: number | null; origem: "questor" | "manual" | "sem_dado"; excedente: number; total: number; aviso: string | null }
 interface Resultado { competencia: string; folha: string; linhas: Linha[]; total: number; falhas: number }
+interface Lanc { id: string; nome: string; valor: number; ok: boolean; situacao: string; mensagem: string }
 
 const mesAtual = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
 const mmaaaa = (c: string) => c.split("-").reverse().join("/");
@@ -24,6 +25,19 @@ export default function Excedentes() {
   const [soExcedente, setSoExcedente] = useState(true);
   const [edit, setEdit] = useState<Contrato | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [lancando, setLancando] = useState(false);
+  const [lancs, setLancs] = useState<{ simulado: boolean; resultados: Lanc[] } | null>(null);
+  const [confirmar, setConfirmar] = useState(false);
+
+  async function lancar(simular: boolean) {
+    setLancando(true); setErro(null); setConfirmar(false);
+    try {
+      const r = await fetch("/api/financeiro/excedentes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ competencia: comp, simular }) });
+      const j = await r.json();
+      if (!r.ok) { setErro(j.error ?? "Falha ao lançar."); return; }
+      setLancs(j);
+    } catch { setErro("Falha de rede."); } finally { setLancando(false); }
+  }
 
   async function carregar() {
     setCarregando(true); setErro(null);
@@ -34,7 +48,7 @@ export default function Excedentes() {
       setRes(j);
     } catch { setErro("Falha de rede."); } finally { setCarregando(false); }
   }
-  useEffect(() => { void carregar(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [comp]);
+  useEffect(() => { setLancs(null); void carregar(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [comp]);
 
   const linhas = useMemo(() => {
     const b = busca.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -76,21 +90,41 @@ export default function Excedentes() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>
-        Excedente = funcionários processados na folha do mês anterior − franquia do contrato, × valor por excedente.
+        Escolha a competência da folha. Excedente = funcionários no cálculo mensal − franquia do contrato, × valor por excedente.
+        “Lançar no faturamento” lança o serviço 59 (Excedentes) com essa competência; ele entra no boleto do mês seguinte. Quem já tem o 59 lançado no mês é pulado.
         Os processados vêm do cálculo Mensal do Questor, por estabelecimento (matriz e filial separadas).
       </p>
       <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-        <label style={campo}>Faturamento<input type="month" className="search" value={comp} onChange={(e) => setComp(e.target.value)} /></label>
+        <label style={campo}>Competência da folha<input type="month" className="search" value={comp} onChange={(e) => setComp(e.target.value)} /></label>
         <label style={{ ...campo, flex: 1, minWidth: 200 }}>Buscar<input className="search" placeholder="Código ou nome" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
         <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={soExcedente} onChange={(e) => setSoExcedente(e.target.checked)} />Só com excedente ou aviso</label>
         <button className="btn" onClick={carregar} disabled={carregando}>{carregando ? "Consultando o Questor…" : "Recalcular"}</button>
         <button className="btn" onClick={csv} disabled={!res}>↓ CSV</button>
-        <button className="btn primary" onClick={() => setEdit({ ...vazio })}>+ Cliente</button>
+        <button className="btn" onClick={() => setEdit({ ...vazio })}>+ Cliente</button>
+        <button className="btn" onClick={() => lancar(true)} disabled={lancando || !res}>{lancando ? "Processando…" : "Simular lançamento"}</button>
+        {confirmar
+          ? <button className="btn primary" style={{ background: "#dc2626", borderColor: "#dc2626" }} onClick={() => lancar(false)} disabled={lancando}>Confirmar lançamento no Questor</button>
+          : <button className="btn primary" onClick={() => setConfirmar(true)} disabled={lancando || !res}>Lançar no faturamento</button>}
       </div>
       <Aviso erro={erro ?? undefined} />
+      {lancs && (
+        <div className="card" style={{ padding: 12 }}>
+          <b>{lancs.simulado ? "Simulação (nada gravado)" : "Lançamento no Questor"}</b>
+          {" · "}{lancs.resultados.filter((r) => r.situacao === (lancs.simulado ? "simulado" : "lancado")).length} {lancs.simulado ? "seriam lançados" : "lançados"}
+          {" · "}{lancs.resultados.filter((r) => r.situacao === "ja_lancado").length} já lançados
+          {" · "}{lancs.resultados.filter((r) => !r.ok).length} com problema
+          <div style={{ maxHeight: 220, overflowY: "auto", marginTop: 8, fontSize: 12 }}>
+            {lancs.resultados.map((r) => (
+              <div key={r.id} style={{ color: r.ok ? (r.situacao === "ja_lancado" ? "var(--muted)" : "inherit") : "#dc2626" }}>
+                {r.ok ? (r.situacao === "ja_lancado" ? "• " : "✓ ") : "✗ "}{r.nome} · {brl(r.valor)} · {r.mensagem}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {res && (
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          {[["Folha usada", mmaaaa(res.folha)], ["Clientes no controle", String(res.linhas.length)], ["Com excedente", String(comExc)], ["Com aviso", String(comAviso)], ["Total a faturar", brl(res.total)]].map(([k, v]) => (
+          {[["Folha", mmaaaa(res.folha)], ["Clientes no controle", String(res.linhas.length)], ["Com excedente", String(comExc)], ["Com aviso", String(comAviso)], ["Total de excedentes", brl(res.total)]].map(([k, v]) => (
             <div key={k} className="card" style={{ padding: "8px 14px", minWidth: 130 }}>
               <div style={{ fontSize: 11, color: "var(--muted)", textTransform: "uppercase" }}>{k}</div>
               <div style={{ fontSize: 20, fontWeight: 600 }}>{v}</div>
