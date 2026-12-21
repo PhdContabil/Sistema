@@ -69,6 +69,24 @@ const TIPO_REGISTRO_OPCOES = [
   { valor: "6", texto: "Em Branco" },
 ];
 
+// Nomes das colunas do banco do Questor (aparecem nos erros) -> como o campo se chama na tela.
+const ROTULO_COLUNA: Record<string, string> = {
+  siglaestadorg: "UF emissora do RG/CIN do sócio",
+  numerorg: "RG ou CIN do sócio",
+  datarg: "Data de emissão do RG/CIN do sócio",
+  siglaestado: "UF do endereço",
+  codigomunic: "Município",
+  codigotipolograd: "Tipo de logradouro (Rua, Av.…)",
+  codigoativfederal: "Atividade principal (CNAE)",
+  codigoativmunic: "Atividade municipal (ISS)",
+  codigonatjurid: "Natureza jurídica",
+  inscrfederal: "CNPJ/CPF",
+  estadocivil: "Estado civil do sócio",
+  codigopais: "País",
+  cep: "CEP",
+  tiporegist: "Órgão de registro",
+  numeroregist: "Número do registro",
+};
 const CAMPO_LABEL: Record<string, string> = {
   codigoempresa: "Código da empresa",
   nomeempresa: "Nome (razão social)",
@@ -435,6 +453,32 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
     setCamposErro(new Set(chaves));
   }
 
+  // Traduz o erro técnico do banco do Questor para uma frase que qualquer pessoa entenda,
+  // apontando o campo do formulário quando dá para saber qual é.
+  function traduzirErro(msg: string): { linha: string; chave?: string } {
+    const m = String(msg ?? "");
+    const nome = (c: string) => CAMPO_LABEL[c] || ROTULO_COLUNA[c] || c;
+    const fk = m.match(/Key \((\w+)\)=\(([^)]*)\) is not present in table "(\w+)"/i);
+    if (fk) {
+      const [, col, val] = fk;
+      return val.trim()
+        ? { linha: `O valor "${val}" em "${nome(col)}" não existe no Questor. Confira se foi digitado certo.`, chave: col }
+        : { linha: `"${nome(col)}" está em branco, mas o Questor precisa dessa informação. Preencha ou escolha uma opção válida.`, chave: col };
+    }
+    const dup = m.match(/duplicate key.*Key \(([^)]+)\)=\(([^)]*)\)/i);
+    if (dup) return { linha: `Já existe um cadastro no Questor com ${nome(dup[1].split(",")[0].trim())} = ${dup[2]}. Confira se a empresa já não foi cadastrada.` };
+    const nn = m.match(/null value in column "(\w+)"/i);
+    if (nn) return { linha: `Falta preencher: ${nome(nn[1])}.`, chave: nn[1] };
+    const longo = m.match(/value too long for type character varying\((\d+)\)/i);
+    if (longo) return { linha: `Algum texto passou do tamanho que o Questor aceita (máximo de ${longo[1]} caracteres). Encurte nomes, endereço ou complemento.` };
+    if (/invalid input syntax for type date|date\/time field value out of range/i.test(m)) return { linha: "Alguma data está inválida. Confira as datas da empresa e dos sócios (dia/mês/ano)." };
+    if (/invalid input syntax for type (integer|numeric)/i.test(m)) return { linha: "Algum campo numérico recebeu texto. Confira capital social, cotas, telefone e CEP." };
+    if (/timeout|timed out|ECONN|fetch failed|502|503|504/i.test(m)) return { linha: "O Questor não respondeu a tempo. Espere um minuto e tente de novo; se continuar, avise a T.I." };
+    if (/field required/i.test(m)) return { linha: "Falta preencher um campo obrigatório." };
+    if (/not a valid (integer|number)/i.test(m)) return { linha: "Um campo que deveria ter só números está com letras ou símbolos." };
+    if (/restri[çc][ãa]o|constraint|violates/i.test(m)) return { linha: "O Questor recusou um dos dados informados. Confira os campos destacados ou chame a T.I. com o print desta mensagem." };
+    return { linha: m };
+  }
   function extrairProblemas(corpo: { erro?: unknown; detail?: unknown }): { linhas: string[]; chaves: string[] } {
     const erro = corpo?.erro !== undefined && corpo?.erro !== null ? corpo.erro : corpo?.detail;
     if (!erro) return { linhas: ["Não foi possível concluir. Tente novamente."], chaves: [] };
@@ -445,7 +489,8 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
         const chaves = erro.slice(prefixo.length).split(",").map((s) => s.trim()).filter(Boolean);
         return { linhas: chaves.map((c) => "Falta preencher: " + (CAMPO_LABEL[c] || c)), chaves };
       }
-      return { linhas: [erro], chaves: [] };
+      const tr = traduzirErro(erro);
+      return { linhas: [tr.linha], chaves: tr.chave ? [tr.chave] : [] };
     }
 
     const listaDetail = Array.isArray(erro) ? erro : (erro && typeof erro === "object" && Array.isArray((erro as { detail?: unknown[] }).detail) ? (erro as { detail: unknown[] }).detail : null);
@@ -454,15 +499,15 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
       const linhas = (listaDetail as Array<{ loc?: string[]; msg?: string }>).map((d) => {
         const campo2 = Array.isArray(d.loc) ? d.loc[d.loc.length - 1] : "";
         if (campo2) chaves.push(campo2);
-        return (CAMPO_LABEL[campo2 as string] || campo2 || "Campo") + ": " + (d.msg || "valor inválido");
+        return (CAMPO_LABEL[campo2 as string] || ROTULO_COLUNA[campo2 as string] || campo2 || "Campo") + ": " + traduzirErro(d.msg || "valor inválido").linha;
       });
       return { linhas: linhas.length ? linhas : ["Dados inválidos. Confira o formulário."], chaves };
     }
 
     if (typeof erro === "object" && erro) {
       const objErro = erro as { message?: unknown; erro?: unknown };
-      if (objErro.message) return { linhas: [String(objErro.message)], chaves: [] };
-      if (objErro.erro) return { linhas: [String(objErro.erro)], chaves: [] };
+      if (objErro.message) { const tr = traduzirErro(String(objErro.message)); return { linhas: [tr.linha], chaves: tr.chave ? [tr.chave] : [] }; }
+      if (objErro.erro) { const tr = traduzirErro(String(objErro.erro)); return { linhas: [tr.linha], chaves: tr.chave ? [tr.chave] : [] }; }
     }
 
     return { linhas: ["A API do Questor recusou o cadastro. Confira os dados e tente novamente."], chaves: [] };
@@ -493,9 +538,9 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
         datanasc: s.datanasc,
         datainicial: s.datainicial,
         estadocivil: s.estadocivil,
-        numerorg: s.numerorg.trim(),
-        siglaestadorg: s.siglaestadorg.trim().toUpperCase(),
-        datarg: s.datarg,
+        // RG/CIN é opcional (ticket #1486): vazio vai como ausente, nunca "" (o Questor recusa UF vazia).
+        siglaestadorg: s.siglaestadorg.trim().toUpperCase() || undefined,
+        datarg: s.datarg || undefined,
         nomemae: s.nomemae.trim(),
         cpfmae: somenteDigitos(s.cpfmae) || undefined,
         nomepai: s.nomepai.trim(),
@@ -580,7 +625,7 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
       const avisosFiltrados = (corpo.avisos ?? []).filter((a: string) => !a.toLowerCase().includes("dry_run"));
       setAvisos(avisosFiltrados.length ? avisosFiltrados : null);
     } catch (err) {
-      setResultado({ tipo: "falha", titulo: "Não foi possível criar a empresa.", linhas: [err instanceof Error ? err.message : "Erro de rede."] });
+      setResultado({ tipo: "falha", titulo: "Não foi possível criar a empresa.", linhas: [err instanceof Error ? traduzirErro(err.message).linha : "Sem conexão com o servidor. Confira a internet e tente de novo."] });
     } finally {
       setEnviando(null);
     }
@@ -642,7 +687,7 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
         setResultado({ tipo: "falha", titulo: "Não foi possível criar a empresa.", linhas });
       }
     } catch (err) {
-      setResultado({ tipo: "falha", titulo: "Não foi possível criar a empresa.", linhas: [err instanceof Error ? err.message : "Erro de rede."] });
+      setResultado({ tipo: "falha", titulo: "Não foi possível criar a empresa.", linhas: [err instanceof Error ? traduzirErro(err.message).linha : "Sem conexão com o servidor. Confira a internet e tente de novo."] });
     } finally {
       setEnviando(null);
     }
