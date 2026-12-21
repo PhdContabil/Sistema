@@ -107,10 +107,14 @@ export async function excluirContrato(id: string, quem: string): Promise<Cadastr
 async function quantidades(folha: string): Promise<Map<string, number> | null> {
   const r = await questor("GET", "/rh/qtd-funcionarios", { query: { competencia: folha, tipo_calculo: 1 } });
   if (r.status !== 200) return null;
-  const lista = (Array.isArray(r.json) ? r.json : ((r.json as { dados?: unknown[] } | null)?.dados ?? [])) as { codigoempresa: number; codigoestab: number; qtdfuncionarios: number }[];
+  const lista = (Array.isArray(r.json) ? r.json : ((r.json as { dados?: unknown[] } | null)?.dados ?? [])) as { codigoempresa: number; codigoestab: number; qtdfuncionarios: number; qtd_empregados?: number; qtd_outros?: number }[];
   const m = new Map<string, number>();
+  // Só empregados (eSocial 101–111): sem pró-labore (721–723), regra do Financeiro (Graciele, 19/12/2026).
+  // Estagiários (qtd_outros) também ficam de fora; para contar, defina EXCEDENTES_CONTA_ESTAGIARIO=sim.
+  const contaEstagiario = process.env.EXCEDENTES_CONTA_ESTAGIARIO === "sim";
   for (const x of lista) {
-    for (const k of [`${x.codigoempresa}-${x.codigoestab}`, `${x.codigoempresa}-*`]) m.set(k, (m.get(k) ?? 0) + (Number(x.qtdfuncionarios) || 0));
+    const n = x.qtd_empregados == null ? Number(x.qtdfuncionarios) || 0 : (Number(x.qtd_empregados) || 0) + (contaEstagiario ? Number(x.qtd_outros) || 0 : 0);
+    for (const k of [`${x.codigoempresa}-${x.codigoestab}`, `${x.codigoempresa}-*`]) m.set(k, (m.get(k) ?? 0) + n);
   }
   return m;
 }
