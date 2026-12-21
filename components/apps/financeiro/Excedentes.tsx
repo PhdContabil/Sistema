@@ -90,7 +90,7 @@ export default function Excedentes() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>
-        Escolha a competência da folha. Excedente = funcionários no cálculo mensal − franquia do contrato, × valor por excedente.
+        Escolha a competência da folha. Excedente = empregados no cálculo mensal (sem pró-labore e sem estagiário) − franquia do contrato, × valor por excedente.
         “Lançar no faturamento” lança o serviço 59 (Excedentes) com essa competência; ele entra no boleto do mês seguinte. Quem já tem o 59 lançado no mês é pulado.
         Os processados vêm do cálculo Mensal do Questor, por estabelecimento (matriz e filial separadas).
       </p>
