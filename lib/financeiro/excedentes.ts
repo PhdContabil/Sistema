@@ -202,3 +202,33 @@ export async function lancar(comp: string, simular: boolean, quem: string, ids?:
   }
   return out;
 }
+
+// ------------------------------------------------------------------ vínculo com a O.S. do Paralegal
+
+/** Contrato de excedente do cliente financeiro (o código da O.S. é o código do cliente). */
+export async function contratoDoCliente(codigocliente: number): Promise<ContratoExcedente | null> {
+  const cad = await lerCadastro();
+  return cad.contratos.find((c) => c.codigocliente === codigocliente && !c.codigoestab) ?? cad.contratos.find((c) => c.codigocliente === codigocliente) ?? null;
+}
+
+/**
+ * Cria ou atualiza o contrato a partir da O.S. (campos Franquia de CLTs e Valor por excedente).
+ * Franquia e valor vazios = não mexe. Mantém estabelecimento, filial e observação já cadastrados.
+ */
+export async function salvarDaOS(d: { codigoempresa: number | null; codigocliente: number; nome: string; franquia: number; valor: number; os: string }, quem: string): Promise<ContratoExcedente> {
+  const atual = await contratoDoCliente(d.codigocliente);
+  const contrato: Partial<ContratoExcedente> = {
+    ...(atual ?? { filial: false, codigoestab: null, qtdManual: null }),
+    id: atual?.id,
+    codigoempresa: d.codigoempresa ?? atual?.codigoempresa ?? null,
+    codigocliente: d.codigocliente,
+    nome: atual?.nome || d.nome,
+    franquia: d.franquia,
+    valor: d.valor,
+    obs: `Pela O.S. ${d.os} (${quem}, ${new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })})`,
+  };
+  const erro = validarContrato(contrato);
+  if (erro) throw new Error(erro);
+  const cad = await salvarContrato(contrato, quem);
+  return cad.contratos.find((c) => c.codigocliente === d.codigocliente && (!atual || c.id === atual.id))!;
+}

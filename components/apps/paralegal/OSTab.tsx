@@ -155,6 +155,17 @@ export default function OSTab() {
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [modal, setModal] = useState<null | { editando: OS | null; dados: Omit<OS, "id"> }>(null);
+  // Excedente de funcionários (vai para Financeiro › Excedentes da Folha; o código da O.S. é o cliente).
+  const [exc, setExc] = useState({ franquia: "", valor: "" });
+  const osCliente = modal ? String(modal.dados.codigo ?? "").trim() : "";
+  useEffect(() => {
+    setExc({ franquia: "", valor: "" });
+    if (!/^\d+$/.test(osCliente)) return;
+    fetch(`/api/paralegal/os/excedente?cliente=${osCliente}`, { cache: "no-store" }).then((r) => r.json()).then((j) => {
+      if (j.contrato) setExc({ franquia: String(j.contrato.franquia), valor: Number(j.contrato.valor).toFixed(2).replace(".", ",") });
+    }).catch(() => null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modal?.editando?.id, osCliente]);
   const [salvando, setSalvando] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [destinatario, setDestinatario] = useState<"geral" | "financeiro">("geral");
@@ -614,6 +625,13 @@ export default function OSTab() {
       });
       const j = await r.json();
       if (!r.ok) { setErro(j.error ?? "Falha ao salvar."); return; }
+      if (exc.franquia.trim() || exc.valor.trim()) {
+        const re = await fetch("/api/paralegal/os/excedente", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          codigoempresa: Number(modal.dados.questor) || null, codigocliente: Number(modal.dados.codigo) || null, nome: modal.dados.razao, os: modal.dados.codigo,
+          franquia: Number(exc.franquia.replace(/\D/g, "")), valor: Number(exc.valor.replace(/\./g, "").replace(",", ".")),
+        }) });
+        if (!re.ok) { const je = await re.json().catch(() => ({})); setErro(`O.S. salva, mas o excedente não: ${je.error ?? re.status}`); await carregar(); return; }
+      }
       if (!editando && j.item) {
         // Acabou de criar: mantém o modal aberto, já em modo de edição da OS
         // recém criada, com o convite pra enviar por e-mail na hora.
@@ -1041,6 +1059,11 @@ export default function OSTab() {
               </button>
             )}
             <label><span>Valor total</span><input value={formatarValor(modal.dados.valorTT)} readOnly disabled /></label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <label style={{ flex: 1 }}><span>Franquia de CLTs <small style={{ opacity: 0.7 }}>(sem pró-labore)</small></span><input inputMode="numeric" placeholder="ex.: 4" value={exc.franquia} onChange={(e) => setExc({ ...exc, franquia: e.target.value.replace(/\D/g, "") })} /></label>
+              <label style={{ flex: 1 }}><span>Valor por funcionário excedente</span><input inputMode="decimal" placeholder="ex.: 39,00" value={exc.valor} onChange={(e) => setExc({ ...exc, valor: e.target.value.replace(/[^\d,.]/g, "") })} /></label>
+            </div>
+            {(exc.franquia || exc.valor) && <small style={{ display: "block", opacity: 0.7, marginTop: -6, marginBottom: 8 }}>Ao salvar, o cliente entra (ou é atualizado) no controle de Excedentes da Folha do Financeiro.</small>}
             <label><span>Observações gerais <small style={{ opacity: 0.7 }}>(só no PDF Geral)</small></span><textarea rows={2} value={modal.dados.obsGerais} onChange={(e) => setCampo("obsGerais", e.target.value)} /></label>
             <label><span>Observações financeiro <small style={{ opacity: 0.7 }}>(só no PDF Financeiro — valores, forma de pagamento)</small></span><textarea rows={2} value={modal.dados.obs} onChange={(e) => setCampo("obs", e.target.value)} /></label>
 
