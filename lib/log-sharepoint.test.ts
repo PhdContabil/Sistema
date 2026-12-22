@@ -83,3 +83,10 @@ test("informe: desligado sem a variável da lista; grava na lista do informe", a
   assert.equal(await registrarLogInforme(inf, "x", { env: envInf, fetchFn }), "gravado");
   assert.match(urls[1]!, /lists\/li\/items/);
 });
+
+test("informe: coluna de tipo só vai se configurada; ganho de capital tem texto próprio", () => {
+  const base = { competencia: "2026-11", codigoempresa: 1, nomeEmpresa: "X", rendimento: 0, retencao: 0, demaisReceitas: 500, dividendos: 0 };
+  assert.ok(!("TIPO" in montarCamposInforme({ ...base, tipo: "ganho-capital" }, "x", new Date())));
+  assert.equal(montarCamposInforme({ ...base, tipo: "ganho-capital" }, "x", new Date(), undefined, "TIPO").TIPO, "GANHO DE CAPITAL");
+  assert.equal(montarCamposInforme(base, "x", new Date(), undefined, "TIPO").TIPO, "INFORME DE RENDIMENTOS");
+});

@@ -126,17 +126,24 @@ export interface DadosAvisoInforme {
   retencao: number;
   demaisReceitas: number;
   dividendos: number;
+  /** "rendimentos" (padrão) ou "ganho-capital": vai na coluna de tipo, se a lista tiver (SHAREPOINT_INFORME_TIPO_CAMPO). */
+  tipo?: string;
 }
+
+/** Texto da coluna de tipo: o fluxo do Power Automate usa para trocar título e rótulo do aviso. */
+export const TIPO_INFORME_TEXTO: Record<string, string> = { "ganho-capital": "GANHO DE CAPITAL", rendimentos: "INFORME DE RENDIMENTOS" };
 
 /**
  * Linha da lista LogOperacoes (informe e ganho de capital usam a
  * mesma lista, sem coluna de tipo — como no Access). DATALCTOFIS = primeiro dia
  * da competência.
  */
-export function montarCamposInforme(d: DadosAvisoInforme, responsavel: string, agora = new Date(), campoStatus?: string) {
+export function montarCamposInforme(d: DadosAvisoInforme, responsavel: string, agora = new Date(), campoStatus?: string, campoTipo?: string) {
   return {
     // Só vai a coluna de status se ela existir na lista (nome interno em SHAREPOINT_INFORME_STATUS_CAMPO).
     ...(campoStatus ? { [campoStatus]: STATUS_INFORME[d.evento ?? "novo"] } : {}),
+    // Só vai a coluna de tipo se ela existir na lista (nome interno em SHAREPOINT_INFORME_TIPO_CAMPO).
+    ...(campoTipo ? { [campoTipo]: TIPO_INFORME_TEXTO[d.tipo ?? "rendimentos"] ?? TIPO_INFORME_TEXTO.rendimentos } : {}),
     CODIGOEMPRESA: d.codigoempresa,
     RENDIMENTO: d.rendimento,
     RETENCAO: d.retencao,
@@ -152,8 +159,9 @@ export function montarCamposInforme(d: DadosAvisoInforme, responsavel: string, a
 /** Log do informe (lista LogOperacoes); o fluxo "Rendimentos - Cont / Fis" avisa o grupo. */
 export function registrarLogInforme(d: DadosAvisoInforme, responsavel: string, o: OpcoesSp = {}): Promise<ResultadoLogSp> {
   const campoStatus = (o.env ?? process.env).SHAREPOINT_INFORME_STATUS_CAMPO?.trim() || undefined;
+  const campoTipo = (o.env ?? process.env).SHAREPOINT_INFORME_TIPO_CAMPO?.trim() || undefined;
   // Sem a coluna de status a linha de alteração/exclusão seria igual à de um lançamento novo
   // e o grupo receberia o aviso errado: nesse caso não grava nada.
   if ((d.evento ?? "novo") !== "novo" && !campoStatus) return Promise.resolve("desligado");
-  return gravarItemSharepoint("SHAREPOINT_LISTA_INFORME_ID", () => montarCamposInforme(d, responsavel, o.agora, campoStatus), o);
+  return gravarItemSharepoint("SHAREPOINT_LISTA_INFORME_ID", () => montarCamposInforme(d, responsavel, o.agora, campoStatus, campoTipo), o);
 }

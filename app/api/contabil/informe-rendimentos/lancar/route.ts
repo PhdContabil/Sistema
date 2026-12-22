@@ -64,7 +64,7 @@ export async function POST(req: Request) {
     const e = p.entrada;
     const notificacao = repetido ? "desligada" : (await registrarLogInforme({
       competencia: e.competencia, codigoempresa: e.codigoempresa, nomeEmpresa: p.nomeEmpresa,
-      rendimento: e.rendimento, retencao: e.retencao, demaisReceitas: e.demaisReceitas, dividendos: e.dividendos,
+      rendimento: e.rendimento, retencao: e.retencao, demaisReceitas: e.demaisReceitas, dividendos: e.dividendos, tipo: e.tipo,
     }, email)) === "falhou" ? "falhou" : "ok";
     // Baixa a tarefa "Lançar Rendimento e IR Aplicação Financeira" no Tareffa (também no informe zerado). Nunca derruba o lançamento.
     const tarefa = await baixarTarefaInforme({ codigoempresa: e.codigoempresa, competencia: e.competencia, lancadoPor: email, zerado });
