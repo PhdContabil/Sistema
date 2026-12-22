@@ -42,9 +42,11 @@ export async function baixarTarefaInforme(d: { codigoempresa: number; competenci
     // A tarefa pode ser da programação normal ou avulsa (o Tareffa separa pelo filtro "avulso"): busca as duas.
     const recs: unknown[] = [];
     const chaves: string[] = [];
-    for (const avulso of ["false", "true"]) {
+    // O filtro da lista usa o id da empresa na contabilidade (o da URL /empresas/{id}), não o id "cliente" da criação de tarefas.
+    const empresaIds = [...new Set([emp.empresaContabilidadeId, emp.tareffaId].filter((x): x is number => !!x))];
+    for (const empresaId of empresaIds) for (const avulso of ["false", "true"]) {
       const qs = new URLSearchParams({
-        servicoId: String(servicoId), empresaId: String(emp.tareffaId), usuarioNome: "%", responsavelPorChecklistNome: "%",
+        servicoId: String(servicoId), empresaId: String(empresaId), usuarioNome: "%", responsavelPorChecklistNome: "%",
         retificacao: "false", avulso, dataProgramadaInicio: String(inicio), dataProgramadaTermino: String(fim),
         page_index: "0", page_size: "50", isDataTermino: "false", somenteAtendimentos: "false",
       });
@@ -53,14 +55,14 @@ export async function baixarTarefaInforme(d: { codigoempresa: number; competenci
       if (lista.status >= 200 && lista.status < 300 && !registrosDe(lista.json).length) lista = await chamar(BASE_ESCRITA, `/api/servico/programado/f?${qs.toString()}`);
       if (lista.status < 200 || lista.status >= 300) return { estado: "falhou", mensagem: `Não consegui listar as tarefas no Tareffa (HTTP ${lista.status}).` };
       const regs = registrosDe(lista.json);
-      if (!regs.length) chaves.push(`avulso=${avulso}:${Object.keys((lista.json && typeof lista.json === "object" ? lista.json : {}) as object).slice(0, 6).join(",") || "vazio"}`);
+      if (!regs.length) chaves.push(`${empresaId}/avulso=${avulso}:${Object.keys((lista.json && typeof lista.json === "object" ? lista.json : {}) as object).slice(0, 6).join(",") || "vazio"}`);
       recs.push(...regs);
     }
     const ids = [...new Set(idsParaBaixar(recs, d.competencia))];
     if (!ids.length) {
       // Diagnóstico (sem dados sensíveis): quantas tarefas vieram e como a competência aparece nelas.
       const amostra = recs.slice(0, 3).map((r) => { const o = r as Record<string, unknown>; return `competencia=${JSON.stringify(o.competencia ?? null)}`; }).join("; ");
-      return { estado: "nao_encontrada", mensagem: `Nenhuma tarefa aberta de ${d.competencia.split("-").reverse().join("/")} para dar baixa (Tareffa devolveu ${recs.length}; empresaId=${emp.tareffaId} servicoId=${servicoId}${recs.length ? `; ${amostra}` : `; resposta: ${chaves.join(" | ")}`}).` };
+      return { estado: "nao_encontrada", mensagem: `Nenhuma tarefa aberta de ${d.competencia.split("-").reverse().join("/")} para dar baixa (Tareffa devolveu ${recs.length}; empresaIds=${empresaIds.join("/")} servicoId=${servicoId}${recs.length ? `; ${amostra}` : `; resposta: ${chaves.join(" | ")}`}).` };
     }
 
     const comentario = `Baixa automática pelo Núcleo: informe de rendimentos ${d.zerado ? "zerado " : ""}lançado por ${d.lancadoPor}.`;
