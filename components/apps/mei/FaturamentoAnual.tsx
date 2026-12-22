@@ -9,6 +9,8 @@ import { ler, st, Campo, SelectSalao, saloesDe, brl, AVULSO, soNumeros, type Mei
 
 const LIMITE_MES = 6750;
 const ALERTA = 0.8; // 80% do limite = "faturamento elevado"
+interface RespostaSalao { enviadoEm: string; respondente: string; valores: Record<string, number>; novos: { nome: string; cnpj: string; senhaAParte: boolean }[]; saidas: { cod: number; data: string }[]; obs: string }
+interface LinkInfo { token: string; expira: string; resposta: RespostaSalao | null }
 interface Nota { codigoempresa: number; valorcontabil: number; datalctofis: string }
 
 const mesAtual = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
@@ -81,6 +83,8 @@ export default function FaturamentoAnual({ mei }: { mei: Mei[] }) {
   const [novos, setNovos] = useState<string[]>([]);
   const [msgImp, setMsgImp] = useState("");
   const [filtro, setFiltro] = useState<"" | "alerta">("");
+  const [link, setLink] = useState<LinkInfo | null>(null);
+  const [msgLink, setMsgLink] = useState("");
 
   // O select de salão não tem "Todos" aqui: começa no primeiro da lista.
   useEffect(() => { if (!sal) { const s = saloesDe(mei)[0]; if (s) setSal(String(s.cod)); } }, [mei, sal]);
@@ -94,9 +98,14 @@ export default function FaturamentoAnual({ mei }: { mei: Mei[] }) {
   const nomeSalao = prof[0]?.salao ?? "";
 
   useEffect(() => {
-    setInformado(new Map()); setNovos([]); setMsgImp("");
+    setInformado(new Map()); setNovos([]); setMsgImp(""); setLink(null); setMsgLink("");
     if (!sal) { setNotas(null); setInfo(""); return; }
     let vivo = true;
+    fetch(`/api/mei/faturamento-link?salao=${sal}&comp=${comp}`, { cache: "no-store" }).then((r) => r.json()).then((j) => {
+      if (!vivo || !j.link) return;
+      setLink(j.link);
+      if (j.link.resposta) setInformado(new Map(Object.entries(j.link.resposta.valores as Record<string, number>).map(([k, v]) => [Number(k), v])));
+    }).catch(() => undefined);
     setNotas(null); setInfo("Consultando as notas do ano no Questor…");
     notasDoSalao(sal, `${ano}-01-01`, ultimoDia(comp))
       .then(({ notas, truncado }) => { if (!vivo) return; setNotas(notas); setInfo(truncado ? "Atenção: a API cortou parte das notas (limite de 5000 por consulta). Os valores podem estar menores." : ""); })
@@ -138,6 +147,24 @@ export default function FaturamentoAnual({ mei }: { mei: Mei[] }) {
     await baixarXlsx(`FATURAMENTO ${nomeSalao} REF. ${mmaaaa(comp).replace("/", "_")}.xlsx`,
       [[{ b: titulo }], cab.map((c) => ({ b: c })), ...corpo, [], ...AVISOS_SALAO.map((t) => [t])],
       [8, 46, 20, 18, 18, 16, 16, 30]);
+  }
+
+  const urlLink = link ? `${typeof window !== "undefined" ? window.location.origin : ""}/mei/faturamento/${link.token}` : "";
+  async function gerarLink() {
+    setMsgLink("Gerando o link…");
+    try {
+      const r = await fetch("/api/mei/faturamento-link", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ salaoCod: Number(sal), salaoNome: nomeSalao, comp, profissionais: linhas.map((l) => ({ cod: l.m.cod, razao: l.m.razao, cnpj: l.m.cnpj, anual: Math.round(l.anual * 100) / 100, limite: l.limite, mesQuestor: Math.round(l.mesQuestor * 100) / 100 })) }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Falha ao gerar o link.");
+      setLink({ token: j.token, expira: j.expira, resposta: j.resposta });
+      setMsgLink(link ? "Link atualizado com a lista e os valores de hoje (o endereço continua o mesmo)." : "Link criado. Copie e mande ao salão.");
+    } catch (e) { setMsgLink(e instanceof Error ? e.message : "Falha ao gerar o link."); }
+  }
+  async function copiarLink() {
+    try { await navigator.clipboard.writeText(urlLink); setMsgLink("Link copiado."); } catch { setMsgLink(urlLink); }
   }
 
   async function importar(arq: File) {
@@ -202,6 +229,29 @@ export default function FaturamentoAnual({ mei }: { mei: Mei[] }) {
         )}
       </div>
 
+      {sal && notas && (
+        <div style={st.card}>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <b style={{ fontSize: 14 }}>Link para o salão preencher</b>
+            <button style={link ? st.btn : st.btnP} disabled={!linhas.length} onClick={gerarLink}>{link ? "Atualizar link" : "Gerar link para o salão"}</button>
+            {link && <>
+              <input readOnly style={{ ...st.input, flex: "1 1 320px" }} value={urlLink} onFocus={(e) => e.target.select()} />
+              <button style={st.btnP} onClick={copiarLink}>Copiar</button>
+              <span style={{ fontSize: 12, color: "var(--muted)" }}>vale até {new Date(link.expira).toLocaleDateString("pt-BR")}</span>
+            </>}
+          </div>
+          {msgLink && <div style={{ fontSize: 12.5, marginTop: 8 }}>{msgLink}</div>}
+          {link?.resposta ? (
+            <div style={{ ...st.aviso, marginTop: 10, marginBottom: 0 }}>
+              <b>Resposta do salão:</b> {new Date(link.resposta.enviadoEm).toLocaleString("pt-BR")} por {link.resposta.respondente} · {Object.keys(link.resposta.valores).length} valor(es) informado(s).
+              {link.resposta.saidas.length > 0 && <div>Saídas: {link.resposta.saidas.map((x) => `${x.cod} (${x.data.split("-").reverse().join("/")})`).join("; ")}</div>}
+              {link.resposta.novos.length > 0 && <div>Novos: {link.resposta.novos.map((n) => `${n.nome}${n.cnpj ? ` – ${n.cnpj}` : ""}${n.senhaAParte ? " (senha enviada à parte)" : " (sem senha)"}`).join("; ")}</div>}
+              {link.resposta.obs && <div>Obs.: {link.resposta.obs}</div>}
+            </div>
+          ) : link ? <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 8 }}>O salão ainda não respondeu.</div> : null}
+        </div>
+      )}
+
       {!sal && <div style={st.card}>Escolha o salão para montar a conferência.</div>}
       {sal && !notas && !info && <div style={st.card}>Consultando…</div>}
 
@@ -226,7 +276,9 @@ export default function FaturamentoAnual({ mei }: { mei: Mei[] }) {
                       <td style={{ ...td, textAlign: "left" }}>{l.m.cnpj}</td>
                       <td style={td}>{brl(l.anual)}</td>
                       <td style={td}>{brl(l.mesQuestor)}</td>
-                      <td style={td}>{l.informado === null ? "—" : brl(l.informado)}</td>
+                      <td style={{ ...td, color: l.informado !== null && l.mesQuestor > 0 && Math.abs(l.informado - l.mesQuestor) > 0.01 ? "var(--div)" : undefined, fontWeight: l.informado !== null && l.mesQuestor > 0 && Math.abs(l.informado - l.mesQuestor) > 0.01 ? 600 : 400 }}
+                        title={l.informado !== null && l.mesQuestor > 0 && Math.abs(l.informado - l.mesQuestor) > 0.01 ? `Diferente das notas lançadas (${brl(l.mesQuestor)}): confira a nota` : undefined}>
+                        {l.informado === null ? "—" : brl(l.informado)}{l.informado !== null && l.mesQuestor > 0 && Math.abs(l.informado - l.mesQuestor) > 0.01 ? " ≠" : ""}</td>
                       <td style={{ ...td, color: l.media > LIMITE_MES ? "var(--div)" : undefined }}>{brl(l.media)}</td>
                       <td style={td} title={`${mesesNoAno(l.m, ano)} mês(es) de atividade em ${ano}`}>{brl(l.limite)}</td>
                       <td style={{ ...td, fontWeight: 600, color: cor[l.situacao] }}>{brl(l.restante)}</td>
