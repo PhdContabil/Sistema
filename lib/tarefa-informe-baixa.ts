@@ -8,7 +8,7 @@
 // Nunca lança: o lançamento já deu certo quando isto roda; falhar aqui só vira aviso.
 import { tokenTareffa, invalidarTokenTareffa } from "./tareffa-documentos";
 import { obterRegimeEmpresa } from "./tareffa-regime";
-import { SERVICO_INFORME_ID_PADRAO, idsParaBaixar, janelaBusca, registrosDe, resumoSituacao } from "./tarefa-informe-baixa-formato";
+import { SERVICO_INFORME_ID_PADRAO, idsParaBaixar, janelaBusca, registrosDe } from "./tarefa-informe-baixa-formato";
 
 const BASE_ESCRITA = process.env.TAREFFA_SPRING_BASE || "https://prd-api-tareffa-spring-full.ottimizza.dev";
 const BASE_LEITURA = process.env.TAREFFA_SPRING_BASE_RO || "https://prd-api-tareffa-spring-full-ro.ottimizza.dev";
@@ -59,7 +59,6 @@ export async function baixarTarefaInforme(d: { codigoempresa: number; competenci
       recs.push(...regs);
     }
     const ids = [...new Set(idsParaBaixar(recs, d.competencia))];
-    const situacao = resumoSituacao(recs, d.competencia);
     if (!ids.length) {
       // Diagnóstico (sem dados sensíveis): quantas tarefas vieram e como a competência aparece nelas.
       const amostra = recs.slice(0, 3).map((r) => { const o = r as Record<string, unknown>; return `competencia=${JSON.stringify(o.competencia ?? null)}`; }).join("; ");
@@ -72,7 +71,7 @@ export async function baixarTarefaInforme(d: { codigoempresa: number; competenci
       body: JSON.stringify({ status: 3, servicosProgramadosIds: ids, comentario, dispensarServEmpresa: false, justificativa: "" }),
     });
     if (baixa.status < 200 || baixa.status >= 300) return { estado: "falhou", mensagem: `O Tareffa recusou a baixa (HTTP ${baixa.status}).` };
-    return { estado: "baixada", mensagem: `Tarefa baixada no Tareffa (${ids.length}). [teste: ${situacao || "sem campos de situação"}]`, quantidade: ids.length };
+    return { estado: "baixada", mensagem: `Tarefa baixada no Tareffa (${ids.length}).`, quantidade: ids.length };
   } catch (e) {
     console.error("[tarefa-informe-baixa]", e instanceof Error ? e.name : "erro");
     return { estado: "falhou", mensagem: "Falha ao falar com o Tareffa." };

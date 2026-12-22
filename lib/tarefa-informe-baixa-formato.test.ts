@@ -14,6 +14,15 @@ test("baixa só a tarefa aberta da competência certa", () => {
   assert.deepEqual(idsParaBaixar(json, "2026-11"), [1]);
 });
 
+test("tarefa já concluída (status 3 / dataTermino) não é baixada de novo", () => {
+  const json = { records: [
+    { id: 1, competencia: "12/2026", status: 3, dataTermino: "2026-12-22T12:00:00.000+00:00" },
+    { id: 2, competencia: "12/2026", status: 3 },
+    { id: 3, competencia: "12/2026", status: 0, dataTermino: null },
+  ] };
+  assert.deepEqual(idsParaBaixar(json, "2026-12"), [3]);
+});
+
 test("sem competência no registro, usa campo texto igual; senão ignora", () => {
   assert.deepEqual(idsParaBaixar([{ id: 9, ref: "11/2026" }, { id: 10, ref: "x" }], "2026-11"), [9]);
   assert.deepEqual(idsParaBaixar({ foo: 1 }, "2026-11"), []);

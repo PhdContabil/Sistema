@@ -39,8 +39,9 @@ export function idsParaBaixar(json: unknown, competencia: string): number[] {
       ? formas.some((f) => comp === f || comp.startsWith(f))
       : Object.values(r).some((v) => typeof v === "string" && formas.includes(v.trim()));
     if (!bate) continue;
+    // Tarefa concluída no Tareffa: status 3 (o mesmo valor que a baixa grava) e/ou data de término preenchida.
     const situacao = [r.status, r.situacao, r.statusDescricao].filter((v) => typeof v === "string").join(" ");
-    if (r.dataConclusao || r.dataBaixa || CONCLUIDA.test(situacao)) continue;
+    if (Number(r.status) === 3 || r.dataTermino || r.dataConclusao || r.dataBaixa || CONCLUIDA.test(situacao)) continue;
     ids.push(id);
   }
   return ids;
