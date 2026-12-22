@@ -67,7 +67,8 @@ export async function POST(req: Request) {
       rendimento: e.rendimento, retencao: e.retencao, demaisReceitas: e.demaisReceitas, dividendos: e.dividendos, tipo: e.tipo,
     }, email)) === "falhou" ? "falhou" : "ok";
     // Baixa a tarefa "Lançar Rendimento e IR Aplicação Financeira" no Tareffa (também no informe zerado). Nunca derruba o lançamento.
-    const tarefa = await baixarTarefaInforme({ codigoempresa: e.codigoempresa, competencia: e.competencia, lancadoPor: email, zerado });
+    // Ganho de capital NÃO baixa essa tarefa (decisão do Contábil, ticket 1504): só o informe de rendimentos.
+    const tarefa = e.tipo === "ganho-capital" ? undefined : await baixarTarefaInforme({ codigoempresa: e.codigoempresa, competencia: e.competencia, lancadoPor: email, zerado });
     return NextResponse.json({ ok: true, repetido, zerado, ecf: r.corpo.ecf, f100: r.corpo.f100, avisos: r.corpo.avisos ?? [], notificacao, tarefa });
   } catch (e) {
     if (e instanceof ErroInforme) return NextResponse.json({ error: e.message }, { status: e.status });
