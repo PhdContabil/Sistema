@@ -81,7 +81,7 @@ export async function POST(req: Request) {
     const e = p.entrada;
     const notificacao = repetido ? "desligada" : avisoDe(await registrarLogInforme({
       evento: "alterado", competencia: e.competencia, codigoempresa: e.codigoempresa, nomeEmpresa: p.nomeEmpresa,
-      rendimento: e.rendimento, retencao: e.retencao, demaisReceitas: e.demaisReceitas, dividendos: e.dividendos,
+      rendimento: e.rendimento, retencao: e.retencao, demaisReceitas: e.demaisReceitas, dividendos: e.dividendos, tipo: e.tipo,
     }, email));
     return NextResponse.json({ ok: true, repetido, notificacao, ecf: r.corpo.ecf ?? [], f100: r.corpo.f100 ?? [], avisos: r.corpo.avisos ?? [] });
   } catch (e) {
