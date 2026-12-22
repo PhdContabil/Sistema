@@ -290,7 +290,9 @@ export function Ficha({ m, voltar, mudou, emitirNota }: { m: Mei; voltar: () => 
 function Encerramento({ m, fechar, mudou }: { m: Mei; fechar: () => void; mudou: () => void }) {
   const [data, setData] = useState(hojeISO());
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
-  const [feito, setFeito] = useState(false);
+  // Já encerrada no Questor (baixa marcada): o comunicado pode sair direto, sem salvar de novo.
+  const jaEncerrada = !!m.fim && m.fim.slice(0, 10) < "2100-01-01";
+  const [feito, setFeito] = useState(jaEncerrada);
 
   async function salvar() {
     if (!data) return;
@@ -303,7 +305,10 @@ function Encerramento({ m, fechar, mudou }: { m: Mei; fechar: () => void; mudou:
       ? { ok: termoPosterior.length === 0, texto: termoPosterior.length
           ? `${res.texto} ATENÇÃO — serviço(s) com término depois da saída, não alterado(s); acerte no financeiro: ${termoPosterior.join(" | ")}`
           : `${res.texto}${avisos.length ? ` Avisos: ${avisos.join(" | ")}` : ""}` }
-      : { ok: false, texto: mensagemErro(r) });
+      : r.status === 409 && /já está encerrada/i.test(mensagemErro(r))
+        ? { ok: true, texto: `Esta empresa já estava encerrada no Questor (nada a alterar). Pode enviar o comunicado de saída.` }
+        : { ok: false, texto: mensagemErro(r) });
+    if (r.status === 409 && /já está encerrada/i.test(mensagemErro(r))) setFeito(true);
     if (r.status < 300) {
       setFeito(true);
       if (!r.dryRunForcado) {
