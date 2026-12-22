@@ -39,11 +39,13 @@ export async function POST(req: Request) {
     codigocliente: Number(b.codigocliente), codigoservicoescrit: Number(b.codigoservicoescrit),
     descricao: String(b.descricao ?? "").trim().slice(0, 180) || undefined, escritorio,
   };
-  // Até 2 lançamentos na API: a 1ª parcela com o resto dos centavos e as demais iguais (ou um só, se a divisão for exata).
-  const grupos: { competencia: string; vencimento: string; valor: number; parcelas: number }[] = restoCent === 0 || parcelas === 1
-    ? [{ competencia: String(b.competencia), vencimento: String(b.vencimento), valor: (baseCent + restoCent) / 100, parcelas }]
-    : [{ competencia: String(b.competencia), vencimento: String(b.vencimento), valor: (baseCent + restoCent) / 100, parcelas: 1 },
-       { competencia: somaMes(String(b.competencia) + "-01", 1).slice(0, 7), vencimento: somaMes(String(b.vencimento), 1), valor: baseCent / 100, parcelas: parcelas - 1 }];
+  // Uma parcela por lançamento, TODAS com a mesma competência (a do serviço, ex.: 12/2026) e vencimentos mês a mês.
+  // (O parcelamento da API avançava a competência em cada parcela: 12/2026, 01/2027, 02/2027 -- o Financeiro pediu todas iguais.)
+  // Centavos que sobram vão na 1ª parcela.
+  const grupos: { competencia: string; vencimento: string; valor: number; parcelas: number }[] = Array.from({ length: parcelas }, (_, k) => ({
+    competencia: String(b.competencia), vencimento: k ? somaMes(String(b.vencimento), k) : String(b.vencimento),
+    valor: (baseCent + (k === 0 ? restoCent : 0)) / 100, parcelas: 1,
+  }));
   const corpo = { ...base, competencia: String(b.competencia) };
   const simular = b.simular === true || !gravacaoCRLiberada();
   const lote = `${base.codigocliente}-${base.codigoservicoescrit}-${b.competencia}-${totalCent}-${parcelas}`;
@@ -60,7 +62,7 @@ export async function POST(req: Request) {
   let gravados: Lanc[] = [];
   for (const [k, g] of grupos.entries()) {
     const r = await questor("POST", "/financeiro/servicos-variaveis", { query: { dry_run: false }, corpo: { ...base, ...g }, usuario: email, idempotencia: `nucleo-sv-${lote}-${k}-${Math.floor(Date.now() / 60000)}` });
-    if (r.status >= 300) return NextResponse.json({ error: erroQuestor(r.json) + (k > 0 ? " (a 1ª parcela já foi lançada; confira em Variáveis pendentes)" : "") }, { status: 400 });
+    if (r.status >= 300) return NextResponse.json({ error: erroQuestor(r.json) + (k > 0 ? ` (as ${k} primeira(s) parcela(s) já foram lançadas; confira em Variáveis pendentes)` : "") }, { status: 400 });
     gravados = gravados.concat((r.json as { lancamentos?: Lanc[] }).lancamentos ?? []);
   }
   if (!gravados.length) gravados = lancs;
@@ -75,11 +77,11 @@ export async function POST(req: Request) {
     for (const l of gravados) {
       // Fatura só o que acabou de ser lançado (ids da API), nunca outros pendentes da mesma competência (caso cliente 516, 15/12/2026).
       const ids = gravados.filter((g) => g.competencia === l.competencia && g.vencimento === l.vencimento && g.id).map((g) => g.id!);
-      const f = await questor("POST", "/financeiro/faturamento", { query: { dry_run: false }, corpo: { codigocliente: corpo.codigocliente, competencia: l.competencia, vencimento: l.vencimento, escritorio, ...(ids.length ? { variaveis: ids } : {}), ...(emissaoUnica ? { data_emissao: emissaoUnica } : {}) }, usuario: email, idempotencia: `nucleo-fat-${corpo.codigocliente}-${l.competencia}-${Math.floor(Date.now() / 60000)}` });
+      const f = await questor("POST", "/financeiro/faturamento", { query: { dry_run: false }, corpo: { codigocliente: corpo.codigocliente, competencia: l.competencia, vencimento: l.vencimento, escritorio, ...(ids.length ? { variaveis: ids } : {}), ...(emissaoUnica ? { data_emissao: emissaoUnica } : {}) }, usuario: email, idempotencia: `nucleo-fat-${corpo.codigocliente}-${l.competencia}-${l.vencimento}-${Math.floor(Date.now() / 60000)}` });
       const j = f.json as Record<string, unknown> | null;
       const doc = (j?.documento ?? (j?.titulo as { documento?: string } | undefined)?.documento ?? (j?.nota as { documento?: string } | undefined)?.documento) as string | undefined;
       if (f.status >= 300) { faturados.push({ competencia: l.competencia, ok: false, erro: erroQuestor(j) }); avisos.push(`Competência ${l.competencia.split("-").reverse().join("/")}: NÃO faturada (${erroQuestor(j)}). Fature depois em "Variáveis pendentes".`); }
-      else { faturados.push({ competencia: l.competencia, ok: true, documento: doc }); avisos.push(`Competência ${l.competencia.split("-").reverse().join("/")}: faturada${doc ? ` · ${doc}` : ""} · vence ${l.vencimento.split("-").reverse().join("/")}`); }
+      else { faturados.push({ competencia: l.competencia, ok: true, documento: doc }); avisos.push(`Parcela ${gravados.indexOf(l) + 1} (competência ${l.competencia.split("-").reverse().join("/")}): faturada${doc ? ` · ${doc}` : ""} · vence ${l.vencimento.split("-").reverse().join("/")}`); }
     }
   }
   return NextResponse.json({ ok: true, simulado: false, faturados, avisos });
