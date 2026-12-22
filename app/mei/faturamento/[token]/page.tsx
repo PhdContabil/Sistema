@@ -94,7 +94,8 @@ export default function FaturamentoSalao({ params }: { params: { token: string }
             </div>
 
             <div style={{ ...card, padding: 0, overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, background: "#fff", color: cor.texto }}>
+              <style>{`.fat-pub tbody tr td{background:#fff !important;color:#1b1f27}.fat-pub tbody tr:nth-child(even) td{background:#f8f8fb !important}`}</style>
+              <table className="fat-pub" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, background: "#fff", color: cor.texto }}>
                 <thead><tr style={{ background: cor.roxo, color: "#fff" }}>
                   {["Cód.", "Profissional", "CNPJ", "Anual", `Faturamento ${mmaaaa(d.comp)}`, "Limite", "Restante", "Saiu do salão em"].map((c) => <th key={c} style={{ padding: "10px 8px", textAlign: "left", whiteSpace: "nowrap" }}>{c}</th>)}
                 </tr></thead>
