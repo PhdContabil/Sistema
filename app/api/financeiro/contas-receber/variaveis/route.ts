@@ -42,9 +42,13 @@ export async function POST(req: Request) {
   // Uma parcela por lançamento, TODAS com a mesma competência (a do serviço, ex.: 12/2026) e vencimentos mês a mês.
   // (O parcelamento da API avançava a competência em cada parcela: 12/2026, 01/2027, 02/2027 -- o Financeiro pediu todas iguais.)
   // Centavos que sobram vão na 1ª parcela.
-  const grupos: { competencia: string; vencimento: string; valor: number; parcelas: number }[] = Array.from({ length: parcelas }, (_, k) => ({
+  // O número da parcela vai na descrição ("… – 01/03"): a API recusa (409) lançamentos do mesmo serviço, competência,
+  // valor e descrição iguais, e o vencimento não entra nessa comparação.
+  const pp = (n: number) => String(n).padStart(2, "0");
+  const grupos: { competencia: string; vencimento: string; valor: number; parcelas: number; descricao?: string }[] = Array.from({ length: parcelas }, (_, k) => ({
     competencia: String(b.competencia), vencimento: k ? somaMes(String(b.vencimento), k) : String(b.vencimento),
     valor: (baseCent + (k === 0 ? restoCent : 0)) / 100, parcelas: 1,
+    ...(parcelas > 1 ? { descricao: `${(base.descricao ?? "Parcela").slice(0, 168)} – ${pp(k + 1)}/${pp(parcelas)}` } : {}),
   }));
   const corpo = { ...base, competencia: String(b.competencia) };
   const simular = b.simular === true || !gravacaoCRLiberada();
