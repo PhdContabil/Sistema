@@ -94,13 +94,13 @@ export default function FaturamentoSalao({ params }: { params: { token: string }
             </div>
 
             <div style={{ ...card, padding: 0, overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, background: "#fff", color: cor.texto }}>
                 <thead><tr style={{ background: cor.roxo, color: "#fff" }}>
                   {["Cód.", "Profissional", "CNPJ", "Anual", `Faturamento ${mmaaaa(d.comp)}`, "Limite", "Restante", "Saiu do salão em"].map((c) => <th key={c} style={{ padding: "10px 8px", textAlign: "left", whiteSpace: "nowrap" }}>{c}</th>)}
                 </tr></thead>
                 <tbody>
                   {linhas.map(({ p, restante, sit }) => (
-                    <tr key={p.cod} style={{ borderTop: `1px solid ${cor.borda}` }}>
+                    <tr key={p.cod} style={{ borderTop: `1px solid ${cor.borda}`, background: "#fff", color: cor.texto }}>
                       <td style={{ padding: 8 }}>{p.cod}</td>
                       <td style={{ padding: 8, minWidth: 200 }}>{p.razao}</td>
                       <td style={{ padding: 8, whiteSpace: "nowrap" }}>{p.cnpj}</td>
