@@ -41,21 +41,26 @@ export async function baixarTarefaInforme(d: { codigoempresa: number; competenci
     const { inicio, fim } = janelaBusca(d.competencia);
     // A tarefa pode ser da programação normal ou avulsa (o Tareffa separa pelo filtro "avulso"): busca as duas.
     const recs: unknown[] = [];
+    const chaves: string[] = [];
     for (const avulso of ["false", "true"]) {
       const qs = new URLSearchParams({
         servicoId: String(servicoId), empresaId: String(emp.tareffaId), usuarioNome: "%", responsavelPorChecklistNome: "%",
         retificacao: "false", avulso, dataProgramadaInicio: String(inicio), dataProgramadaTermino: String(fim),
         page_index: "0", page_size: "50", isDataTermino: "false", somenteAtendimentos: "false",
       });
-      const lista = await chamar(BASE_LEITURA, `/api/servico/programado/f?${qs.toString()}`);
+      let lista = await chamar(BASE_LEITURA, `/api/servico/programado/f?${qs.toString()}`);
+      // Réplica de leitura vazia: tenta o servidor principal antes de desistir.
+      if (lista.status >= 200 && lista.status < 300 && !registrosDe(lista.json).length) lista = await chamar(BASE_ESCRITA, `/api/servico/programado/f?${qs.toString()}`);
       if (lista.status < 200 || lista.status >= 300) return { estado: "falhou", mensagem: `Não consegui listar as tarefas no Tareffa (HTTP ${lista.status}).` };
-      recs.push(...registrosDe(lista.json));
+      const regs = registrosDe(lista.json);
+      if (!regs.length) chaves.push(`avulso=${avulso}:${Object.keys((lista.json && typeof lista.json === "object" ? lista.json : {}) as object).slice(0, 6).join(",") || "vazio"}`);
+      recs.push(...regs);
     }
     const ids = [...new Set(idsParaBaixar(recs, d.competencia))];
     if (!ids.length) {
       // Diagnóstico (sem dados sensíveis): quantas tarefas vieram e como a competência aparece nelas.
       const amostra = recs.slice(0, 3).map((r) => { const o = r as Record<string, unknown>; return `competencia=${JSON.stringify(o.competencia ?? null)}`; }).join("; ");
-      return { estado: "nao_encontrada", mensagem: `Nenhuma tarefa aberta de ${d.competencia.split("-").reverse().join("/")} para dar baixa (Tareffa devolveu ${recs.length}${recs.length ? `: ${amostra}` : ""}).` };
+      return { estado: "nao_encontrada", mensagem: `Nenhuma tarefa aberta de ${d.competencia.split("-").reverse().join("/")} para dar baixa (Tareffa devolveu ${recs.length}; empresaId=${emp.tareffaId} servicoId=${servicoId}${recs.length ? `; ${amostra}` : `; resposta: ${chaves.join(" | ")}`}).` };
     }
 
     const comentario = `Baixa automática pelo Núcleo: informe de rendimentos ${d.zerado ? "zerado " : ""}lançado por ${d.lancadoPor}.`;
