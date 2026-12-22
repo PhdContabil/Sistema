@@ -52,6 +52,8 @@ const PUBLIC_PATHS = [
   // Avaliação de experiência: o encarregado responde por link no e-mail (token secreto), sem login
   "/avaliacao-experiencia/",
   "/api/avaliacao-experiencia/",
+  // Webhook da Caixa Postal (DEC) do Questor Zen: protegido pelo token ZEN_WEBHOOK_TOKEN.
+  "/api/webhooks/zen/",
 ];
 
 /** Domínio corporativo autorizado a entrar no hub. */
