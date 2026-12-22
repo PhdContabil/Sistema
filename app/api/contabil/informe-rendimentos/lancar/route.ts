@@ -4,6 +4,7 @@ import { prepararInforme, ErroInforme } from "@/lib/informe-rendimentos-servico"
 import { planoZerado } from "@/lib/informe-rendimentos";
 import { comGeracao, geracaoLancamento, jaLancado, registrarLog } from "@/lib/informe-rendimentos-log";
 import { registrarLogInforme } from "@/lib/log-sharepoint";
+import { baixarTarefaInforme } from "@/lib/tarefa-informe-baixa";
 import { exigirContabil } from "../_auth";
 
 export const dynamic = "force-dynamic";
@@ -65,7 +66,9 @@ export async function POST(req: Request) {
       competencia: e.competencia, codigoempresa: e.codigoempresa, nomeEmpresa: p.nomeEmpresa,
       rendimento: e.rendimento, retencao: e.retencao, demaisReceitas: e.demaisReceitas, dividendos: e.dividendos,
     }, email)) === "falhou" ? "falhou" : "ok";
-    return NextResponse.json({ ok: true, repetido, zerado, ecf: r.corpo.ecf, f100: r.corpo.f100, avisos: r.corpo.avisos ?? [], notificacao });
+    // Baixa a tarefa "Lançar Rendimento e IR Aplicação Financeira" no Tareffa (também no informe zerado). Nunca derruba o lançamento.
+    const tarefa = await baixarTarefaInforme({ codigoempresa: e.codigoempresa, competencia: e.competencia, lancadoPor: email, zerado });
+    return NextResponse.json({ ok: true, repetido, zerado, ecf: r.corpo.ecf, f100: r.corpo.f100, avisos: r.corpo.avisos ?? [], notificacao, tarefa });
   } catch (e) {
     if (e instanceof ErroInforme) return NextResponse.json({ error: e.message }, { status: e.status });
     console.error("[informe-rendimentos/lancar]", e);
