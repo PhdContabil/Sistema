@@ -54,6 +54,9 @@ const PUBLIC_PATHS = [
   "/api/avaliacao-experiencia/",
   // Webhook da Caixa Postal (DEC) do Questor Zen: protegido pelo token ZEN_WEBHOOK_TOKEN.
   "/api/webhooks/zen/",
+  // Link do salão para informar o faturamento MEI (token no endereço).
+  "/mei/faturamento/",
+  "/api/publico/mei-faturamento/",
 ];
 
 /** Domínio corporativo autorizado a entrar no hub. */
