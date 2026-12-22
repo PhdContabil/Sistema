@@ -75,6 +75,10 @@ export default function InformeRendimentos({
   const [ok, setOk] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [log, setLog] = useState<LinhaLog[]>(logInicial);
+  /** O histórico recarregado vem com todos os tipos: cada aba mostra só o seu (ganho de capital x demais). */
+  const doTipoDaAba = (linhas: LinhaLog[]) =>
+    tipoFixo === "ganho-capital" ? linhas.filter((x) => x.tipo === "ganho-capital")
+      : tipoFixo === "rendimentos" ? linhas.filter((x) => x.tipo !== "ganho-capital") : linhas;
   /** Lançamento que está sendo alterado (empresa, competência e tipo ficam travados). */
   const [alt, setAlt] = useState<LinhaLog | null>(null);
   const [simAlt, setSimAlt] = useState<SimulacaoMudanca | null>(null);
@@ -161,7 +165,7 @@ export default function InformeRendimentos({
       setOk(j.repetido ? "Este lançamento já estava gravado no Questor — nada novo foi escrito." : (j.zerado ? "Informe zerado registrado: nada foi gravado no Questor." : "Informe lançado no Questor com sucesso.") + (j.notificacao === "falhou" ? " Atenção: o aviso no Teams não foi enviado." : "") + (j.tarefa?.estado === "baixada" ? " Tarefa baixada no Tareffa." : j.tarefa?.estado ? " Atenção: a tarefa do Tareffa não foi baixada (" + j.tarefa.mensagem + ")." : ""));
       setRes(null); setRendimento(""); setDemais(""); setDividendos(""); setRetencao("");
       const l = await fetch("/api/contabil/informe-rendimentos/log").then((r) => r.json()).catch(() => null);
-      if (l?.log) setLog(l.log);
+      if (l?.log) setLog(doTipoDaAba(l.log));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Falha ao lançar.");
     } finally { setOcupado(false); }
@@ -169,7 +173,7 @@ export default function InformeRendimentos({
 
   async function recarregarLog() {
     const l = await fetch("/api/contabil/informe-rendimentos/log").then((r) => r.json()).catch(() => null);
-    if (l?.log) setLog(l.log);
+    if (l?.log) setLog(doTipoDaAba(l.log));
   }
 
   function iniciarAlteracao(l: LinhaLog) {
