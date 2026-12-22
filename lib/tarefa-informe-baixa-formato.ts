@@ -39,8 +39,9 @@ export function idsParaBaixar(json: unknown, competencia: string): number[] {
       ? formas.some((f) => comp === f || comp.startsWith(f))
       : Object.values(r).some((v) => typeof v === "string" && formas.includes(v.trim()));
     if (!bate) continue;
+    // Tarefa concluída no Tareffa: status 3 (o mesmo valor que a baixa grava) e/ou data de término preenchida.
     const situacao = [r.status, r.situacao, r.statusDescricao].filter((v) => typeof v === "string").join(" ");
-    if (r.dataConclusao || r.dataBaixa || CONCLUIDA.test(situacao)) continue;
+    if (Number(r.status) === 3 || r.dataTermino || r.dataConclusao || r.dataBaixa || CONCLUIDA.test(situacao)) continue;
     ids.push(id);
   }
   return ids;
@@ -50,4 +51,13 @@ export function idsParaBaixar(json: unknown, competencia: string): number[] {
 export function janelaBusca(competencia: string): { inicio: number; fim: number } {
   const a = Number(competencia.split("-")[0]);
   return { inicio: Date.UTC(a, 0, 1), fim: Date.UTC(a + 2, 0, 1) - 1 };
+}
+
+/** Campos de situação/data de um registro (para diagnóstico na mensagem): nunca devolve dados de pessoas. */
+export function resumoSituacao(json: unknown, competencia: string): string {
+  const formas = formasCompetencia(competencia);
+  const regs = registrosDe(json).filter((r) => Object.values(r).some((v) => typeof v === "string" && formas.some((f) => v.trim().startsWith(f))));
+  return regs.slice(0, 3).map((r) => Object.entries(r)
+    .filter(([k, v]) => /status|situa|conclu|baix|termin|fim|data/i.test(k) && (v === null || ["string", "number", "boolean"].includes(typeof v)))
+    .map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ")).join(" | ").slice(0, 400);
 }
