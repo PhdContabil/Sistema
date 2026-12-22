@@ -13,6 +13,7 @@ import { RelatorioParceria } from "./Parceria";
 import { SenhasLista } from "./Senhas";
 import Notas, { EmitirNota } from "./Notas";
 import Painel from "./Painel";
+import FaturamentoAnual from "./FaturamentoAnual";
 import ConferenciaMeiFinanceiro from "@/components/apps/ConferenciaMeiFinanceiro";
 import OSMei from "./OSMei";
 import Contratos from "./Contratos";
@@ -24,7 +25,7 @@ const MENU: { grupo: string; itens: string[] }[] = [
   { grupo: "Painel", itens: ["Início", "Tarefas"] },
   { grupo: "Cadastros", itens: ["Cliente Mensal", "Cliente Avulso", "Usuários", "Serviços"] },
   { grupo: "Gestão de serviços", itens: ["Gerar O.S.", "Tabela de preço", "Contratos PHD", "Notas MEI"] },
-  { grupo: "Controle e relatórios", itens: ["Ficha / Clientes", "Senhas Prefeitura", "Senhas Nacional", "Valores Mensal", "Dados MEI", "Salão x MEI", "Parceria (Sindicato)", "Consulta financeiro", "Divergências Financeiro", "Controle BI"] },
+  { grupo: "Controle e relatórios", itens: ["Ficha / Clientes", "Faturamento anual", "Senhas Prefeitura", "Senhas Nacional", "Valores Mensal", "Dados MEI", "Salão x MEI", "Parceria (Sindicato)", "Consulta financeiro", "Divergências Financeiro", "Controle BI"] },
   { grupo: "Migração", itens: ["Situação"] },
 ];
 
@@ -116,6 +117,7 @@ export default function SistemaMei() {
           {tela === "Tabela de preço" && <TabelaPreco />}
           {tela === "Contratos PHD" && <Contratos />}
           {tela === "Notas MEI" && <Notas mei={mei} />}
+          {tela === "Faturamento anual" && <FaturamentoAnual mei={mei} />}
           {tela === "Ficha / Clientes" && <Clientes mei={mei} abrir={setFicha} />}
           {tela === "Senhas Prefeitura" && <SenhasLista tipo="PREFEITURA" mei={mei} />}
           {tela === "Senhas Nacional" && <SenhasLista tipo="EMISSOR_NACIONAL" mei={mei} />}
