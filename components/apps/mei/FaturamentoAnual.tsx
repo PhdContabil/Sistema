@@ -100,7 +100,7 @@ export default function FaturamentoAnual({ mei }: { mei: Mei[] }) {
     setNotas(null); setInfo("Consultando as notas do ano no Questor…");
     notasDoSalao(sal, `${ano}-01-01`, ultimoDia(comp))
       .then(({ notas, truncado }) => { if (!vivo) return; setNotas(notas); setInfo(truncado ? "Atenção: a API cortou parte das notas (limite de 5000 por consulta). Os valores podem estar menores." : ""); })
-      .catch((e) => { if (vivo) { setNotas([]); setInfo(e instanceof Error ? e.message : "Falha ao buscar as notas."); } });
+      .catch((e) => { if (vivo) { setNotas(null); setInfo(`Não consegui buscar as notas no Questor: ${e instanceof Error ? e.message : "falha na consulta"}. Tente de novo em alguns minutos.`); } });
     return () => { vivo = false; };
   }, [sal, comp, ano]);
 
@@ -203,7 +203,7 @@ export default function FaturamentoAnual({ mei }: { mei: Mei[] }) {
       </div>
 
       {!sal && <div style={st.card}>Escolha o salão para montar a conferência.</div>}
-      {sal && !notas && <div style={st.card}>Consultando…</div>}
+      {sal && !notas && !info && <div style={st.card}>Consultando…</div>}
 
       {sal && notas && (
         <div style={st.card}>
