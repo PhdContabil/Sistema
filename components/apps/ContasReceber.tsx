@@ -524,7 +524,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
         <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11, opacity: 0.8 }}><input type="checkbox" checked={servTodos} onChange={(e) => setServTodos(e.target.checked)} /> Mostrar todos os serviços do catálogo (padrão: só os usados pelo Financeiro)</label>
       </label>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 14 }}>
-        <label style={campo}>Competência (1ª parcela)<input className="search" style={inp} type="month" value={f.competencia} onChange={(e) => mexe("competencia", e.target.value)} /></label>
+        <label style={campo}>Competência (igual em todas as parcelas)<input className="search" style={inp} type="month" value={f.competencia} onChange={(e) => mexe("competencia", e.target.value)} /></label>
         <label style={campo}>Valor total (R$) *<input className="search" style={inp} value={f.valor} onChange={(e) => mexe("valor", e.target.value)} placeholder="0,00" /></label>
         <label style={campo}>Parcelas
           <select className="search" style={inp} value={f.parcelas} onChange={(e) => mexe("parcelas", e.target.value)}><option value="1">À vista</option><option value="2">2x</option><option value="3">3x</option></select>
