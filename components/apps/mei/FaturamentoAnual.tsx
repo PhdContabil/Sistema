@@ -132,7 +132,7 @@ export default function FaturamentoAnual({ mei }: { mei: Mei[] }) {
     const cab = ["COD", "PROFISSIONAL", "CNPJ", `FATURAMENTO ${mmaaaa(comp)}`, "FATURAMENTO ANUAL", "LIMITE ANUAL MEI", "VALOR RESTANTE", "OBSERVAÇÃO"];
     const corpo: Cel[][] = linhas.map((l, i) => {
       const r = i + 3;
-      return [l.m.cod, l.m.razao, l.m.cnpj, l.informado, Math.round(l.anual * 100) / 100, l.limite, { f: `F${r}-E${r}-D${r}` },
+      return [l.m.cod, l.m.razao, l.m.cnpj, l.informado ?? (l.mesQuestor ? Math.round(l.mesQuestor * 100) / 100 : null), Math.round(l.anual * 100) / 100, l.limite, { f: `F${r}-E${r}-D${r}` },
         l.situacao === "acima" ? "LIMITE ANUAL ULTRAPASSADO!" : l.situacao === "elevado" ? "FATURAMENTO ANUAL ELEVADO!" : ""];
     });
     await baixarXlsx(`FATURAMENTO ${nomeSalao} REF. ${mmaaaa(comp).replace("/", "_")}.xlsx`,
