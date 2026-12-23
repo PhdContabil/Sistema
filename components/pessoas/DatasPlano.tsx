@@ -221,10 +221,10 @@ export function PainelConvite({ l, ocupado, acao }: { l: LinhaDataVM; ocupado: b
 // ---------- avisos à gestão ----------------------------------------------------------------------
 export function CartaoAvisos({ avisos }: { avisos: AvisoVM[] }) {
   return (
-    <div className="dm-card">
+    <div className="dm-card" style={{ marginBottom: 16 }}>
       <h3>🔔 Avisos à gestão <span>resumo por e-mail todo dia às 8h30, só quando há novidade</span></h3>
-      <div style={{ padding: "12px 16px", display: "grid", gap: 6 }}>
-        {avisos.length === 0 && <p className="dm-vazio" style={{ margin: 0 }}>Sem novidades desde o último resumo.</p>}
+      <div style={{ padding: "16px 18px 18px", display: "grid", gap: 10 }}>
+        {avisos.length === 0 && <p className="dm-vazio" style={{ margin: 0, padding: 0 }}>Sem novidades desde o último resumo.</p>}
         {avisos.map((a) => <div key={a.id}><strong>{a.evento}:</strong> {a.texto} <small style={{ color: "var(--muted)" }}>({a.quando})</small></div>)}
         <small style={{ color: "var(--muted)" }}>O e-mail só sai depois que o RH ligar o lembrete &quot;Novidades de Datas e campanhas&quot; na aba Lembretes. Enquanto estiver desligado, as novidades ficam guardadas aqui.</small>
       </div>
