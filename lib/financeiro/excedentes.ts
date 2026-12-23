@@ -215,19 +215,8 @@ export async function contratoDoCliente(codigocliente: number): Promise<Contrato
  * Cria ou atualiza o contrato a partir da O.S. (campos Franquia de CLTs e Valor por excedente).
  * Franquia e valor vazios = não mexe. Mantém estabelecimento, filial e observação já cadastrados.
  */
-/** Código da empresa no Questor ligada a um cliente do financeiro (estab 1 quando houver filiais). */
-export async function empresaDoCliente(codigocliente: number): Promise<number | null> {
-  const r = await questor("GET", "/empresas/cadastro", { query: { apenas_ativas: "false" } });
-  if (r.status !== 200) return null;
-  const lista = ((r.json as { dados?: { codigoempresa: number; codigoestab?: number; codigocliente?: number | null }[] })?.dados ?? []).filter((e) => Number(e.codigocliente) === codigocliente);
-  const e = lista.find((x) => Number(x.codigoestab ?? 1) === 1) ?? lista[0];
-  return e ? Number(e.codigoempresa) : null;
-}
-
 export async function salvarDaOS(d: { codigoempresa: number | null; codigocliente: number; nome: string; franquia: number; valor: number; os: string }, quem: string): Promise<ContratoExcedente> {
   const atual = await contratoDoCliente(d.codigocliente);
-  // A O.S. só precisa do código financeiro: a empresa do Questor (para contar os funcionários) é achada por ele.
-  if (!d.codigoempresa && !atual?.codigoempresa) d = { ...d, codigoempresa: await empresaDoCliente(d.codigocliente) };
   const contrato: Partial<ContratoExcedente> = {
     ...(atual ?? { filial: false, codigoestab: null, qtdManual: null }),
     id: atual?.id,
