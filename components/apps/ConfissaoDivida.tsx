@@ -48,6 +48,9 @@ export default function ConfissaoDivida({
   const [testemunhas, setTestemunhas] = useState<[string, string]>(["Debora", "Kelly"]);
   const [dataIso, setDataIso] = useState(dataDeHoje());
   const [aviso, setAviso] = useState<string | null>(null);
+  // Passos minimizáveis (triângulo no canto do título).
+  const [fechado, setFechado] = useState<Record<number, boolean>>({});
+  const alternarPasso = (k: number) => setFechado((f) => ({ ...f, [k]: !f[k] }));
   const [custaBoleto, setCustaBoleto] = useState(CUSTA_BOLETO_PADRAO);
   const [historico, setHistorico] = useState<Record<number, TermoSalvo[] | "carregando">>({});
   const [salvando, setSalvando] = useState(false);
@@ -246,7 +249,8 @@ export default function ConfissaoDivida({
       <div className="cd-grid">
         <div className="cd-passos">
           <section className="cd-passo">
-            <h2><span className="cd-n">1</span>Empresas</h2>
+            <h2 style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }} onClick={() => alternarPasso(1)} title={fechado[1] ? "Mostrar" : "Minimizar"}><span className="cd-n">1</span>Empresas{fechado[1] && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)", marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{`${escolhidas.length} selecionada(s)`}</span>}<span aria-hidden style={{ marginLeft: "auto", fontSize: 13, color: "var(--muted)", transition: "transform .15s", display: "inline-block", transform: fechado[1] ? "rotate(-90deg)" : "none" }}>▼</span></h2>
+            {!fechado[1] && (<>
             <p className="cd-dica">Todas as empresas do cadastro do Questor. Marque quem entra no termo.</p>
             <input className="search" style={{ width: "100%" }} type="search" placeholder="Buscar por nome, CNPJ ou código" value={busca} onChange={(e) => setBusca(e.target.value)} />
             {temDebitos && (
@@ -274,10 +278,12 @@ export default function ConfissaoDivida({
               {lista.length === 0 && <div className="cd-vazio">Nenhuma empresa encontrada.</div>}
               {lista.length > LIMITE_LISTA && <div className="cd-vazio">Mostrando {LIMITE_LISTA} de {lista.length}. Refine a busca.</div>}
             </div>
+            </>)}
           </section>
 
           <section className="cd-passo">
-            <h2><span className="cd-n">2</span>Boletos em aberto</h2>
+            <h2 style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }} onClick={() => alternarPasso(2)} title={fechado[2] ? "Mostrar" : "Minimizar"}><span className="cd-n">2</span>Boletos em aberto{fechado[2] && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)", marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{""}</span>}<span aria-hidden style={{ marginLeft: "auto", fontSize: 13, color: "var(--muted)", transition: "transform .15s", display: "inline-block", transform: fechado[2] ? "rotate(-90deg)" : "none" }}>▼</span></h2>
+            {!fechado[2] && (<>
             <p className="cd-dica">Preenchidos pelo Questor ao marcar a empresa. Linhas incompletas ficam fora do termo.</p>
             <div className="cd-duas" style={{ marginBottom: 8 }}>
               <label className="cd-dica" style={{ display: "flex", gap: 6, alignItems: "center", margin: 0 }}>
@@ -305,10 +311,12 @@ export default function ConfissaoDivida({
                 onEdit={(id, campo, v) => mexer(emp.codigoempresa, (ls) => ls.map((l) => (l.id === id ? { ...l, [campo]: v } : l)))}
                 onGerar={(de, ate, valor, desc) => gerarMeses(emp.codigoempresa, de, ate, valor, desc)} />
             ))}
+            </>)}
           </section>
 
           <section className="cd-passo">
-            <h2><span className="cd-n">3</span>Acordo de dívidas</h2>
+            <h2 style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }} onClick={() => alternarPasso(3)} title={fechado[3] ? "Mostrar" : "Minimizar"}><span className="cd-n">3</span>Acordo de dívidas{fechado[3] && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)", marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{acordo ? `${acordo.pct}% + ${acordo.parcelas}x` : ""}</span>}<span aria-hidden style={{ marginLeft: "auto", fontSize: 13, color: "var(--muted)", transition: "transform .15s", display: "inline-block", transform: fechado[3] ? "rotate(-90deg)" : "none" }}>▼</span></h2>
+            {!fechado[3] && (<>
             <p className="cd-dica">Entrada e parcelas recalculam o termo na hora.</p>
             <div className="cd-duas">
               <label className="cd-campo">Entrada (%)<input className="search" type="number" min={0} max={100} step={1} value={pct} onChange={(e) => setPct(e.target.value)} /></label>
@@ -322,10 +330,12 @@ export default function ConfissaoDivida({
             {acordo.parcelas > 1 && acordo.ultima !== acordo.parcela && (
               <div className="cd-dica" style={{ margin: "8px 0 0" }}>Arredondamento: a última parcela fica em {formatBRL(acordo.ultima)} para fechar o saldo exato.</div>
             )}
+            </>)}
           </section>
 
           <section className="cd-passo">
-            <h2><span className="cd-n">4</span>Devedor, testemunhas e data</h2>
+            <h2 style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }} onClick={() => alternarPasso(4)} title={fechado[4] ? "Mostrar" : "Minimizar"}><span className="cd-n">4</span>Devedor, testemunhas e data{fechado[4] && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)", marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{devedor.nome}</span>}<span aria-hidden style={{ marginLeft: "auto", fontSize: 13, color: "var(--muted)", transition: "transform .15s", display: "inline-block", transform: fechado[4] ? "rotate(-90deg)" : "none" }}>▼</span></h2>
+            {!fechado[4] && (<>
             <p className="cd-dica">O devedor é sugerido pelo primeiro sócio da primeira empresa marcada{socios.length > 1 ? "; como há mais de um sócio, escolha abaixo qual usar" : ""}. Confira o endereço e preencha nacionalidade e profissão.</p>
             <div className="cd-pilha">
               {socios.length > 0 && (
@@ -348,6 +358,7 @@ export default function ConfissaoDivida({
               </div>
               <label className="cd-campo">Data do termo (padrão: hoje)<input className="search" type="date" value={dataIso} onChange={(e) => setDataIso(e.target.value || dataDeHoje())} /></label>
             </div>
+            </>)}
           </section>
         </div>
 
