@@ -331,7 +331,7 @@ export default function OSTab() {
       try {
         const r = await fetch(`/api/paralegal/financeiro-clientes?q=${encodeURIComponent(q)}`, { cache: "no-store" });
         const j = await r.json();
-        if (!cancelado) setAvulsos(r.ok ? ((j.dados ?? []) as ClienteAvulso[]).filter((c) => c.tipo === "avulso").slice(0, 10) : []);
+        if (!cancelado) setAvulsos(r.ok ? ((j.dados ?? []) as ClienteAvulso[]).filter((c) => c.tipo === "avulso" || (c.tipo === "empresa" && somenteDigitos(c.inscrfederal ?? "").length === 11)).slice(0, 10) : []);
       } catch { if (!cancelado) setAvulsos([]); }
     }, 350);
     return () => { cancelado = true; clearTimeout(t); };
