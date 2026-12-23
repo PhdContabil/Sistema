@@ -30,8 +30,8 @@ export default function ConfissaoDivida({
   empresas: EmpresaCadastro[];
   debitos: Record<number, DebitoEmpresa>;
   erroServidor: string | null;
-  /** Empresa já selecionada ao abrir (vindo do Controle de Inadimplentes: ?codigoempresa=). */
-  inicial?: number | null;
+  /** Empresas já selecionadas ao abrir (Controle de Inadimplentes: ?codigoempresa= ou ?codigoempresas=1,2,3 de um grupo). */
+  inicial?: number[] | null;
 }) {
   const temDebitos = Object.keys(debitos).length > 0;
   const [soDebito, setSoDebito] = useState(temDebitos);
@@ -140,13 +140,15 @@ export default function ConfissaoDivida({
   // Abre com a empresa já escolhida (link do Controle de Inadimplentes).
   const jaAbriu = useRef(false);
   useEffect(() => {
-    if (jaAbriu.current || !inicial) return;
+    if (jaAbriu.current || !inicial?.length) return;
     jaAbriu.current = true;
-    const e = empresas.find((x) => x.codigoempresa === inicial);
-    if (!e) { setAviso(`Empresa ${inicial} não encontrada no Questor.`); return; }
+    const achadas = inicial.map((c) => empresas.find((x) => x.codigoempresa === c)).filter((x): x is EmpresaCadastro => !!x);
+    const faltam = inicial.filter((c) => !empresas.some((x) => x.codigoempresa === c));
+    if (!achadas.length) { setAviso(`Empresa(s) ${faltam.join(", ")} não encontrada(s) no Questor.`); return; }
     setSoDebito(false);
-    setBusca(e.nome ?? String(e.codigoempresa));
-    alternar(e);
+    if (achadas.length === 1) setBusca(achadas[0].nome ?? String(achadas[0].codigoempresa));
+    for (const e of achadas) alternar(e);
+    if (faltam.length) setAviso(`Empresa(s) ${faltam.join(", ")} não encontrada(s) no Questor.`);
   }, [inicial, empresas]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function carregarHistorico(cod: number) {
