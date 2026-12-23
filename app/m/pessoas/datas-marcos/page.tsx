@@ -16,6 +16,7 @@ import { dataBR } from "@/lib/pessoas/datas-marcos-lembretes";
 import { carregarAvaliacoes, CRITERIOS, RECOMENDACOES, type Avaliacao } from "@/lib/pessoas/avaliacao-experiencia";
 import { CORES_TIPO } from "@/lib/pessoas/agenda-tipos";
 import DatasIdeias from "@/components/pessoas/DatasIdeias";
+import { carregarAvisosGestao } from "@/lib/pessoas/datas-plano";
 import { carregarPainelDatas, carregarPessoasComEmail } from "@/lib/pessoas/datas-ideias";
 
 export const dynamic = "force-dynamic";
@@ -60,7 +61,7 @@ function DetalhesAvaliacao({ a }: { a: Avaliacao }) {
 export default async function DatasEMarcos({
   searchParams,
 }: {
-  searchParams: { aba?: string; ano?: string; mes?: string };
+  searchParams: { aba?: string; ano?: string; mes?: string; abrir?: string; painel?: string };
 }) {
   const cor = getModule("pessoas")!.color;
   const hoje = hojeSP();
@@ -73,7 +74,7 @@ export default async function DatasEMarcos({
   const ano = Number(searchParams.ano) >= 1900 && Number(searchParams.ano) <= 2200 ? Number(searchParams.ano) : hojeAno;
   const mes = Number(searchParams.mes) >= 1 && Number(searchParams.mes) <= 12 ? Number(searchParams.mes) : hojeMes;
 
-  const [pessoas, datas, formaturas, pessoasAtivas, lembretes, lembrancinhas, avaliacoes, painelDatas, pessoasEmail] = await Promise.all([
+  const [pessoas, datas, formaturas, pessoasAtivas, lembretes, lembrancinhas, avaliacoes, painelDatas, pessoasEmail, avisosGestao] = await Promise.all([
     carregarPessoasDatas(),
     carregarDatasComemorativas(true),
     carregarFormaturas(),
@@ -84,7 +85,12 @@ export default async function DatasEMarcos({
     // Ideias e comissão: todos participam; o orçamento só chega a quem pode vê-lo.
     aba === "datas" ? carregarPainelDatas(quem, hoje) : Promise.resolve([]),
     quem.controle && aba === "datas" ? carregarPessoasComEmail() : Promise.resolve([]),
+    quem.controle && aba === "datas" ? carregarAvisosGestao() : Promise.resolve([]),
   ]);
+
+  // Links dos e-mails (convite, plano da comissão) abrem direto a data e o painel certos.
+  const abrirInicial = /^\d+-\d{4}$/.test(searchParams.abrir ?? "") && ["ideia", "comissao", "plano"].includes(searchParams.painel ?? "")
+    ? { chave: searchParams.abrir as string, painel: searchParams.painel as "ideia" | "comissao" | "plano" } : null;
 
   // Cartões do topo: o mês seguinte ao de hoje.
   const proxMes = hojeMes === 12 ? 1 : hojeMes + 1;
@@ -305,7 +311,7 @@ export default async function DatasEMarcos({
 
       {aba === "datas" && (
         <>
-          <DatasIdeias linhas={painelDatas} gestao={quem.controle} pessoas={pessoasEmail} />
+          <DatasIdeias linhas={painelDatas} gestao={quem.controle} pessoas={pessoasEmail} avisos={avisosGestao} abrirInicial={abrirInicial} />
           {quem.rh && <h3 className="di-rh-titulo">Cadastro das datas e formaturas <span className="dm-rh">RH</span></h3>}
         </>
       )}

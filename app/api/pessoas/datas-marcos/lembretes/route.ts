@@ -8,7 +8,7 @@ import { hojeSP } from "@/lib/pessoas/datas-marcos";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-const CHAVES = ["resumo_mes", "resumo_semana", "agenda_outlook", "tempo_casa", "experiencia"];
+const CHAVES = ["resumo_mes", "resumo_semana", "agenda_outlook", "tempo_casa", "experiencia", "aviso_gestao"];
 
 async function exigeRH() {
   const q = await quemEstaAqui();

@@ -1,13 +1,15 @@
 // Datas e Marcos — lembretes por e-mail e sincronização da admissão com o Questor.
 // SERVIDOR.
 //
-// Três lembretes, todos ligados/desligados em lembretes_config (nascem desligados):
+// Lembretes ligados/desligados em lembretes_config (nascem desligados):
 //   • resumo_mes   — dia 01: aniversariantes e tempo de casa do mês;
 //   • agenda_outlook — todo dia: aniversários e tempo de casa como eventos na agenda do Outlook (agenda-outlook.ts);
 //   • resumo_semana — toda segunda: aniversariantes e tempo de casa da semana (seg a dom);
 //   • tempo_casa   — no dia em que alguém completa tempo de casa (1 ano e múltiplos de 5 em destaque);
 //   • experiencia  — resumo ao RH N dias antes (padrão: 7) e no dia dos 90 dias; formulário de avaliação
-//                    ao encarregado do setor, com cobrança até ele responder (avaliacao-experiencia.ts).
+//                    ao encarregado do setor, com cobrança até ele responder (avaliacao-experiencia.ts);
+//   • aviso_gestao — resumo diário das novidades de Datas e campanhas (datas-plano.ts), só quando há novidade.
+// Na mesma rodada saem os convites automáticos de datas (ligados data a data) e os lembretes de tarefa.
 //
 // Todos saem às 8h30 (Brasília): o horário vem do cron em vercel.json.
 //
@@ -20,6 +22,7 @@ import { getFuncionariosAtivos } from "../questor";
 import { carregarLembretes, carregarPessoasDatas, RESPONSAVEIS_CONTROLE, type LembreteConfig } from "./datas-marcos-dados";
 import { sincronizarAgendaOutlook, type ResultadoAgenda } from "./agenda-outlook";
 import { avaliacoesPendentes, emailCobranca, emailPedido, garantirAvaliacoes } from "./avaliacao-experiencia";
+import { executarDatasCampanhas, previaResumoGestao } from "./datas-plano";
 import {
   aniversariantesDoMes, fimExperienciaEm, hojeSP, MESES, partes, rotuloAnos, somaDias, tempoDeCasaDoMes,
   type PessoaDatas, type TempoDeCasaMes,
@@ -264,6 +267,13 @@ export async function executarLembretes(hoje: string = hojeSP()): Promise<{
     await registrarResultado(c.chave, referencia, `${r.ok}/${c.destinatarios.length} e-mails`);
     enviados.push({ chave: c.chave, referencia, enviados: r.ok, falhas: r.falhas });
   }
+
+  // Datas e campanhas: convites automáticos (só onde a gestão ligou), lembretes de tarefa e resumo à gestão.
+  try {
+    for (const r of await executarDatasCampanhas(hoje)) enviados.push(r);
+  } catch (e) {
+    enviados.push({ chave: "datas_campanhas", referencia: `erro: ${e instanceof Error ? e.message : "falha"}`, enviados: 0, falhas: 1 });
+  }
   return { sincronizacao, enviados, agenda };
 }
 
@@ -295,6 +305,8 @@ export async function enviarPreviaLembrete(chave: string, para: string, hoje: st
     email = montarFimExperiencia(hoje, [ativos[0]]);
   } else if (chave === "agenda_outlook") {
     throw new Error("Este não é um e-mail: quando ligado, as datas entram sozinhas na agenda do Outlook dos destinatários (no próximo envio das 8h30).");
+  } else if (chave === "aviso_gestao") {
+    email = await previaResumoGestao();
   } else {
     throw new Error("Lembrete desconhecido.");
   }

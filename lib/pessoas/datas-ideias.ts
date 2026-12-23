@@ -10,6 +10,7 @@ import {
   candidaturasAbertas, ideiasEncerradas, ordenarIdeias, quantosDaEsperaEntram,
   type ModoCandidatura, type StatusIdeia,
 } from "./datas-ideias-regras";
+import { temaDaData, type Confirmacao, type StatusTarefa, type TemaData } from "./datas-plano-regras";
 
 export interface IdeiaVM {
   id: number; nome: string; descricao: string; objetivo: string; positivos: string; atencao: string; custo: string; publico: string;
@@ -17,6 +18,17 @@ export interface IdeiaVM {
   comentarios: { id: number; autor: string; texto: string }[];
 }
 export interface MembroVM { id: number; nome: string; nota: string; sou_eu: boolean }
+export interface TarefaVM { id: number; titulo: string; resp_nome: string; minha: boolean; prazo: string | null; status: StatusTarefa; confirmacao: Confirmacao | null }
+/** Roteiro e tarefas: só chega para a gestão e para quem está na comissão da data. */
+export interface PlanoVM { roteiro: string; aviso_enviado: boolean; tarefas: TarefaVM[] }
+export interface ConviteVM { auto: boolean; dias: number; enviado_em: string | null; lembrete_em: string | null }
+export interface HistoricoVM { ano: number; fez: string; custo: number | null; nota: string }
+export interface FechamentoVM { custo: number; nota: string; em: string }
+/**
+ * Fechamento da edição que acabou de passar. Na manhã seguinte à data a linha já aponta para o ano que vem,
+ * então o fechamento é da edição anterior (`ano`). `pode` = houve ideia aprovada, comissão ou orçamento naquele ano.
+ */
+export interface FecharVM { ano: number; pode: boolean; feito: FechamentoVM | null }
 export interface LinhaDataVM {
   data_id: number; ano: number; titulo: string; quando: string; tipo: string; cor: string | null; ordem: string;
   meta_vagas: number | null; modo: ModoCandidatura; aberta: boolean;
@@ -25,11 +37,15 @@ export interface LinhaDataVM {
   orcamento: number | null; orcamento_liberado: boolean; mostra_orcamento: boolean;
   ideias: IdeiaVM[]; membros: MembroVM[]; espera: MembroVM[];
   eu_na_comissao: boolean; eu_na_espera: boolean;
+  tema: TemaData;
+  plano: PlanoVM | null;
+  /** Só a gestão: convite à equipe, fechamento da edição anterior e histórico dos anos anteriores. */
+  convite: ConviteVM | null; fechar: FecharVM | null; historico: HistoricoVM[];
 }
 
 const p2 = (n: number) => String(n).padStart(2, "0");
 
-function quando(d: DataComemorativa, ano: number): string {
+export function quando(d: DataComemorativa, ano: number): string {
   if (d.regra === "mes") return `Mês de ${MESES[(d.mes ?? 1) - 1]}`;
   const dt = dataDaRegra(d, ano);
   if (!dt) return "—";
@@ -49,6 +65,7 @@ export async function nomeDoUsuario(email: string): Promise<string> {
 
 interface Cfg { data_id: number; ano: number; orcamento: number | null; mostra_orcamento: boolean; meta_vagas: number | null; candidaturas: ModoCandidatura; prazo_ideias: string | null }
 interface LIdeia { id: number; data_id: number; ano: number; autor_email: string; autor_nome: string; nome: string; descricao: string; objetivo: string | null; positivos: string | null; atencao: string | null; custo: string | null; publico: string; status: StatusIdeia }
+interface LTarefa { id: number; data_id: number; ano: number; titulo: string; resp_email: string; resp_nome: string; prazo: string | null; status: StatusTarefa; confirmacao: Confirmacao | null }
 interface LMembro { id: number; data_id: number; ano: number; pessoa_email: string; pessoa_nome: string; nota: string | null; espera: boolean; entrou_em: string }
 
 export async function carregarPainelDatas(quem: QuemEstaAqui, hoje: string): Promise<LinhaDataVM[]> {
@@ -58,18 +75,26 @@ export async function carregarPainelDatas(quem: QuemEstaAqui, hoje: string): Pro
   const datas = await carregarDatasComemorativas(false);
   if (!datas.length) return [];
 
-  const [cfgR, idR, reR, coR, miR] = await Promise.all([
+  const [cfgR, idR, reR, coR, miR, plR, taR, cvR, fcR] = await Promise.all([
     sb.from("datas_ideias_config").select("data_id,ano,orcamento,mostra_orcamento,meta_vagas,candidaturas,prazo_ideias"),
     sb.from("datas_ideias").select("id,data_id,ano,autor_email,autor_nome,nome,descricao,objetivo,positivos,atencao,custo,publico,status"),
     sb.from("datas_ideias_reacoes").select("ideia_id,usuario_email,tipo"),
     sb.from("datas_ideias_comentarios").select("id,ideia_id,autor_nome,texto,criado_em").order("criado_em"),
     sb.from("datas_comissao").select("id,data_id,ano,pessoa_email,pessoa_nome,nota,espera,entrou_em").order("entrou_em"),
+    sb.from("datas_plano").select("data_id,ano,roteiro,aviso_enviado_em"),
+    sb.from("datas_tarefas").select("id,data_id,ano,titulo,resp_email,resp_nome,prazo,status,confirmacao").order("prazo", { nullsFirst: false }).order("id"),
+    quem.controle ? sb.from("datas_convites").select("data_id,ano,auto,dias_antes,enviado_em,lembrete_em") : Promise.resolve({ data: [] }),
+    sb.from("datas_fechamento").select("data_id,ano,custo_real,nota,encerrado_em"),
   ]);
   const cfgs = (cfgR.data ?? []) as unknown as Cfg[];
   const ideias = (idR.data ?? []) as unknown as LIdeia[];
   const reacoes = (reR.data ?? []) as { ideia_id: number; usuario_email: string; tipo: "curti" | "chuva" }[];
   const comentarios = (coR.data ?? []) as { id: number; ideia_id: number; autor_nome: string; texto: string }[];
   const membros = (miR.data ?? []) as unknown as LMembro[];
+  const planos = (plR.data ?? []) as { data_id: number; ano: number; roteiro: string; aviso_enviado_em: string | null }[];
+  const tarefas = (taR.data ?? []) as unknown as LTarefa[];
+  const convites = (cvR.data ?? []) as { data_id: number; ano: number; auto: boolean; dias_antes: number; enviado_em: string | null; lembrete_em: string | null }[];
+  const fechos = (fcR.data ?? []) as { data_id: number; ano: number; custo_real: number | string; nota: string | null; encerrado_em: string }[];
 
   return datas.map((d) => {
     const ano = anoDaOcorrencia(d, hoje);
@@ -93,6 +118,24 @@ export async function carregarPainelDatas(quem: QuemEstaAqui, hoje: string): Pro
         comentarios: comentarios.filter((c) => c.ideia_id === i.id).map((c) => ({ id: c.id, autor: c.autor_nome, texto: c.texto })),
       };
     });
+    const plano = planos.find((p) => p.data_id === d.id && p.ano === ano);
+    const anoPassado = ano - 1;
+    const fechoPassado = fechos.find((f) => f.data_id === d.id && f.ano === anoPassado);
+    const passou = (dataDaRegra(d, anoPassado) ?? `${anoPassado}-${p2(d.mes ?? 12)}-28`) < hoje;
+    const teveEdicao = passou && (
+      ideias.some((i) => i.data_id === d.id && i.ano === anoPassado && i.status === "aprovada") ||
+      membros.some((m) => m.data_id === d.id && m.ano === anoPassado && !m.espera) ||
+      cfgs.some((c) => c.data_id === d.id && c.ano === anoPassado && c.orcamento != null));
+    const cv = convites.find((c) => c.data_id === d.id && c.ano === ano);
+    // Histórico (só gestão): anos anteriores, com o que foi aprovado e o fechamento, quando houver.
+    const historico: HistoricoVM[] = !quem.controle ? [] : Array.from(new Set([
+      ...fechos.filter((f) => f.data_id === d.id && f.ano < ano).map((f) => f.ano),
+      ...ideias.filter((i) => i.data_id === d.id && i.ano < ano && i.status === "aprovada").map((i) => i.ano),
+    ])).sort((a, b) => b - a).map((a) => {
+      const f = fechos.find((x) => x.data_id === d.id && x.ano === a);
+      const fez = ideias.filter((i) => i.data_id === d.id && i.ano === a && i.status === "aprovada").map((i) => i.nome).join("; ");
+      return { ano: a, fez: fez || "—", custo: f ? Number(f.custo_real) : null, nota: f?.nota ?? "" };
+    });
     return {
       data_id: d.id, ano, titulo: d.ano_base && ano > d.ano_base ? `${d.titulo} — ${ano - d.ano_base} anos` : d.titulo,
       quando: quando(d, ano), tipo: d.tipo, cor: d.cor, ordem: dataDaRegra(d, ano) ?? `${ano}-${p2(d.mes ?? 1)}-01`,
@@ -102,6 +145,20 @@ export async function carregarPainelDatas(quem: QuemEstaAqui, hoje: string): Pro
       orcamento_liberado: liberado, mostra_orcamento: quem.controle ? Boolean(cfg?.mostra_orcamento) : false,
       ideias: ordenarIdeias(lista), membros: efetivos.map(vm), espera: fila.map(vm),
       eu_na_comissao: souMembro, eu_na_espera: fila.some((m) => m.pessoa_email.toLowerCase() === eu),
+      tema: temaDaData(d.titulo, d.cor),
+      plano: quem.controle || souMembro ? {
+        roteiro: plano?.roteiro ?? "", aviso_enviado: Boolean(plano?.aviso_enviado_em),
+        tarefas: tarefas.filter((t) => t.data_id === d.id && t.ano === ano).map((t) => ({
+          id: t.id, titulo: t.titulo, resp_nome: t.resp_nome, minha: t.resp_email.toLowerCase() === eu,
+          prazo: t.prazo, status: t.status, confirmacao: t.confirmacao,
+        })),
+      } : null,
+      convite: quem.controle ? { auto: cv?.auto ?? false, dias: cv?.dias_antes ?? 45, enviado_em: cv?.enviado_em ?? null, lembrete_em: cv?.lembrete_em ?? null } : null,
+      fechar: quem.controle ? {
+        ano: anoPassado, pode: teveEdicao || Boolean(fechoPassado),
+        feito: fechoPassado ? { custo: Number(fechoPassado.custo_real), nota: fechoPassado.nota ?? "", em: fechoPassado.encerrado_em } : null,
+      } : null,
+      historico,
     };
   });
 }
