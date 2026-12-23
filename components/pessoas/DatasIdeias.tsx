@@ -6,7 +6,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { IdeiaVM, LinhaDataVM } from "@/lib/pessoas/datas-ideias";
+import type { AvisoVM } from "@/lib/pessoas/datas-plano";
 import { PUBLICOS, STATUS_IDEIA, type StatusIdeia } from "@/lib/pessoas/datas-ideias-regras";
+import { CartaoAvisos, Historico, PainelConvite, PainelPlano } from "./DatasPlano";
 
 const CRITERIOS: [string, string][] = [
   ["Aderência ao objetivo", "A proposta faz sentido para a ocasião e para a cultura da PHD?"],
@@ -22,16 +24,27 @@ const dataBR = (iso: string) => iso.split("-").reverse().join("/");
 
 async function enviar(corpo: Record<string, unknown>): Promise<{ ok: boolean; dados: Record<string, unknown> }> {
   try {
-    const r = await fetch("/api/pessoas/datas-marcos/ideias", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+    // `_rota: "plano"` manda para o plano da comissão, convite e fechamento; o resto é de ideias e comissão.
+    const { _rota, ...dados } = corpo;
+    const r = await fetch(`/api/pessoas/datas-marcos/${_rota === "plano" ? "plano" : "ideias"}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(dados) });
     return { ok: r.ok, dados: await r.json().catch(() => ({})) };
   } catch {
     return { ok: false, dados: { error: "Sem conexão. Tente de novo." } };
   }
 }
 
-export default function DatasIdeias({ linhas, gestao, pessoas }: { linhas: LinhaDataVM[]; gestao: boolean; pessoas: { email: string; nome: string }[] }) {
+type Aberto = { tipo: "ideia" | "comissao" | "convite"; chave: string; aba?: "com" | "plano" };
+export interface AberturaInicial { chave: string; painel: "ideia" | "comissao" | "plano" }
+
+export default function DatasIdeias({ linhas, gestao, pessoas, avisos = [], abrirInicial = null }: {
+  linhas: LinhaDataVM[]; gestao: boolean; pessoas: { email: string; nome: string }[]; avisos?: AvisoVM[]; abrirInicial?: AberturaInicial | null;
+}) {
   const router = useRouter();
-  const [aberto, setAberto] = useState<{ tipo: "ideia" | "comissao"; chave: string } | null>(null);
+  // Os e-mails (convite, plano) abrem direto a data e o painel certos.
+  const [aberto, setAberto] = useState<Aberto | null>(() =>
+    abrirInicial && linhas.some((l) => `${l.data_id}-${l.ano}` === abrirInicial.chave)
+      ? { tipo: abrirInicial.painel === "ideia" ? "ideia" : "comissao", chave: abrirInicial.chave, aba: abrirInicial.painel === "plano" ? "plano" : "com" }
+      : null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
 
@@ -44,6 +57,8 @@ export default function DatasIdeias({ linhas, gestao, pessoas }: { linhas: Linha
     setOcupado(false);
     if (!r.ok) { alert(String(r.dados.error ?? "Não consegui salvar.")); return false; }
     if (r.dados.avisado) setAviso("Ideia aprovada. O autor foi avisado por e-mail.");
+    if (corpo.acao === "enviar_plano") setAviso(`Plano enviado por e-mail a ${r.dados.enviados} ${r.dados.enviados === 1 ? "pessoa" : "pessoas"} da comissão.`);
+    if (corpo.acao === "convite_enviar") setAviso(`Convite enviado por e-mail a ${r.dados.enviados} colaboradores.`);
     depois?.();
     router.refresh();
     return true;
@@ -51,6 +66,7 @@ export default function DatasIdeias({ linhas, gestao, pessoas }: { linhas: Linha
 
   return (
     <>
+      {gestao && <CartaoAvisos avisos={avisos} />}
       <div className="dm-card">
         <h3>Datas comemorativas, campanhas e festas <span>Escolha uma data para dar ideias ou entrar na comissão</span></h3>
         <table className="dm-tab">
@@ -72,6 +88,7 @@ export default function DatasIdeias({ linhas, gestao, pessoas }: { linhas: Linha
                     <div className="di-sub">
                       {aprov > 0 && <span className="dm-pilula" style={{ background: "#16a34a", marginLeft: 0 }}>✅ {aprov} {aprov === 1 ? "ideia aprovada" : "ideias aprovadas"}</span>}
                       {l.prazo_ideias && <span>{l.ideias_encerradas ? `ideias encerradas em ${dataBR(l.prazo_ideias)}` : `ideias até ${dataBR(l.prazo_ideias)}`}</span>}
+                      {gestao && l.fechar?.pode && !l.fechar.feito && <span className="dm-pilula" style={{ background: "#f59e0b", marginLeft: 0 }}>fechar a edição de {l.fechar.ano}</span>}
                     </div>
                   </td>
                   <td>
@@ -83,9 +100,10 @@ export default function DatasIdeias({ linhas, gestao, pessoas }: { linhas: Linha
                       <button type="button" className="btn primary dm-mini" onClick={() => setAberto({ tipo: "ideia", chave })}>
                         💡 {l.ideias_encerradas ? "Ver ideias" : "Quero dar uma ideia"}{l.ideias.length ? ` (${l.ideias.length})` : ""}
                       </button>
-                      <button type="button" className="btn dm-mini" onClick={() => setAberto({ tipo: "comissao", chave })}>
+                      <button type="button" className="btn dm-mini" onClick={() => setAberto({ tipo: "comissao", chave, aba: "com" })}>
                         {l.eu_na_comissao ? "✓ Na comissão" : l.eu_na_espera ? "⏳ Na lista de espera" : l.aberta ? "🙋 Quero ajudar" : "⏳ Lista de espera"}
                       </button>
+                      {gestao && <button type="button" className="btn dm-mini" onClick={() => setAberto({ tipo: "convite", chave })}>📧 Convite{l.convite?.enviado_em ? " ✓" : ""}</button>}
                     </div>
                   </td>
                   {gestao && (
@@ -118,15 +136,23 @@ export default function DatasIdeias({ linhas, gestao, pessoas }: { linhas: Linha
           <aside className="di-gaveta" role="dialog" aria-label={aberto.tipo === "ideia" ? "Ideias" : "Comissão"}>
             <div className="di-topo">
               <div>
-                <h2>{aberto.tipo === "ideia" ? "💡 Ideias para" : "🙋 Comissão:"} {linha.titulo}</h2>
+                <h2>{aberto.tipo === "ideia" ? "💡 Ideias para" : aberto.tipo === "convite" ? "📧 Convite à equipe:" : "🙋 Comissão:"} {linha.titulo}</h2>
                 <small>{linha.quando}{linha.ano ? ` de ${linha.ano}` : ""}</small>
               </div>
               <button type="button" className="di-x" onClick={() => setAberto(null)} aria-label="Fechar">×</button>
             </div>
+            {aberto.tipo === "comissao" && (
+              <div className="di-abas">
+                <button type="button" className={aberto.aba !== "plano" ? "on" : ""} onClick={() => setAberto({ ...aberto, aba: "com" })}>Comissão</button>
+                <button type="button" className={aberto.aba === "plano" ? "on" : ""} onClick={() => setAberto({ ...aberto, aba: "plano" })}>Plano da comissão{linha.plano ? "" : " 🔒"}</button>
+              </div>
+            )}
             <div className="di-corpo">
-              {aberto.tipo === "ideia"
-                ? <PainelIdeias l={linha} gestao={gestao} ocupado={ocupado} acao={acao} />
-                : <PainelComissao l={linha} gestao={gestao} ocupado={ocupado} acao={acao} pessoas={pessoas} />}
+              {aberto.tipo === "ideia" && <PainelIdeias l={linha} gestao={gestao} ocupado={ocupado} acao={acao} />}
+              {aberto.tipo === "convite" && <PainelConvite l={linha} ocupado={ocupado} acao={acao} />}
+              {aberto.tipo === "comissao" && (aberto.aba === "plano"
+                ? <PainelPlano l={linha} gestao={gestao} ocupado={ocupado} acao={acao} />
+                : <PainelComissao l={linha} gestao={gestao} ocupado={ocupado} acao={acao} pessoas={pessoas} />)}
             </div>
           </aside>
         </>
@@ -366,6 +392,7 @@ function PainelComissao({ l, gestao, ocupado, acao, pessoas }: { l: LinhaDataVM;
       )}
 
       {!gestao && l.orcamento_liberado && <div className="di-aviso">💰 Orçamento definido para esta data: <strong>R$ {brl(l.orcamento) || "a definir"}</strong></div>}
+      {gestao && <Historico l={l} />}
     </>
   );
 }

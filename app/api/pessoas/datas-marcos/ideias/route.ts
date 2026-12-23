@@ -8,6 +8,7 @@ import { hojeSP, partes } from "@/lib/pessoas/datas-marcos";
 import { nomeDoUsuario, promoverDaEspera } from "@/lib/pessoas/datas-ideias";
 import { candidaturasAbertas, ideiasEncerradas, PUBLICOS, type ModoCandidatura } from "@/lib/pessoas/datas-ideias-regras";
 import { enviarEmail, layoutEmail } from "@/lib/pessoas/notificar";
+import { registrarAviso } from "@/lib/pessoas/datas-plano";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +68,7 @@ export async function POST(req: Request) {
         custo: texto(b.custo, 500) || null, publico,
       });
       if (error) return falha("Não consegui salvar a ideia.", 500);
+      await registrarAviso(da.dataId, da.ano, `Nova ideia "${nome}", de ${(await nomeDoUsuario(q.email)).split(" ")[0]}`);
       return ok();
     }
     case "reagir": {
@@ -177,6 +179,7 @@ export async function POST(req: Request) {
         nota: texto(b.nota, 500) || null, espera: acao === "entrar_espera",
       });
       if (error) return falha("Não consegui registrar.", 500);
+      await registrarAviso(da.dataId, da.ano, `${(await nomeDoUsuario(q.email)).split(" ")[0]} ${acao === "entrar_espera" ? "entrou na lista de espera" : "entrou na comissão"}`);
       return ok();
     }
     case "sair": {
