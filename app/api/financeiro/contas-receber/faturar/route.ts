@@ -14,6 +14,7 @@ export async function POST(req: Request) {
   const corpo = {
     codigocliente: Number(b.codigocliente), competencia: b.competencia, escritorio: ([1, 2, 893].includes(Number(b.escritorio)) ? Number(b.escritorio) : 1),
     vencimento: /^\d{4}-\d{2}-\d{2}$/.test(String(b.vencimento ?? "")) ? b.vencimento : undefined,
+    especie: b.especie === "NF" ? "NF" : "REC",
   };
   const simular = b.simular === true || !gravacaoCRLiberada();
   const r = await questor("POST", "/financeiro/faturamento", { query: { dry_run: simular }, corpo, usuario: email, idempotencia: `nucleo-fat-${corpo.codigocliente}-${corpo.competencia}-${simular ? Date.now() : Math.floor(Date.now() / 60000)}` });

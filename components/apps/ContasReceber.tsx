@@ -468,7 +468,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
   const [servBusca, setServBusca] = useState("");
   const [servTodos, setServTodos] = useState(false);
   const proxMes = (() => { const [a, m] = hoje().split("-").map(Number); return new Date(a, m, 1).toLocaleDateString("en-CA").slice(0, 7); })();
-  const [f, setF] = useState({ competencia: hoje().slice(0, 7), valor: "", parcelas: "1", vencimento: proxMes + "-10", descricao: "", faturar: true, mesmaEmissao: true });
+  const [f, setF] = useState({ competencia: hoje().slice(0, 7), valor: "", parcelas: "1", vencimento: proxMes + "-10", descricao: "", faturar: true, mesmaEmissao: true, especie: "REC" });
   const [pend, setPend] = useState<Var[]>([]);
   const [vencPend, setVencPend] = useState<Record<string, string>>({});
   const [res, setRes] = useState<Record<string, unknown> | null>(null);
@@ -493,7 +493,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
     if (!serv) return setErro("Escolha o serviço na lista.");
     setOcupado(true);
     try {
-      const r = await fetch("/api/financeiro/contas-receber/variaveis", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, codigoservicoescrit: serv.codigo, competencia: f.competencia, valorTotal: num(f.valor), parcelas: Number(f.parcelas), vencimento: f.vencimento, descricao: f.descricao, escritorio: Number(escritorio), faturar: f.faturar, mesmaEmissao: f.mesmaEmissao, simular }) });
+      const r = await fetch("/api/financeiro/contas-receber/variaveis", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, codigoservicoescrit: serv.codigo, competencia: f.competencia, valorTotal: num(f.valor), parcelas: Number(f.parcelas), vencimento: f.vencimento, descricao: f.descricao, escritorio: Number(escritorio), faturar: f.faturar, mesmaEmissao: f.mesmaEmissao, especie: f.especie, simular }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Erro.");
       setRes(j);
@@ -504,7 +504,7 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
     if (!cliente) return;
     setErro(""); setOcupado(true);
     try {
-      const r = await fetch("/api/financeiro/contas-receber/faturar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, competencia, vencimento: vencPend[competencia] || undefined, escritorio: Number(escritorio) }) });
+      const r = await fetch("/api/financeiro/contas-receber/faturar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, competencia, vencimento: vencPend[competencia] || undefined, escritorio: Number(escritorio), especie: f.especie }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Erro.");
       setRes(j); if (j.simulado !== true) { setMudou(true); void carregarPend(); }
@@ -532,7 +532,9 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
         <label style={campo}>{Number(f.parcelas) > 1 ? "1º vencimento *" : "Vencimento *"}<input className="search" style={inp} type="date" value={f.vencimento} onChange={(e) => mexe("vencimento", e.target.value)} /></label>
       </div>
       <label style={campo}>Descrição (vai na nota)<input className="search" style={inp} maxLength={180} value={f.descricao} onChange={(e) => mexe("descricao", e.target.value)} placeholder="ex.: Contabilidade retroativa" /></label>
-      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={f.faturar} onChange={(e) => mexe("faturar", e.target.checked)} /> Faturar agora (gera nota REC, título e boleto)</label>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={f.faturar} onChange={(e) => mexe("faturar", e.target.checked)} /> Faturar agora (gera a nota, título e boleto)</label>
+      {f.faturar && <div style={{ display: "flex", gap: 16, alignItems: "center", fontSize: 13 }}><span style={{ opacity: 0.8 }}>Tipo de nota:</span>{(["REC", "NF"] as const).map((x) => <label key={x} style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="radio" name="especie-nota" checked={f.especie === x} onChange={() => mexe("especie", x)} /> {x === "REC" ? "REC (recibo)" : "NF (nota fiscal de serviço)"}</label>)}</div>}
+      {f.faturar && f.especie === "NF" && <div className="banner" style={{ fontSize: 12 }}>A NF fica registrada no Questor (RPS). A NFS-e na prefeitura sai pela emissão de NFS-e do Núcleo, como as demais NFs.</div>}
       {f.faturar && Number(f.parcelas) > 1 && <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="checkbox" checked={f.mesmaEmissao} onChange={(e) => mexe("mesmaEmissao", e.target.checked)} /> Mesma data de emissão da 1ª parcela ({f.competencia.split("-").reverse().join("/")}) nas {f.parcelas} parcelas, para identificar o parcelamento</label>}
       {num(f.valor) > 0 && <div style={{ fontSize: 12, opacity: 0.8 }}>{nP > 1 ? `${brl(total)} em ${nP}x: ${p1 === baseC / 100 ? `${nP} parcelas de ${brl(p1)}` : `1ª de ${brl(p1)} + ${nP - 1}x de ${brl(baseC / 100)}`}, uma por mês, mesmo dia de vencimento.` : `Total ${brl(total)}.`}</div>}
       {erro && <div className="banner error">{erro}</div>}
