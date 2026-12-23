@@ -491,6 +491,9 @@ function NovaCobranca({ escritorio, liberado, fechar }: { escritorio: string; li
     setErro("");
     if (!cliente) return setErro("Escolha o cliente.");
     if (!serv) return setErro("Escolha o serviço na lista.");
+    // Já há lançamento pendente do mesmo serviço na competência: lançar outro gera cobrança em dobro (caso Kolping 415, NF14011 + NF14012).
+    const mesmo = pend.filter((v) => Number(v.codigoservicoescrit) === Number(serv.codigo) && String(v.competencia ?? "").slice(0, 7) === f.competencia);
+    if (!simular && mesmo.length && !window.confirm(`Já existe ${mesmo.length} lançamento pendente de "${serv.descricao}" em ${f.competencia.split("-").reverse().join("/")} para este cliente (abaixo, em Variáveis pendentes).\n\nPara cobrar o que já existe, use o botão Faturar dele. Lançar OUTRO mesmo assim?`)) return;
     setOcupado(true);
     try {
       const r = await fetch("/api/financeiro/contas-receber/variaveis", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codigocliente: cliente.codigocliente, codigoservicoescrit: serv.codigo, competencia: f.competencia, valorTotal: num(f.valor), parcelas: Number(f.parcelas), vencimento: f.vencimento, descricao: f.descricao, escritorio: Number(escritorio), faturar: f.faturar, mesmaEmissao: f.mesmaEmissao, especie: f.especie, simular }) });
