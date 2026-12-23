@@ -35,7 +35,7 @@ export default function ConfissaoDivida({
   const temDebitos = Object.keys(debitos).length > 0;
   const [soDebito, setSoDebito] = useState(temDebitos);
   const [comJuros, setComJuros] = useState(true);
-  const [carregando, setCarregando] = useState<Record<number, boolean>>({});
+  const [carregando, setCarregando] = useState<Record<number, boolean>>({ 2: true, 3: true, 4: true }); // abre só o passo 1 (Empresas)
   const [busca, setBusca] = useState("");
   const [escolhidas, setEscolhidas] = useState<EmpresaDoTermo[]>([]);
   const [pct, setPct] = useState("30");
