@@ -152,7 +152,9 @@ function Declaracoes() {
     // 13º salário do ano (vence em dezembro): aparece a partir de novembro
     const d = new Date();
     const treze = d.getMonth() >= 10 ? [`${d.getFullYear()}-13`] : [];
-    return [...new Set([padrao, ...treze, ...competencias])].sort().reverse();
+    // mês corrente: já pode ser sincronizado antes de virar o mês
+    const atual = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    return [...new Set([atual, padrao, ...treze, ...competencias])].sort().reverse();
   }, [competencias]);
 
   const filtrados = useMemo(() => {
