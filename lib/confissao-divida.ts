@@ -235,3 +235,20 @@ export function podeGerarTermo(e: EntradaTermo): boolean {
   return e.empresas.length > 0 && totalDasEmpresas(e.empresas) > 0 && !!e.devedor.nome.trim() && !!e.devedor.endereco.trim()
     && (e.custaBoleto === undefined || paraCentavos(e.custaBoleto) > 0);
 }
+
+// ------------------------------------------------- Sócio devedor sugerido
+export interface SocioDevedor { nome: string; cpf: string; endereco: string }
+export type SociosDaEmpresa = SocioDevedor[] | "carregando" | "erro";
+
+/**
+ * Primeiro sócio da primeira empresa marcada que tenha sócios. Espera (null) enquanto uma
+ * empresa anterior ainda carrega, para a sugestão não depender de qual resposta chega antes.
+ */
+export function sugerirSocio(ordem: number[], socios: Record<number, SociosDaEmpresa | undefined>): { cod: number; indice: number; socio: SocioDevedor } | null {
+  for (const cod of ordem) {
+    const s = socios[cod];
+    if (s === undefined || s === "carregando") return null;
+    if (s !== "erro" && s.length > 0) return { cod, indice: 0, socio: s[0] };
+  }
+  return null;
+}

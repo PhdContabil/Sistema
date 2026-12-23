@@ -155,9 +155,9 @@ export async function getTitulosAbertos(opts: { codigoempresa?: number; resumo?:
   return r.clientes ?? [];
 }
 
-export async function getEmpresaCadastroDetalhado(codigoEmpresa: string | number): Promise<EmpresaCadastroDetalhado> {
+export async function getEmpresaCadastroDetalhado(codigoEmpresa: string | number, incluirEncerradas = false): Promise<EmpresaCadastroDetalhado> {
   const resp = await get<EmpresaCadastroDetalhado | EmpresaCadastroDetalhado[] | { dados: EmpresaCadastroDetalhado[] }>(
-    `/empresas/cadastro?codigoempresa=${encodeURIComponent(String(codigoEmpresa))}&detalhado=true`
+    `/empresas/cadastro?codigoempresa=${encodeURIComponent(String(codigoEmpresa))}&detalhado=true${incluirEncerradas ? "&apenas_ativas=false" : ""}`
   );
   const linhas = Array.isArray(resp) ? resp : Array.isArray((resp as { dados?: unknown }).dados) ? (resp as { dados: EmpresaCadastroDetalhado[] }).dados : [resp as EmpresaCadastroDetalhado];
   const d = linhas[0];
