@@ -43,7 +43,7 @@ export default function ConfissaoDivida({
   const [devedor, setDevedor] = useState<Devedor>({ nome: "", nacionalidade: "", profissao: "", endereco: "" });
   const [socios, setSocios] = useState<SocioQ[]>([]);
   const [devTocado, setDevTocado] = useState(false);
-  const [testemunhas, setTestemunhas] = useState<[string, string]>(["", ""]);
+  const [testemunhas, setTestemunhas] = useState<[string, string]>(["Debora", "Kelly"]);
   const [dataIso, setDataIso] = useState(dataDeHoje());
   const [aviso, setAviso] = useState<string | null>(null);
   const [custaBoleto, setCustaBoleto] = useState(CUSTA_BOLETO_PADRAO);
@@ -89,10 +89,11 @@ export default function ConfissaoDivida({
       const r = await fetch(`/api/financeiro/confissao-divida/devedor?codigoempresa=${cod}`);
       const j = await r.json();
       if (!r.ok) return;
+      // Junta os sócios de todas as empresas marcadas (sem repetir) e, se o nome ainda estiver vazio, sugere o primeiro.
       const lista = (j.socios ?? []) as SocioQ[];
-      setSocios(lista);
+      setSocios((atual) => [...atual, ...lista.filter((x) => !atual.some((a) => a.nome === x.nome))]);
       const s = lista[0];
-      if (s) setDevedor((d) => (d.nome ? d : { ...d, nome: s.nome, endereco: d.endereco || s.endereco }));
+      if (s) setDevedor((d) => (d.nome.trim() ? d : { ...d, nome: s.nome, endereco: d.endereco || s.endereco }));
     } catch { /* sem sugestão: a pessoa digita */ }
   }
 
@@ -104,7 +105,8 @@ export default function ConfissaoDivida({
     }
     const primeira = escolhidas.length === 0;
     setEscolhidas((l) => [...l, { codigoempresa: e.codigoempresa, nome: e.nome ?? `Empresa ${e.codigoempresa}`, cnpj: e.cnpj, linhas: [novaLinha()] }]);
-    if (primeira && !devTocado) void sugerirDevedor(e.codigoempresa);
+    if (primeira) setSocios([]);
+    void sugerirDevedor(e.codigoempresa);
     void carregarTitulos(e.codigoempresa);
     void carregarHistorico(e.codigoempresa);
   }
@@ -303,7 +305,7 @@ export default function ConfissaoDivida({
             <h2><span className="cd-n">4</span>Devedor, testemunhas e data</h2>
             <p className="cd-dica">O devedor é sugerido pelo primeiro sócio da primeira empresa marcada{socios.length > 1 ? "; como há mais de um sócio, escolha abaixo qual usar" : ""}. Confira o endereço e preencha nacionalidade e profissão.</p>
             <div className="cd-pilha">
-              {socios.length > 1 && (
+              {socios.length > 0 && (
                 <label className="cd-campo">Sócio (puxa nome e endereço do Questor)
                   <select className="search" value={socios.findIndex((x) => x.nome === devedor.nome)} onChange={(e) => { const s = socios[Number(e.target.value)]; if (s) { setDevTocado(true); setDevedor((d) => ({ ...d, nome: s.nome, endereco: s.endereco || d.endereco })); } }}>
                     {socios.findIndex((x) => x.nome === devedor.nome) < 0 && <option value={-1}>(digitado)</option>}
