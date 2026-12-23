@@ -70,10 +70,15 @@ export async function carregarPessoasDatas(): Promise<PessoaDatas[]> {
 export async function carregarDatasComemorativas(incluirInativas = false): Promise<(DataComemorativa & { ativo: boolean })[]> {
   const sb = admin();
   if (!sb) return [];
-  let q = sb.from("datas_comemorativas").select("id,titulo,tipo,regra,mes,dia,data_unica,cor,ativo").order("mes").order("dia");
-  if (!incluirInativas) q = q.eq("ativo", true);
-  const { data } = await q;
-  return (data ?? []) as (DataComemorativa & { ativo: boolean })[];
+  const ler = async (colunas: string) => {
+    let q = sb.from("datas_comemorativas").select(colunas).order("mes").order("dia");
+    if (!incluirInativas) q = q.eq("ativo", true);
+    return q;
+  };
+  // ano_base veio numa migração mais nova: se ela ainda não rodou, a lista não pode sumir.
+  let r = await ler("id,titulo,tipo,regra,mes,dia,data_unica,cor,ativo,ano_base");
+  if (r.error) r = await ler("id,titulo,tipo,regra,mes,dia,data_unica,cor,ativo");
+  return (r.data ?? []) as unknown as (DataComemorativa & { ativo: boolean })[];
 }
 
 interface LinhaFormatura {

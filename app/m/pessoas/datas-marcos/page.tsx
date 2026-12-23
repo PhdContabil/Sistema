@@ -15,11 +15,13 @@ import {
 import { dataBR } from "@/lib/pessoas/datas-marcos-lembretes";
 import { carregarAvaliacoes, CRITERIOS, RECOMENDACOES, type Avaliacao } from "@/lib/pessoas/avaliacao-experiencia";
 import { CORES_TIPO } from "@/lib/pessoas/agenda-tipos";
+import DatasIdeias from "@/components/pessoas/DatasIdeias";
+import { carregarPainelDatas, carregarPessoasComEmail } from "@/lib/pessoas/datas-ideias";
 
 export const dynamic = "force-dynamic";
 
 type Aba = "aniv" | "exp" | "datas" | "lemb";
-const ABAS_RH: Aba[] = ["exp", "datas", "lemb"];
+const ABAS_RH: Aba[] = ["exp", "lemb"];
 const p2 = (n: number) => String(n).padStart(2, "0");
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -71,7 +73,7 @@ export default async function DatasEMarcos({
   const ano = Number(searchParams.ano) >= 1900 && Number(searchParams.ano) <= 2200 ? Number(searchParams.ano) : hojeAno;
   const mes = Number(searchParams.mes) >= 1 && Number(searchParams.mes) <= 12 ? Number(searchParams.mes) : hojeMes;
 
-  const [pessoas, datas, formaturas, pessoasAtivas, lembretes, lembrancinhas, avaliacoes] = await Promise.all([
+  const [pessoas, datas, formaturas, pessoasAtivas, lembretes, lembrancinhas, avaliacoes, painelDatas, pessoasEmail] = await Promise.all([
     carregarPessoasDatas(),
     carregarDatasComemorativas(true),
     carregarFormaturas(),
@@ -79,6 +81,9 @@ export default async function DatasEMarcos({
     quem.rh && aba === "lemb" ? carregarLembretes() : Promise.resolve([]),
     quem.controle ? carregarLembrancinhas() : Promise.resolve(new Map()),
     quem.controle && aba === "exp" ? carregarAvaliacoes() : Promise.resolve([] as Avaliacao[]),
+    // Ideias e comissão: todos participam; o orçamento só chega a quem pode vê-lo.
+    aba === "datas" ? carregarPainelDatas(quem, hoje) : Promise.resolve([]),
+    quem.controle && aba === "datas" ? carregarPessoasComEmail() : Promise.resolve([]),
   ]);
 
   // Cartões do topo: o mês seguinte ao de hoje.
@@ -163,13 +168,9 @@ export default async function DatasEMarcos({
 
       <div className="dm-abas">
         <Link href={abaLink("aniv")} className={`dm-aba${aba === "aniv" ? " on" : ""}`}>Aniversários e tempo de casa</Link>
-        {quem.rh && (
-          <>
-            <Link href={abaLink("exp")} className={`dm-aba${aba === "exp" ? " on" : ""}`}>Experiência <span className="dm-rh">RH</span></Link>
-            <Link href={abaLink("datas")} className={`dm-aba${aba === "datas" ? " on" : ""}`}>Datas e campanhas <span className="dm-rh">RH</span></Link>
-            <Link href={abaLink("lemb")} className={`dm-aba${aba === "lemb" ? " on" : ""}`}>Lembretes <span className="dm-rh">RH</span></Link>
-          </>
-        )}
+        {quem.rh && <Link href={abaLink("exp")} className={`dm-aba${aba === "exp" ? " on" : ""}`}>Experiência <span className="dm-rh">RH</span></Link>}
+        <Link href={abaLink("datas")} className={`dm-aba${aba === "datas" ? " on" : ""}`}>Datas e campanhas</Link>
+        {quem.rh && <Link href={abaLink("lemb")} className={`dm-aba${aba === "lemb" ? " on" : ""}`}>Lembretes <span className="dm-rh">RH</span></Link>}
       </div>
 
       {aba === "aniv" && (
@@ -302,6 +303,13 @@ export default async function DatasEMarcos({
         </>
       )}
 
+      {aba === "datas" && (
+        <>
+          <DatasIdeias linhas={painelDatas} gestao={quem.controle} pessoas={pessoasEmail} />
+          {quem.rh && <h3 className="di-rh-titulo">Cadastro das datas e formaturas <span className="dm-rh">RH</span></h3>}
+        </>
+      )}
+
       {aba === "datas" && quem.rh && (
         <>
           <div className="toolbar"><FormNovaData /><span className="contador">Datas desativadas saem da agenda, mas continuam cadastradas.</span></div>
@@ -348,7 +356,7 @@ export default async function DatasEMarcos({
           </div>
           <p className="footnote">
             Dia das Mães e Dia dos Pais caem no 2º domingo de maio e de agosto; a Páscoa é calculada para cada ano.
-            Festa Junina, Aniversário PHD e Confraternização de fim de ano ainda não têm data: cadastre aqui quando forem definidas.
+            Datas desativadas saem da agenda e da lista de participação.
           </p>
         </>
       )}
