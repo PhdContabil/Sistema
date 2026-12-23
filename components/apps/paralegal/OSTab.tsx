@@ -603,6 +603,7 @@ export default function OSTab() {
     const excF = exc.franquia.trim(), excV = exc.valor.trim();
     const excValor = Number(excV.replace(/\./g, "").replace(",", "."));
     if ((excF || excV) && (!excF || !excV || !(excValor > 0))) { setErro("Excedente: preencha a franquia de CLTs e o valor por funcionário excedente (ou deixe os dois em branco)."); return; }
+    if ((excF || excV) && !Number(modal.dados.questor)) { setErro("Excedente: a O.S. precisa do código Questor da empresa para contar os funcionários. Sem ele, deixe o excedente em branco e cadastre direto em Financeiro › Excedentes da Folha."); return; }
     if ((excF || excV) && !Number(modal.dados.codigo)) { setErro("Excedente: a O.S. precisa do código do cliente (financeiro) para cadastrar o excedente."); return; }
     setSalvando(true);
     setErro(null);
