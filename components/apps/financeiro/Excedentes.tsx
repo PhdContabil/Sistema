@@ -10,7 +10,7 @@ interface Contrato {
 }
 interface Linha extends Contrato { processados: number | null; origem: "questor" | "manual" | "sem_dado"; excedente: number; total: number; aviso: string | null }
 interface Resultado { competencia: string; folha: string; linhas: Linha[]; total: number; falhas: number }
-interface Lanc { id: string; nome: string; valor: number; ok: boolean; situacao: string; mensagem: string }
+interface Lanc { id: string; codigocliente?: number | null; nome: string; valor: number; ok: boolean; situacao: string; mensagem: string }
 
 const mesAtual = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
 const mmaaaa = (c: string) => c.split("-").reverse().join("/");
@@ -76,8 +76,8 @@ export default function Excedentes() {
 
   function csv() {
     if (!res) return;
-    const cab = ["Cod Questor", "Cod Financeiro", "Cliente", "Franquia", "Processados", "Origem", "Valor unit.", "Excedente", "Total", "Aviso"];
-    const rows = res.linhas.map((l) => [l.codigoempresa ?? "", l.codigocliente ?? "", l.nome, l.franquia, l.processados ?? "", l.origem, String(l.valor).replace(".", ","), l.excedente, String(l.total).replace(".", ","), l.aviso ?? ""]);
+    const cab = ["Cod Financeiro", "Cod Questor", "Cliente", "Franquia", "Processados", "Origem", "Valor unit.", "Excedente", "Total", "Aviso"];
+    const rows = res.linhas.map((l) => [l.codigocliente ?? "", l.codigoempresa ?? "", l.nome, l.franquia, l.processados ?? "", l.origem, String(l.valor).replace(".", ","), l.excedente, String(l.total).replace(".", ","), l.aviso ?? ""]);
     const txt = [cab, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\ufeff" + txt], { type: "text/csv;charset=utf-8" }));
@@ -116,7 +116,7 @@ export default function Excedentes() {
           <div style={{ maxHeight: 220, overflowY: "auto", marginTop: 8, fontSize: 12 }}>
             {lancs.resultados.map((r) => (
               <div key={r.id} style={{ color: r.ok ? (r.situacao === "ja_lancado" ? "var(--muted)" : "inherit") : "#dc2626" }}>
-                {r.ok ? (r.situacao === "ja_lancado" ? "• " : "✓ ") : "✗ "}{r.nome} · {brl(r.valor)} · {r.mensagem}
+                {r.ok ? (r.situacao === "ja_lancado" ? "• " : "✓ ") : "✗ "}{r.codigocliente ? `${r.codigocliente} - ` : ""}{r.nome} · {brl(r.valor)} · {r.mensagem}
               </div>
             ))}
           </div>
@@ -135,13 +135,13 @@ export default function Excedentes() {
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
           <thead><tr>
-            <th style={th}>Cliente</th><th style={{ ...th, textAlign: "right" }}>Franquia</th><th style={{ ...th, textAlign: "right" }}>Processados</th>
+            <th style={th}>Cód. financeiro · Cliente</th><th style={{ ...th, textAlign: "right" }}>Franquia</th><th style={{ ...th, textAlign: "right" }}>Processados</th>
             <th style={{ ...th, textAlign: "right" }}>Valor unit.</th><th style={{ ...th, textAlign: "right" }}>Excedente</th><th style={{ ...th, textAlign: "right" }}>Total</th><th style={th}>Aviso</th><th style={th}></th>
           </tr></thead>
           <tbody>
             {linhas.map((l) => (
               <tr key={l.id}>
-                <td style={td}><b>{l.codigoempresa ?? "—"}{l.codigoestab ? `-${l.codigoestab}` : ""}</b> {l.nome}{l.codigocliente ? <span style={{ color: "var(--muted)", fontSize: 11 }}> · cliente {l.codigocliente}</span> : null}</td>
+                <td style={td}><b title="Código financeiro">{l.codigocliente ?? "—"}</b> {l.nome}{l.codigoempresa ? <span style={{ color: "var(--muted)", fontSize: 11 }}> · Questor {l.codigoempresa}{l.codigoestab ? `-${l.codigoestab}` : ""}</span> : null}</td>
                 <td style={{ ...td, textAlign: "right" }}>{l.franquia}</td>
                 <td style={{ ...td, textAlign: "right" }}>{l.processados ?? "—"}{l.origem === "manual" ? <span title="informado à mão" style={{ color: "var(--muted)" }}> ✎</span> : null}</td>
                 <td style={{ ...td, textAlign: "right" }}>{brl(l.valor)}</td>
