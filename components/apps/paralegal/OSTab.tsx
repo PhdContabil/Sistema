@@ -624,6 +624,20 @@ export default function OSTab() {
         if (valor === "" || valor === null) return;
         corpo[chave] = valor;
       });
+      // O.S. nova igual a uma já salva (mesmo cliente, título, serviços e total): avisa antes de duplicar.
+      if (!editando) {
+        const doc = (s: unknown) => String(s ?? "").replace(/\D/g, "");
+        const mesmoCliente = (o: OS) => (Number(modal.dados.codigo) && Number(o.codigo) === Number(modal.dados.codigo)) || (doc(modal.dados.cnpj).length >= 11 && doc(o.cnpj) === doc(modal.dados.cnpj));
+        const servs = (s: unknown) => JSON.stringify(s ?? []);
+        const igual = [...itens].sort((x, y) => Number(y.id) - Number(x.id)).find((o) => mesmoCliente(o)
+          && String(o.titulo ?? "").trim().toLowerCase() === modal.dados.titulo.trim().toLowerCase()
+          && servs(o.servicos) === servs(modal.dados.servicos)
+          && String(o.valorTT ?? "") === String(modal.dados.valorTT ?? ""));
+        if (igual) {
+          const quando = igual.data ? new Date(String(igual.data)).toLocaleDateString("pt-BR") : "";
+          if (!window.confirm(`Já existe a O.S. nº ${igual.id} salva para ${igual.razao ?? "este cliente"}${quando ? ` (${quando})` : ""}${igual.usuario ? ` por ${igual.usuario}` : ""}, com o mesmo título, serviços e valores.\n\nSalvar OUTRA O.S. igual mesmo assim?`)) { setSalvando(false); return; }
+        }
+      }
       // CPF: cód. Questor não se aplica -- não grava.
       if (tipoDocOS === "cpf") delete corpo.questor;
       const r = await fetch(editando ? `/api/paralegal/os/${editando.id}` : "/api/paralegal/os", {
