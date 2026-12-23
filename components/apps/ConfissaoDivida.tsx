@@ -1,19 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { EmpresaCadastro } from "@/lib/questor";
 import { formatCNPJ } from "@/lib/conciliacao";
 import {
   competenciaValida, dataDeHoje, CUSTA_BOLETO_PADRAO, qtdBoletos, totalCustas, formatBRL, montarBlocosTermo, paraCentavos, pendenciasDoTermo,
-  linhasValidas, podeGerarTermo,
-  type Devedor, type EmpresaDoTermo, type EntradaTermo, type LinhaBoleto,
+  linhasValidas, podeGerarTermo, sugerirSocio,
+  type SocioDevedor, type SociosDaEmpresa, type Devedor, type EmpresaDoTermo, type EntradaTermo, type LinhaBoleto,
 } from "@/lib/confissao-divida";
 import { gerarPdfTermo, nomeArquivoTermo } from "./confissao-divida-pdf";
 
 const LIMITE_LISTA = 100;
 
 export interface DebitoEmpresa { qtd: number; original: number; atualizado: number }
-interface SocioQ { nome: string; cpf: string; endereco: string }
+const DEVEDOR_VAZIO: Devedor = { nome: "", nacionalidade: "", profissao: "", endereco: "" };
+type Situacao = "todas" | "ativas" | "baixadas";
 export interface TermoSalvo { id: number; criado_em: string; criado_por: string; devedor_nome: string; total: number; pct: number; parcelas: number; empresas_qtd: number }
 const brl = (v: number) => formatBRL(Math.round(v * 100));
 const centavosTxt = (v: number) => v.toFixed(2).replace(".", ",");
@@ -35,22 +36,22 @@ export default function ConfissaoDivida({
   const temDebitos = Object.keys(debitos).length > 0;
   const [soDebito, setSoDebito] = useState(temDebitos);
   const [comJuros, setComJuros] = useState(true);
-  const [carregando, setCarregando] = useState<Record<number, boolean>>({ 2: true, 3: true, 4: true }); // abre só o passo 1 (Empresas)
+  const [carregando, setCarregando] = useState<Record<number, boolean>>({});
   const [busca, setBusca] = useState("");
   const [escolhidas, setEscolhidas] = useState<EmpresaDoTermo[]>([]);
   const [pct, setPct] = useState("30");
   const [parcelas, setParcelas] = useState("10");
-  const [devedor, setDevedor] = useState<Devedor>({ nome: "", nacionalidade: "", profissao: "", endereco: "" });
-  // Sócios por empresa marcada: desmarcar a empresa tira os sócios dela da lista.
-  const [sociosPor, setSociosPor] = useState<Record<number, SocioQ[]>>({});
-  const marcadasRef = useRef<Set<number>>(new Set());
-  const [devTocado, setDevTocado] = useState(false);
+  const [situacao, setSituacao] = useState<Situacao>("todas");
+  const [abertos, setAbertos] = useState<Record<number, boolean>>({ 1: true, 2: true, 3: true, 4: true });
+  const alternarPasso = (n: number) => setAbertos((a) => ({ ...a, [n]: !a[n] }));
+  const [devedor, setDevedor] = useState<Devedor>(DEVEDOR_VAZIO);
+  // Sócios guardados por empresa: a lista da tela sai sempre das empresas marcadas agora.
+  const [sociosPor, setSociosPor] = useState<Record<number, SociosDaEmpresa | undefined>>({});
+  // De qual empresa veio o devedor (indice null = digitado). Se ela sai do termo, o devedor sai junto.
+  const [origemDev, setOrigemDev] = useState<{ cod: number; indice: number | null } | null>(null);
   const [testemunhas, setTestemunhas] = useState<[string, string]>(["Debora", "Kelly"]);
   const [dataIso, setDataIso] = useState(dataDeHoje());
   const [aviso, setAviso] = useState<string | null>(null);
-  // Passos minimizáveis (triângulo no canto do título).
-  const [fechado, setFechado] = useState<Record<number, boolean>>({});
-  const alternarPasso = (k: number) => setFechado((f) => ({ ...f, [k]: !f[k] }));
   const [custaBoleto, setCustaBoleto] = useState(CUSTA_BOLETO_PADRAO);
   const [historico, setHistorico] = useState<Record<number, TermoSalvo[] | "carregando">>({});
   const [salvando, setSalvando] = useState(false);
@@ -61,35 +62,16 @@ export default function ConfissaoDivida({
   });
 
   const marcadas = useMemo(() => new Set(escolhidas.map((e) => e.codigoempresa)), [escolhidas]);
-  marcadasRef.current = marcadas;
-  const socios = useMemo(() => {
-    const out: SocioQ[] = [];
-    for (const e of escolhidas) for (const s of sociosPor[e.codigoempresa] ?? []) if (!out.some((o) => o.nome === s.nome)) out.push(s);
-    return out;
-  }, [escolhidas, sociosPor]);
-  // Sem nenhuma empresa marcada: limpa tudo o que veio da seleção anterior.
-  useEffect(() => {
-    if (escolhidas.length) return;
-    setDevedor({ nome: "", nacionalidade: "", profissao: "", endereco: "" });
-    setDevTocado(false); setSociosPor({}); setAviso(null);
-    setTestemunhas(["Debora", "Kelly"]); setDataIso(dataDeHoje());
-  }, [escolhidas.length]);
-  // Devedor sempre com um sócio das empresas marcadas: se o nome sumiu da lista (empresa desmarcada) ou está vazio, usa o primeiro.
-  useEffect(() => {
-    if (!socios.length) return;
-    setDevedor((d) => {
-      const nomeVazio = !d.nome.trim();
-      const eraSocioDeOutra = !socios.some((s) => s.nome === d.nome) && Object.values(sociosPor).flat().some((s) => s.nome === d.nome);
-      if (!nomeVazio && !eraSocioDeOutra) return d;
-      return { ...d, nome: socios[0].nome, endereco: socios[0].endereco };
-    });
-  }, [socios]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const base = useMemo(() => empresas.filter((e) => !soDebito || !!debitos[e.codigoempresa]), [empresas, soDebito, debitos]);
+  const comDebito = useMemo(() => empresas.filter((e) => debitos[e.codigoempresa]).length, [empresas, debitos]);
+  const ativasQtd = base.filter((e) => e.ativa).length;
 
   const lista = useMemo(() => {
     const q = busca.trim().toLowerCase();
     const qd = q.replace(/\D/g, "");
-    return empresas.filter((e) => {
-      if (soDebito && !debitos[e.codigoempresa]) return false;
+    return base.filter((e) => {
+      if (situacao !== "todas" && !!e.ativa !== (situacao === "ativas")) return false;
       if (!q) return true;
       return (
         (e.nome ?? "").toLowerCase().includes(q) ||
@@ -97,7 +79,7 @@ export default function ConfissaoDivida({
         (qd.length > 0 && (e.cnpj ?? "").replace(/\D/g, "").includes(qd))
       );
     });
-  }, [empresas, busca, soDebito, debitos]);
+  }, [base, busca, situacao]);
 
   const entrada: EntradaTermo = {
     empresas: escolhidas,
@@ -112,27 +94,38 @@ export default function ConfissaoDivida({
   const pendencias = pendenciasDoTermo(entrada);
   const podeGerar = podeGerarTermo(entrada);
 
-  async function sugerirDevedor(cod: number) {
+  async function carregarSocios(cod: number) {
+    setSociosPor((m) => ({ ...m, [cod]: "carregando" }));
     try {
       const r = await fetch(`/api/financeiro/confissao-divida/devedor?codigoempresa=${cod}`);
       const j = await r.json();
-      if (!r.ok) return;
-      // Junta os sócios de todas as empresas marcadas (sem repetir) e, se o nome ainda estiver vazio, sugere o primeiro.
-      if (!marcadasRef.current.has(cod)) return; // empresa já desmarcada enquanto buscava
-      setSociosPor((m) => ({ ...m, [cod]: (j.socios ?? []) as SocioQ[] }));
-    } catch { /* sem sugestão: a pessoa digita */ }
+      setSociosPor((m) => ({ ...m, [cod]: r.ok ? ((j.socios ?? []) as SocioDevedor[]) : "erro" }));
+    } catch { setSociosPor((m) => ({ ...m, [cod]: "erro" })); }
   }
+
+  /** Troca a pessoa inteira: nada do devedor anterior (endereço, profissão…) passa para o novo. */
+  function usarSocio(cod: number, indice: number, s: SocioDevedor) {
+    setOrigemDev({ cod, indice });
+    setDevedor({ ...DEVEDOR_VAZIO, nome: s.nome, endereco: s.endereco });
+  }
+
+  // Mudou a seleção: descarta o devedor de empresa que saiu do termo e sugere um das que ficaram.
+  useEffect(() => {
+    const ordem = escolhidas.map((e) => e.codigoempresa);
+    if (origemDev && ordem.includes(origemDev.cod)) return;
+    const s = sugerirSocio(ordem, sociosPor);
+    if (s) usarSocio(s.cod, s.indice, s.socio);
+    else if (origemDev) { setOrigemDev(null); setDevedor(DEVEDOR_VAZIO); }
+  }, [escolhidas, sociosPor, origemDev]);
 
   function alternar(e: EmpresaCadastro) {
     setAviso(null);
     if (marcadas.has(e.codigoempresa)) {
       setEscolhidas((l) => l.filter((x) => x.codigoempresa !== e.codigoempresa));
-      // Mantém os sócios guardados só para saber que o devedor era desta empresa; a lista já não os mostra.
       return;
     }
-    const primeira = escolhidas.length === 0;
     setEscolhidas((l) => [...l, { codigoempresa: e.codigoempresa, nome: e.nome ?? `Empresa ${e.codigoempresa}`, cnpj: e.cnpj, linhas: [novaLinha()] }]);
-    void sugerirDevedor(e.codigoempresa);
+    void carregarSocios(e.codigoempresa);
     void carregarTitulos(e.codigoempresa);
     void carregarHistorico(e.codigoempresa);
   }
@@ -236,27 +229,39 @@ export default function ConfissaoDivida({
     } finally { setSalvando(false); }
   }
 
-  const campoDev = (k: keyof Devedor) => (v: string) => { setDevTocado(true); setDevedor((d) => ({ ...d, [k]: v })); };
+  const campoDev = (k: keyof Devedor) => (v: string) => {
+    if (escolhidas.length > 0) {
+      const cod = origemDev?.cod ?? escolhidas[0].codigoempresa;
+      if (!origemDev || k === "nome") setOrigemDev({ cod, indice: null });
+    }
+    setDevedor((d) => ({ ...d, [k]: v }));
+  };
+  const carregandoSocios = escolhidas.some((e) => sociosPor[e.codigoempresa] === "carregando");
+  const haSocios = escolhidas.some((e) => { const x = sociosPor[e.codigoempresa]; return Array.isArray(x) && x.length > 0; });
 
   return (
     <>
       {erroServidor && <div className="banner error">{erroServidor}</div>}
       <div className="banner">
-        Ao marcar uma empresa, os boletos em aberto vêm do Questor Financeiro, com o mesmo cálculo do relatório
+        Ao marcar uma empresa, os boletos em aberto vêm do Questor Financeiro, com o mesmo cálculo do relatório{" "}
         <b>Inadimplentes e Contas a Receber</b> (juros e multa até hoje). Dá para editar, remover ou incluir boletos.
       </div>
 
       <div className="cd-grid">
         <div className="cd-passos">
-          <section className="cd-passo">
-            <h2 style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }} onClick={() => alternarPasso(1)} title={fechado[1] ? "Mostrar" : "Minimizar"}><span className="cd-n">1</span>Empresas{fechado[1] && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)", marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{`${escolhidas.length} selecionada(s)`}</span>}<span aria-hidden style={{ marginLeft: "auto", fontSize: 13, color: "var(--muted)", transition: "transform .15s", display: "inline-block", transform: fechado[1] ? "rotate(-90deg)" : "none" }}>▼</span></h2>
-            {!fechado[1] && (<>
+          {aviso && <div className="banner error" style={{ margin: 0 }}>{aviso}</div>}
+          <Passo n={1} titulo="Empresas" aberto={abertos[1]} onAlternar={() => alternarPasso(1)} resumo={escolhidas.length ? `${escolhidas.length} ${escolhidas.length === 1 ? "selecionada" : "selecionadas"}` : "nenhuma"}>
             <p className="cd-dica">Todas as empresas do cadastro do Questor. Marque quem entra no termo.</p>
             <input className="search" style={{ width: "100%" }} type="search" placeholder="Buscar por nome, CNPJ ou código" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            <div className="cd-seg" role="group" aria-label="Situação da empresa">
+              {([["todas", "Todas", base.length], ["ativas", "Ativas", ativasQtd], ["baixadas", "Baixadas", base.length - ativasQtd]] as const).map(([k, rot, n]) => (
+                <button key={k} type="button" aria-pressed={situacao === k} className={situacao === k ? "on" : ""} onClick={() => setSituacao(k)}>{rot} <span>{n}</span></button>
+              ))}
+            </div>
             {temDebitos && (
               <label className="cd-dica" style={{ display: "flex", gap: 6, alignItems: "center", margin: "6px 0 0" }}>
                 <input type="checkbox" checked={soDebito} onChange={(e) => setSoDebito(e.target.checked)} />
-                Só empresas com boletos em aberto ({Object.keys(debitos).length})
+                Só empresas com boletos em aberto ({comDebito})
               </label>
             )}
             <div className="cd-contagem">
@@ -269,7 +274,7 @@ export default function ConfissaoDivida({
                 <label key={e.codigoempresa} className={"cd-empresa" + (marcadas.has(e.codigoempresa) ? " on" : "")}>
                   <input type="checkbox" checked={marcadas.has(e.codigoempresa)} onChange={() => alternar(e)} />
                   <span>
-                    <span className="cd-nome">{e.nome ?? `Empresa ${e.codigoempresa}`}{!e.ativa && <span className="cd-tag">encerrada</span>}</span>
+                    <span className="cd-nome">{e.nome ?? `Empresa ${e.codigoempresa}`}{!e.ativa && <span className="cd-tag">baixada</span>}</span>
                     <span className="cd-cnpj mono">{e.cnpj ? formatCNPJ(e.cnpj) : "sem CNPJ"} · cód. {e.codigoempresa}
                       {debitos[e.codigoempresa] && <> · {debitos[e.codigoempresa].qtd} em aberto · {brl(comJuros ? debitos[e.codigoempresa].atualizado : debitos[e.codigoempresa].original)}</>}</span>
                   </span>
@@ -278,12 +283,9 @@ export default function ConfissaoDivida({
               {lista.length === 0 && <div className="cd-vazio">Nenhuma empresa encontrada.</div>}
               {lista.length > LIMITE_LISTA && <div className="cd-vazio">Mostrando {LIMITE_LISTA} de {lista.length}. Refine a busca.</div>}
             </div>
-            </>)}
-          </section>
+          </Passo>
 
-          <section className="cd-passo">
-            <h2 style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }} onClick={() => alternarPasso(2)} title={fechado[2] ? "Mostrar" : "Minimizar"}><span className="cd-n">2</span>Boletos em aberto{fechado[2] && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)", marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{""}</span>}<span aria-hidden style={{ marginLeft: "auto", fontSize: 13, color: "var(--muted)", transition: "transform .15s", display: "inline-block", transform: fechado[2] ? "rotate(-90deg)" : "none" }}>▼</span></h2>
-            {!fechado[2] && (<>
+          <Passo n={2} titulo="Boletos em aberto" aberto={abertos[2]} onAlternar={() => alternarPasso(2)} resumo={`${qtdBoletos(escolhidas)} ${qtdBoletos(escolhidas) === 1 ? "boleto" : "boletos"}`}>
             <p className="cd-dica">Preenchidos pelo Questor ao marcar a empresa. Linhas incompletas ficam fora do termo.</p>
             <div className="cd-duas" style={{ marginBottom: 8 }}>
               <label className="cd-dica" style={{ display: "flex", gap: 6, alignItems: "center", margin: 0 }}>
@@ -301,7 +303,6 @@ export default function ConfissaoDivida({
                 Obrigatório. Somado ao termo: {qtdBoletos(escolhidas)} {qtdBoletos(escolhidas) === 1 ? "boleto" : "boletos"} × {formatBRL(paraCentavos(custaBoleto))} = <b>{formatBRL(totalCustas(entrada))}</b>
               </span>
             </label>
-            {aviso && <div className="banner error">{aviso}</div>}
             {escolhidas.length === 0 && <div className="cd-vazio">Marque uma empresa no passo 1 para digitar os boletos.</div>}
             {escolhidas.map((emp) => (
               <BlocoEmpresa key={emp.codigoempresa} emp={emp} carregando={!!carregando[emp.codigoempresa]}
@@ -311,12 +312,9 @@ export default function ConfissaoDivida({
                 onEdit={(id, campo, v) => mexer(emp.codigoempresa, (ls) => ls.map((l) => (l.id === id ? { ...l, [campo]: v } : l)))}
                 onGerar={(de, ate, valor, desc) => gerarMeses(emp.codigoempresa, de, ate, valor, desc)} />
             ))}
-            </>)}
-          </section>
+          </Passo>
 
-          <section className="cd-passo">
-            <h2 style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }} onClick={() => alternarPasso(3)} title={fechado[3] ? "Mostrar" : "Minimizar"}><span className="cd-n">3</span>Acordo de dívidas{fechado[3] && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)", marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{acordo ? `${acordo.pct}% + ${acordo.parcelas}x` : ""}</span>}<span aria-hidden style={{ marginLeft: "auto", fontSize: 13, color: "var(--muted)", transition: "transform .15s", display: "inline-block", transform: fechado[3] ? "rotate(-90deg)" : "none" }}>▼</span></h2>
-            {!fechado[3] && (<>
+          <Passo n={3} titulo="Acordo de dívidas" aberto={abertos[3]} onAlternar={() => alternarPasso(3)} resumo={`${formatBRL(acordo.total)} · ${acordo.pct}% + ${acordo.parcelas}x`}>
             <p className="cd-dica">Entrada e parcelas recalculam o termo na hora.</p>
             <div className="cd-duas">
               <label className="cd-campo">Entrada (%)<input className="search" type="number" min={0} max={100} step={1} value={pct} onChange={(e) => setPct(e.target.value)} /></label>
@@ -330,22 +328,38 @@ export default function ConfissaoDivida({
             {acordo.parcelas > 1 && acordo.ultima !== acordo.parcela && (
               <div className="cd-dica" style={{ margin: "8px 0 0" }}>Arredondamento: a última parcela fica em {formatBRL(acordo.ultima)} para fechar o saldo exato.</div>
             )}
-            </>)}
-          </section>
+          </Passo>
 
-          <section className="cd-passo">
-            <h2 style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }} onClick={() => alternarPasso(4)} title={fechado[4] ? "Mostrar" : "Minimizar"}><span className="cd-n">4</span>Devedor, testemunhas e data{fechado[4] && <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)", marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{devedor.nome}</span>}<span aria-hidden style={{ marginLeft: "auto", fontSize: 13, color: "var(--muted)", transition: "transform .15s", display: "inline-block", transform: fechado[4] ? "rotate(-90deg)" : "none" }}>▼</span></h2>
-            {!fechado[4] && (<>
-            <p className="cd-dica">O devedor é sugerido pelo primeiro sócio da primeira empresa marcada{socios.length > 1 ? "; como há mais de um sócio, escolha abaixo qual usar" : ""}. Confira o endereço e preencha nacionalidade e profissão.</p>
+          <Passo n={4} titulo="Devedor, testemunhas e data" aberto={abertos[4]} onAlternar={() => alternarPasso(4)} resumo={devedor.nome || "a preencher"}>
+            <p className="cd-dica">Escolha qual sócio assina o termo. Confira o endereço e preencha nacionalidade e profissão.</p>
             <div className="cd-pilha">
-              {socios.length > 0 && (
-                <label className="cd-campo">Sócio (puxa nome e endereço do Questor)
-                  <select className="search" value={socios.findIndex((x) => x.nome === devedor.nome)} onChange={(e) => { const s = socios[Number(e.target.value)]; if (s) { setDevTocado(true); setDevedor((d) => ({ ...d, nome: s.nome, endereco: s.endereco || d.endereco })); } }}>
-                    {socios.findIndex((x) => x.nome === devedor.nome) < 0 && <option value={-1}>(digitado)</option>}
-                    {socios.map((x, i) => <option key={i} value={i}>{x.nome}{x.cpf ? ` · CPF ${x.cpf}` : ""}</option>)}
+              {haSocios && (
+                <label className="cd-campo">Sócio que entra no documento
+                  <select className="search" value={origemDev && origemDev.indice !== null ? `${origemDev.cod}:${origemDev.indice}` : ""}
+                    onChange={(e) => {
+                      const [cod, i] = e.target.value.split(":").map(Number);
+                      const l = sociosPor[cod];
+                      if (Array.isArray(l) && l[i]) usarSocio(cod, i, l[i]);
+                    }}>
+                    {(!origemDev || origemDev.indice === null) && <option value="">(nome digitado)</option>}
+                    {escolhidas.map((emp) => {
+                      const l = sociosPor[emp.codigoempresa];
+                      return Array.isArray(l) && l.length > 0 ? (
+                        <optgroup key={emp.codigoempresa} label={emp.nome}>
+                          {l.map((x, i) => <option key={i} value={`${emp.codigoempresa}:${i}`}>{x.nome}{x.cpf ? ` · CPF ${x.cpf}` : ""}</option>)}
+                        </optgroup>
+                      ) : null;
+                    })}
                   </select>
                 </label>
               )}
+              {carregandoSocios && <div className="cd-aviso">Buscando sócios no Questor…</div>}
+              {escolhidas.map((emp) => {
+                const x = sociosPor[emp.codigoempresa];
+                if (x === "erro") return <div key={emp.codigoempresa} className="cd-aviso">Não consegui buscar os sócios de {emp.nome}. <button type="button" className="cd-link" onClick={() => void carregarSocios(emp.codigoempresa)}>Tentar de novo</button></div>;
+                if (Array.isArray(x) && x.length === 0) return <div key={emp.codigoempresa} className="cd-aviso">{emp.nome} não tem sócio cadastrado no Questor. Digite o devedor.</div>;
+                return null;
+              })}
               <label className="cd-campo">Nome do devedor<input className="search" value={devedor.nome} onChange={(e) => campoDev("nome")(e.target.value)} /></label>
               <div className="cd-duas">
                 <label className="cd-campo">Nacionalidade<input className="search" placeholder="brasileiro(a)" value={devedor.nacionalidade} onChange={(e) => campoDev("nacionalidade")(e.target.value)} /></label>
@@ -358,8 +372,7 @@ export default function ConfissaoDivida({
               </div>
               <label className="cd-campo">Data do termo (padrão: hoje)<input className="search" type="date" value={dataIso} onChange={(e) => setDataIso(e.target.value || dataDeHoje())} /></label>
             </div>
-            </>)}
-          </section>
+          </Passo>
         </div>
 
         <aside className="cd-previa">
@@ -393,6 +406,25 @@ export default function ConfissaoDivida({
         </aside>
       </div>
     </>
+  );
+}
+
+/** Passo recolhível: fechado, mostra só o título e um resumo. O conteúdo continua montado. */
+function Passo({ n, titulo, resumo, aberto, onAlternar, children }: {
+  n: number; titulo: string; resumo: string; aberto: boolean; onAlternar: () => void; children: ReactNode;
+}) {
+  return (
+    <section className={"cd-passo" + (aberto ? "" : " fechado")}>
+      <h2>
+        <button type="button" className="cd-passo-topo" aria-expanded={aberto} aria-controls={`cd-passo-${n}`} onClick={onAlternar}>
+          <span className="cd-n">{n}</span>
+          <span className="cd-passo-tit">{titulo}</span>
+          {!aberto && <span className="cd-passo-resumo">{resumo}</span>}
+          <span className="cd-passo-ic" aria-hidden="true">{aberto ? "−" : "+"}</span>
+        </button>
+      </h2>
+      <div id={`cd-passo-${n}`} hidden={!aberto}>{children}</div>
+    </section>
   );
 }
 

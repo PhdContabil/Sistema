@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  paraCentavos, calcularAcordo, descreverCompetencias, montarBlocosTermo, pendenciasDoTermo, podeGerarTermo, formatBRL,
+  paraCentavos, calcularAcordo, descreverCompetencias, montarBlocosTermo, pendenciasDoTermo, podeGerarTermo, formatBRL, sugerirSocio,
   type EntradaTermo, type LinhaBoleto,
 } from "./confissao-divida.ts";
 
@@ -120,4 +120,18 @@ test("só bloqueia o PDF o que é essencial; linha incompleta é só aviso", () 
   assert.equal(podeGerarTermo(entrada({ devedor: { ...ok, nome: " " } })), false);
   assert.equal(podeGerarTermo(entrada({ devedor: { ...ok, endereco: "" } })), false);
   assert.equal(podeGerarTermo(entrada({ empresas: [] })), false);
+});
+
+test("sócio sugerido segue a ordem das empresas marcadas, sem depender de qual resposta chega antes", () => {
+  const S = (nome: string) => ({ nome, cpf: "", endereco: "" });
+  assert.equal(sugerirSocio([1, 2], { 1: "carregando", 2: [S("B")] }), null);
+  assert.equal(sugerirSocio([1, 2], { 2: [S("B")] }), null);
+  assert.equal(sugerirSocio([1, 2], { 1: [S("A"), S("A2")], 2: [S("B")] })?.socio.nome, "A");
+});
+
+test("empresa sem sócio ou com erro passa para a próxima; empresa desmarcada não sugere", () => {
+  const S = (nome: string) => ({ nome, cpf: "", endereco: "" });
+  assert.deepEqual(sugerirSocio([1, 2, 3], { 1: [], 2: "erro", 3: [S("C")] }), { cod: 3, indice: 0, socio: S("C") });
+  assert.equal(sugerirSocio([2], { 1: [S("A")], 2: [S("B")] })?.socio.nome, "B");
+  assert.equal(sugerirSocio([], { 1: [S("A")] }), null);
 });

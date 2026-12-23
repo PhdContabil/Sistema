@@ -20,7 +20,8 @@ export async function GET(req: Request) {
   if (!/^\d+$/.test(cod)) return NextResponse.json({ error: "Empresa inválida." }, { status: 400 });
 
   try {
-    const d = await getEmpresaCadastroDetalhado(cod);
+    // Inclui encerradas: por padrão a API só devolve ativas e o devedor pode já ter sido baixado.
+    const d = await getEmpresaCadastroDetalhado(cod, true);
     const lista = ((d.socios || d.quadrosocietario || []) as Record<string, unknown>[]);
     const t = (x: Record<string, unknown>, k: string) => String(x[k] ?? "").trim();
     // Todos os sócios, para a pessoa escolher quando houver mais de um. Endereço vem como sugestão (editável na tela).
