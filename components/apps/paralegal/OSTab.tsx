@@ -596,6 +596,12 @@ export default function OSTab() {
     if (modal) guardarServicosNovos([...modal.dados.servicos]);
     if (!modal) return;
     if (!modal.dados.titulo.trim()) { setErro("Título é obrigatório."); return; }
+    // Excedente: os dois campos juntos (ou nenhum). Checa ANTES de gravar a O.S., para não criar a O.S. e travar no excedente.
+    const excF = exc.franquia.trim(), excV = exc.valor.trim();
+    const excValor = Number(excV.replace(/\./g, "").replace(",", "."));
+    if ((excF || excV) && (!excF || !excV || !(excValor > 0))) { setErro("Excedente: preencha a franquia de CLTs e o valor por funcionário excedente (ou deixe os dois em branco)."); return; }
+    if ((excF || excV) && !Number(modal.dados.questor)) { setErro("Excedente: a O.S. precisa do código Questor da empresa para contar os funcionários. Sem ele, deixe o excedente em branco e cadastre direto em Financeiro › Excedentes da Folha."); return; }
+    if ((excF || excV) && !Number(modal.dados.codigo)) { setErro("Excedente: a O.S. precisa do código do cliente (financeiro) para cadastrar o excedente."); return; }
     setSalvando(true);
     setErro(null);
     try {
@@ -630,7 +636,12 @@ export default function OSTab() {
           codigoempresa: Number(modal.dados.questor) || null, codigocliente: Number(modal.dados.codigo) || null, nome: modal.dados.razao, os: modal.dados.codigo,
           franquia: Number(exc.franquia.replace(/\D/g, "")), valor: Number(exc.valor.replace(/\./g, "").replace(",", ".")),
         }) });
-        if (!re.ok) { const je = await re.json().catch(() => ({})); setErro(`O.S. salva, mas o excedente não: ${je.error ?? re.status}`); await carregar(); return; }
+        if (!re.ok) {
+          const je = await re.json().catch(() => ({}));
+          setErro(`O.S. salva, mas o excedente não: ${je.error ?? re.status}. Não salve de novo: corrija os campos do excedente e clique em Salvar (vai só atualizar esta O.S.).`);
+          if (!editando && j.item) setModal((m) => (m ? { ...m, editando: j.item } : m));
+          await carregar(); return;
+        }
       }
       if (!editando && j.item) {
         // Acabou de criar: mantém o modal aberto, já em modo de edição da OS
@@ -1087,6 +1098,7 @@ export default function OSTab() {
               </div>
             )}
 
+            {erro && <div className="pl-banner error" style={{ marginTop: 4 }}>{erro}</div>}
             <div className="pl-toolbar" style={{ marginTop: 4 }}>
               <button className="pl-btn" onClick={() => setModal(null)} disabled={salvando}>Cancelar</button>
               {modal.editando && <button className="pl-btn" onClick={() => baixarPdf({ ...(modal.editando as OS), ...modal.dados }, destinatario)}>Baixar PDF ({destinatario === "geral" ? "Geral" : "Financeiro"})</button>}
