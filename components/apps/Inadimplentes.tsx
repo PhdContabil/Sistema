@@ -322,6 +322,10 @@ export default function Inadimplentes() {
         </span>
         <button className="btn" onClick={() => setEditGrupo("")}>+ Novo grupo</button>
         {grupo && <button className="btn" onClick={() => setEditGrupo(grupo)}>Editar grupo</button>}
+        {grupo && (() => {
+          const cods = [...new Set(visiveis.map((c) => c.codigoempresa).filter((x): x is number => !!x))];
+          return cods.length > 0 && <a className="btn primary" title={`Abre o Termo de Confissão de Dívida com as ${cods.length} empresa(s) do grupo em débito já marcadas${cods.length < visiveis.length ? " (clientes sem código de empresa ficam de fora)" : ""}`} href={`/m/financeiro/confissao-divida?codigoempresas=${cods.join(",")}`}>Termo de confissão do grupo ({cods.length})</a>;
+        })()}
         {grupoBusca && !grupo && <span style={{ fontSize: 12, color: "var(--muted)" }}>Nenhum grupo com inadimplentes com esse nome.</span>}
         <input className="search" style={{ flex: "1 1 240px", minWidth: 0 }} placeholder="Buscar por nome, CNPJ ou código da empresa" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <button className="btn" disabled={carregando} onClick={() => void carregar()}>{carregando ? "Atualizando…" : "Atualizar"}</button>
