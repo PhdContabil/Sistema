@@ -61,7 +61,7 @@ export async function POST(req: Request) {
     lancs = lancs.concat((sim.json as { lancamentos?: Lanc[] }).lancamentos ?? []);
   }
   lancs = lancs.map((l, n) => ({ ...l, parcela: n + 1 }));
-  if (simular) return NextResponse.json({ ok: true, simulado: true, lancamentos: lancs, avisos: [`Total ${(totalCent / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} em ${parcelas}x:`].concat(lancs.map((l) => `Parcela ${l.parcela}: ${l.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · competência ${l.competencia.split("-").reverse().join("/")} · vence ${l.vencimento.split("-").reverse().join("/")}`)).concat(b.faturar ? ["Ao lançar de verdade, cada competência será faturada (nota REC + título + boleto)."] : []) });
+  if (simular) return NextResponse.json({ ok: true, simulado: true, lancamentos: lancs, avisos: [`Total ${(totalCent / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} em ${parcelas}x:`].concat(lancs.map((l) => `Parcela ${l.parcela}: ${l.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · competência ${l.competencia.split("-").reverse().join("/")} · vence ${l.vencimento.split("-").reverse().join("/")}`)).concat(b.faturar ? [`Ao lançar de verdade, cada parcela será faturada (nota ${b.especie === "NF" ? "NF" : "REC"} + título + boleto).`] : []) });
 
   let gravados: Lanc[] = [];
   for (const [k, g] of grupos.entries()) {
@@ -77,15 +77,17 @@ export async function POST(req: Request) {
   const hojeSP = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const emissao1 = `${corpo.competencia}-01`;
   const emissaoUnica = b.mesmaEmissao !== false && parcelas > 1 ? (emissao1 > hojeSP ? hojeSP : emissao1) : undefined;
+  const especie = b.especie === "NF" ? "NF" : "REC";
   if (b.faturar) {
     for (const l of gravados) {
       // Fatura só o que acabou de ser lançado (ids da API), nunca outros pendentes da mesma competência (caso cliente 516, 15/12/2026).
       const ids = gravados.filter((g) => g.competencia === l.competencia && g.vencimento === l.vencimento && g.id).map((g) => g.id!);
-      const f = await questor("POST", "/financeiro/faturamento", { query: { dry_run: false }, corpo: { codigocliente: corpo.codigocliente, competencia: l.competencia, vencimento: l.vencimento, escritorio, ...(ids.length ? { variaveis: ids } : {}), ...(emissaoUnica ? { data_emissao: emissaoUnica } : {}) }, usuario: email, idempotencia: `nucleo-fat-${corpo.codigocliente}-${l.competencia}-${l.vencimento}-${Math.floor(Date.now() / 60000)}` });
+      const f = await questor("POST", "/financeiro/faturamento", { query: { dry_run: false }, corpo: { codigocliente: corpo.codigocliente, competencia: l.competencia, vencimento: l.vencimento, escritorio, ...(ids.length ? { variaveis: ids } : {}), ...(emissaoUnica ? { data_emissao: emissaoUnica } : {}), especie }, usuario: email, idempotencia: `nucleo-fat-${corpo.codigocliente}-${l.competencia}-${l.vencimento}-${Math.floor(Date.now() / 60000)}` });
       const j = f.json as Record<string, unknown> | null;
       const doc = (j?.documento ?? (j?.titulo as { documento?: string } | undefined)?.documento ?? (j?.nota as { documento?: string } | undefined)?.documento) as string | undefined;
       if (f.status >= 300) { faturados.push({ competencia: l.competencia, ok: false, erro: erroQuestor(j) }); avisos.push(`Competência ${l.competencia.split("-").reverse().join("/")}: NÃO faturada (${erroQuestor(j)}). Fature depois em "Variáveis pendentes".`); }
-      else { faturados.push({ competencia: l.competencia, ok: true, documento: doc }); avisos.push(`Parcela ${gravados.indexOf(l) + 1} (competência ${l.competencia.split("-").reverse().join("/")}): faturada${doc ? ` · ${doc}` : ""} · vence ${l.vencimento.split("-").reverse().join("/")}`); }
+      else { for (const x of ((j?.avisos as unknown[] | undefined) ?? [])) if (typeof x === "string" && !/dry_run/i.test(x)) avisos.push(x);
+        faturados.push({ competencia: l.competencia, ok: true, documento: doc }); avisos.push(`Parcela ${gravados.indexOf(l) + 1} (competência ${l.competencia.split("-").reverse().join("/")}): faturada${doc ? ` · ${doc}` : ""} · vence ${l.vencimento.split("-").reverse().join("/")}`); }
     }
   }
   return NextResponse.json({ ok: true, simulado: false, faturados, avisos });
