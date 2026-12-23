@@ -171,6 +171,9 @@ export default function OSTab() {
   const [destinatario, setDestinatario] = useState<"geral" | "financeiro">("geral");
   // Mostra o convite "Enviar por e-mail agora?" logo depois de criar uma OS nova.
   const [sugerirEnvio, setSugerirEnvio] = useState(false);
+  // Depois de criar a O.S., rola a janela até o envio por e-mail.
+  const envioRef = useRef<HTMLDivElement>(null);
+  const irParaEnvio = () => setTimeout(() => envioRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
 
   // Busca de empresa (Questor) dentro do modal — mesmo padrão do "_buscaEmpresa"
   // do formulário original: digita, aparece uma lista, clica e autopreenche.
@@ -639,7 +642,7 @@ export default function OSTab() {
         if (!re.ok) {
           const je = await re.json().catch(() => ({}));
           setErro(`O.S. salva, mas o excedente não: ${je.error ?? re.status}. Não salve de novo: corrija os campos do excedente e clique em Salvar (vai só atualizar esta O.S.).`);
-          if (!editando && j.item) setModal((m) => (m ? { ...m, editando: j.item } : m));
+          if (!editando && j.item) { setModal((m) => (m ? { ...m, editando: j.item } : m)); setSugerirEnvio(true); irParaEnvio(); }
           await carregar(); return;
         }
       }
@@ -648,6 +651,7 @@ export default function OSTab() {
         // recém criada, com o convite pra enviar por e-mail na hora.
         setModal((m) => (m ? { ...m, editando: j.item } : m));
         setSugerirEnvio(true);
+        irParaEnvio();
         await carregar();
         return;
       }
@@ -1079,8 +1083,8 @@ export default function OSTab() {
             <label><span>Observações financeiro <small style={{ opacity: 0.7 }}>(só no PDF Financeiro — valores, forma de pagamento)</small></span><textarea rows={2} value={modal.dados.obs} onChange={(e) => setCampo("obs", e.target.value)} /></label>
 
             {sugerirEnvio && modal.editando && (
-              <div className="pl-banner" style={{ marginTop: 8, marginBottom: 4 }}>
-                OS criada! Enviar por e-mail agora? (abre o Outlook com a mensagem e o PDF prontos)
+              <div ref={envioRef} className="pl-banner" style={{ marginTop: 8, marginBottom: 4 }}>
+                ✅ O.S. salva! Agora envie por e-mail (abre o Outlook com a mensagem e o PDF prontos). Para mudar algo, edite e clique em Salvar: atualiza esta mesma O.S.
               </div>
             )}
             {modal.editando && (
