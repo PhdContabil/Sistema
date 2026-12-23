@@ -42,7 +42,7 @@ export default function ConfissaoDivida({
   const [pct, setPct] = useState("30");
   const [parcelas, setParcelas] = useState("10");
   const [situacao, setSituacao] = useState<Situacao>("todas");
-  const [abertos, setAbertos] = useState<Record<number, boolean>>({ 1: true, 2: true, 3: true, 4: true });
+  const [abertos, setAbertos] = useState<Record<number, boolean>>({ 1: true, 2: false, 3: false, 4: false }); // abre só Empresas
   const alternarPasso = (n: number) => setAbertos((a) => ({ ...a, [n]: !a[n] }));
   const [devedor, setDevedor] = useState<Devedor>(DEVEDOR_VAZIO);
   // Sócios guardados por empresa: a lista da tela sai sempre das empresas marcadas agora.
@@ -117,6 +117,13 @@ export default function ConfissaoDivida({
     if (s) usarSocio(s.cod, s.indice, s.socio);
     else if (origemDev) { setOrigemDev(null); setDevedor(DEVEDOR_VAZIO); }
   }, [escolhidas, sociosPor, origemDev]);
+
+  // Nenhuma empresa marcada: limpeza total do que veio da seleção anterior.
+  useEffect(() => {
+    if (escolhidas.length) return;
+    setOrigemDev(null); setDevedor(DEVEDOR_VAZIO); setSociosPor({}); setAviso(null);
+    setTestemunhas(["Debora", "Kelly"]); setDataIso(dataDeHoje());
+  }, [escolhidas.length]);
 
   function alternar(e: EmpresaCadastro) {
     setAviso(null);
