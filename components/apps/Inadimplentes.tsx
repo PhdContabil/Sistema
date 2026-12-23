@@ -41,14 +41,19 @@ const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julh
 const DISTRATO = "*Informamos que, na ausência de retorno e da regularização do pagamento, realizaremos o distrato de nossa prestação de serviços. Tal medida se faz necessária, uma vez que não podemos manter a empresa vinculada sem a devida prestação dos serviços e sem o recebimento por eles.*";
 
 /** Carta de cobrança (modelo do Financeiro), formatada para WhatsApp/e-mail (*negrito*). */
-function textoCarta(razao: string, qtd: number, total: number, distrato: boolean): string {
+interface EmpresaCarta { razao: string; qtd: number; original: number; atualizado: number }
+
+function textoCarta(razao: string, qtd: number, total: number, distrato: boolean, empresas?: { razao: string; qtd: number; valor: number }[]): string {
   const h = new Date(Date.now() - 3 * 3600e3);
   return [
     `Taboão da Serra, ${h.getUTCDate()} de ${MESES[h.getUTCMonth()]} de ${h.getUTCFullYear()}`,
     "*CARTA DE COBRANÇA*", "",
     "        *COMUNICADO*",
     `*${razao}*`, "",
-    `Prezado cliente, vimos por meio desta, reiterar que constam em nossos cadastros *${String(qtd).padStart(2, "0")} Boletos em aberto*, referente a empresa - *Valor total da dívida : ${brl(total)}*`, "",
+    ...(empresas?.length
+      ? [`Prezado cliente, vimos por meio desta, reiterar que constam em nossos cadastros *${String(qtd).padStart(2, "0")} Boletos em aberto*, referentes às empresas do grupo abaixo - *Valor total da dívida : ${brl(total)}*`, "",
+         ...empresas.map((e) => `• *${e.razao}* – ${String(e.qtd).padStart(2, "0")} boleto(s) – ${brl(e.valor)}`), ""]
+      : [`Prezado cliente, vimos por meio desta, reiterar que constam em nossos cadastros *${String(qtd).padStart(2, "0")} Boletos em aberto*, referente a empresa - *Valor total da dívida : ${brl(total)}*`, ""]),
     "Desta feita, por encontrar-se na condição de devedora reincidente dos honorários contábeis, para darmos continuidade solicitamos regular quitação. ", "",
     "Cumpre esclarecer por oportuno que, a não realização dos serviços contábeis, poderá ensejar na cobrança de multas pelo não pagamento do imposto \"SIMPLES\", GPS, FGTS, Declarações de Imposto de Renda, entre outros, envio da folha de pagamento e impostos mensais, a emissão de tais documentos depende do desbloqueio do serviço prestado. ", "",
     "*Caso os pagamentos já tenham sido efetuados, juntamente com nosso pedido de desculpas, pedimos a gentileza de nos enviar cópias dos recibos de pagamento por e-mail, a fim de regularizarmos as pendências*", "", "",
@@ -58,17 +63,20 @@ function textoCarta(razao: string, qtd: number, total: number, distrato: boolean
   ].join("\n");
 }
 
-function Carta({ razao, qtd, original, atualizado, fechar }: { razao: string; qtd: number; original: number; atualizado: number; fechar: () => void }) {
+function Carta({ razao, qtd, original, atualizado, empresas, fechar }: { razao: string; qtd: number; original: number; atualizado: number; empresas?: EmpresaCarta[]; fechar: () => void }) {
   const [distrato, setDistrato] = useState(true);
   const [comJuros, setComJuros] = useState(false);
   const [texto, setTexto] = useState("");
   const [copiado, setCopiado] = useState(false);
-  useEffect(() => { setTexto(textoCarta(razao, qtd, comJuros ? atualizado : original, distrato)); setCopiado(false); }, [razao, qtd, original, atualizado, distrato, comJuros]);
+  useEffect(() => {
+    setTexto(textoCarta(razao, qtd, comJuros ? atualizado : original, distrato, empresas?.map((e) => ({ razao: e.razao, qtd: e.qtd, valor: comJuros ? e.atualizado : e.original }))));
+    setCopiado(false);
+  }, [razao, qtd, original, atualizado, distrato, comJuros, empresas]);
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.5)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 16px", overflowY: "auto" }}>
       <div style={{ background: "var(--surface, var(--bg))", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 12, width: "100%", maxWidth: 680, padding: 20, display: "grid", gap: 10 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-          <h2 style={{ margin: 0, fontSize: 18 }}>Carta de cobrança</h2>
+          <h2 style={{ margin: 0, fontSize: 18 }}>Carta de cobrança{empresas?.length ? ` do grupo (${empresas.length} empresas)` : ""}</h2>
           <button className="btn" onClick={fechar}>Fechar</button>
         </div>
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13 }}>
@@ -182,7 +190,7 @@ export default function Inadimplentes() {
   const [grupo, setGrupo] = useState("");
   const [avisoGrupos, setAvisoGrupos] = useState("");
   const [editGrupo, setEditGrupo] = useState<string | null>(null);
-  const [carta, setCarta] = useState<{ razao: string; qtd: number; original: number; atualizado: number } | null>(null);
+  const [carta, setCarta] = useState<{ razao: string; qtd: number; original: number; atualizado: number; empresas?: EmpresaCarta[] } | null>(null);
 
   async function carregar() {
     setCarregando(true); setErro("");
@@ -324,7 +332,13 @@ export default function Inadimplentes() {
         {grupo && <button className="btn" onClick={() => setEditGrupo(grupo)}>Editar grupo</button>}
         {grupo && (() => {
           const cods = [...new Set(visiveis.map((c) => c.codigoempresa).filter((x): x is number => !!x))];
-          return cods.length > 0 && <a className="btn primary" title={`Abre o Termo de Confissão de Dívida com as ${cods.length} empresa(s) do grupo em débito já marcadas${cods.length < visiveis.length ? " (clientes sem código de empresa ficam de fora)" : ""}`} href={`/m/financeiro/confissao-divida?codigoempresas=${cods.join(",")}`}>Termo de confissão do grupo ({cods.length})</a>;
+          return cods.length > 0 && <>
+          <button type="button" className="btn" title="Uma carta de cobrança para o grupo, com cada empresa e o total" onClick={() => setCarta({
+            razao: `GRUPO ${grupo}`, qtd: visiveis.reduce((s, c) => s + c.tit.length, 0),
+            original: visiveis.reduce((s, c) => s + c.original, 0), atualizado: visiveis.reduce((s, c) => s + c.atualizado, 0),
+            empresas: visiveis.map((c) => ({ razao: c.razao, qtd: c.tit.length, original: c.original, atualizado: c.atualizado })),
+          })}>Carta de cobrança do grupo</button>
+          <a className="btn primary" title={`Abre o Termo de Confissão de Dívida com as ${cods.length} empresa(s) do grupo em débito já marcadas${cods.length < visiveis.length ? " (clientes sem código de empresa ficam de fora)" : ""}`} href={`/m/financeiro/confissao-divida?codigoempresas=${cods.join(",")}`}>Termo de confissão do grupo ({cods.length})</a></>;
         })()}
         {grupoBusca && !grupo && <span style={{ fontSize: 12, color: "var(--muted)" }}>Nenhum grupo com inadimplentes com esse nome.</span>}
         <input className="search" style={{ flex: "1 1 240px", minWidth: 0 }} placeholder="Buscar por nome, CNPJ ou código da empresa" value={busca} onChange={(e) => setBusca(e.target.value)} />
