@@ -41,7 +41,9 @@ export default function ConfissaoDivida({
   const [pct, setPct] = useState("30");
   const [parcelas, setParcelas] = useState("10");
   const [devedor, setDevedor] = useState<Devedor>({ nome: "", nacionalidade: "", profissao: "", endereco: "" });
-  const [socios, setSocios] = useState<SocioQ[]>([]);
+  // Sócios por empresa marcada: desmarcar a empresa tira os sócios dela da lista.
+  const [sociosPor, setSociosPor] = useState<Record<number, SocioQ[]>>({});
+  const marcadasRef = useRef<Set<number>>(new Set());
   const [devTocado, setDevTocado] = useState(false);
   const [testemunhas, setTestemunhas] = useState<[string, string]>(["Debora", "Kelly"]);
   const [dataIso, setDataIso] = useState(dataDeHoje());
@@ -56,6 +58,29 @@ export default function ConfissaoDivida({
   });
 
   const marcadas = useMemo(() => new Set(escolhidas.map((e) => e.codigoempresa)), [escolhidas]);
+  marcadasRef.current = marcadas;
+  const socios = useMemo(() => {
+    const out: SocioQ[] = [];
+    for (const e of escolhidas) for (const s of sociosPor[e.codigoempresa] ?? []) if (!out.some((o) => o.nome === s.nome)) out.push(s);
+    return out;
+  }, [escolhidas, sociosPor]);
+  // Sem nenhuma empresa marcada: limpa tudo o que veio da seleção anterior.
+  useEffect(() => {
+    if (escolhidas.length) return;
+    setDevedor({ nome: "", nacionalidade: "", profissao: "", endereco: "" });
+    setDevTocado(false); setSociosPor({}); setAviso(null);
+    setTestemunhas(["Debora", "Kelly"]); setDataIso(dataDeHoje());
+  }, [escolhidas.length]);
+  // Devedor sempre com um sócio das empresas marcadas: se o nome sumiu da lista (empresa desmarcada) ou está vazio, usa o primeiro.
+  useEffect(() => {
+    if (!socios.length) return;
+    setDevedor((d) => {
+      const nomeVazio = !d.nome.trim();
+      const eraSocioDeOutra = !socios.some((s) => s.nome === d.nome) && Object.values(sociosPor).flat().some((s) => s.nome === d.nome);
+      if (!nomeVazio && !eraSocioDeOutra) return d;
+      return { ...d, nome: socios[0].nome, endereco: socios[0].endereco };
+    });
+  }, [socios]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lista = useMemo(() => {
     const q = busca.trim().toLowerCase();
@@ -90,10 +115,8 @@ export default function ConfissaoDivida({
       const j = await r.json();
       if (!r.ok) return;
       // Junta os sócios de todas as empresas marcadas (sem repetir) e, se o nome ainda estiver vazio, sugere o primeiro.
-      const lista = (j.socios ?? []) as SocioQ[];
-      setSocios((atual) => [...atual, ...lista.filter((x) => !atual.some((a) => a.nome === x.nome))]);
-      const s = lista[0];
-      if (s) setDevedor((d) => (d.nome.trim() ? d : { ...d, nome: s.nome, endereco: d.endereco || s.endereco }));
+      if (!marcadasRef.current.has(cod)) return; // empresa já desmarcada enquanto buscava
+      setSociosPor((m) => ({ ...m, [cod]: (j.socios ?? []) as SocioQ[] }));
     } catch { /* sem sugestão: a pessoa digita */ }
   }
 
@@ -101,11 +124,11 @@ export default function ConfissaoDivida({
     setAviso(null);
     if (marcadas.has(e.codigoempresa)) {
       setEscolhidas((l) => l.filter((x) => x.codigoempresa !== e.codigoempresa));
+      // Mantém os sócios guardados só para saber que o devedor era desta empresa; a lista já não os mostra.
       return;
     }
     const primeira = escolhidas.length === 0;
     setEscolhidas((l) => [...l, { codigoempresa: e.codigoempresa, nome: e.nome ?? `Empresa ${e.codigoempresa}`, cnpj: e.cnpj, linhas: [novaLinha()] }]);
-    if (primeira) setSocios([]);
     void sugerirDevedor(e.codigoempresa);
     void carregarTitulos(e.codigoempresa);
     void carregarHistorico(e.codigoempresa);
