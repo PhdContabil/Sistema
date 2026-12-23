@@ -30,6 +30,8 @@ export interface DataComemorativa {
   dia: number | null;
   data_unica: string | null;
   cor: string | null;
+  /** Ano de fundação/início: o título ganha "— N anos" (ex.: Aniversário PHD). */
+  ano_base?: number | null;
 }
 
 export interface Formatura {
@@ -248,7 +250,7 @@ export function eventosDoMes(ano: number, mes: number, ctx: ContextoDatas): Even
   for (const d of ctx.datas) {
     const data = dataDaRegra(d, ano);
     if (data && partes(data).m === mes) {
-      ev.push({ id: `gen:data:${d.id}:${data}`, tipo: d.tipo, titulo: d.titulo, inicio: data, fim: data, detalhe: null });
+      ev.push({ id: `gen:data:${d.id}:${data}`, tipo: d.tipo, titulo: d.ano_base && ano > d.ano_base ? `${d.titulo} — ${ano - d.ano_base} anos` : d.titulo, inicio: data, fim: data, detalhe: null });
     }
   }
 
@@ -288,4 +290,16 @@ export function eventosDoMes(ano: number, mes: number, ctx: ContextoDatas): Even
   }
 
   return ev.sort((x, y) => Number(Boolean(y.campanha)) - Number(Boolean(x.campanha)) || x.inicio.localeCompare(y.inicio));
+}
+
+/**
+ * Ano da próxima ocorrência da data (a partir de hoje): é a ele que ideias e comissão pertencem.
+ * Campanha do mês vale no mês em curso ou no próximo ano; as demais, na primeira vez que cai de hoje em diante.
+ */
+export function anoDaOcorrencia(d: DataComemorativa, hoje: string): number {
+  const { a, m } = partes(hoje);
+  if (d.regra === "mes") return (d.mes ?? 1) >= m ? a : a + 1;
+  if (d.regra === "unica") return d.data_unica ? partes(d.data_unica).a : a;
+  const esteAno = dataDaRegra(d, a);
+  return esteAno && esteAno >= hoje ? a : a + 1;
 }
