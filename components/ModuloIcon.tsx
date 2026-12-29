@@ -62,6 +62,14 @@ const ICONS: Record<string, React.ReactNode> = {
       <path d="M9.5 21v-5.5h5V21" />
     </Svg>
   ),
+  // Formulário com "R$": declaração de imposto de renda.
+  irpf: (
+    <Svg>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+      <path d="M12 11v7M14 12.5h-2.6a1.2 1.2 0 0 0 0 2.4h1.2a1.2 1.2 0 0 1 0 2.4H10" />
+    </Svg>
+  ),
   tecnologia: (
     <Svg>
       <rect x="2" y="3" width="20" height="14" rx="2" />

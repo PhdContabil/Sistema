@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getModule } from "@/lib/modules";
 import Workspace from "@/components/Workspace";
 import AppIcon from "@/components/AppIcon";
 import ModuloIcon from "@/components/ModuloIcon";
 import AcessoNegado from "@/components/AcessoNegado";
 import { getCurrentUser } from "@/lib/societario/supabase-server";
-import { obterNivelAcesso, podeVerTelaModulo, podeAcessarAppTecnologia, podeAcessarApp } from "@/lib/acesso";
+import { moduloVisivel, obterNivelAcesso, podeVerTelaModulo, podeAcessarAppTecnologia, podeAcessarApp } from "@/lib/acesso";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +16,7 @@ export default async function ModuloPage({ params }: { params: { modulo: string 
 
   const user = await getCurrentUser().catch(() => null);
   const nivel = await obterNivelAcesso(user?.email);
+  if (!moduloVisivel(nivel, m.id)) notFound();
   const liberado = podeVerTelaModulo(nivel, m.id);
 
   return (

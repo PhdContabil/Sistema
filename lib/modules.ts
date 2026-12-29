@@ -18,6 +18,8 @@ export interface ModuleDef {
   color: string;
   desc: string;
   apps: AppItem[];
+  /** Módulo oculto: só a T.I. vê (nem aparece para os demais). Libera por override individual. */
+  apenasTI?: boolean;
 }
 
 export const MODULES: ModuleDef[] = [
@@ -134,6 +136,15 @@ export const MODULES: ModuleDef[] = [
     apps: [
       { name: "Painel MEI", desc: "Indicadores da carteira, direto do Power BI.", href: "/m/mei/painel" },
       { name: "Sistema MEI", desc: "Clientes, ficha, avulsos, notas e relatórios da carteira MEI. Setor MEI, Diretoria e T.I.", href: "/m/mei/sistema" },
+    ],
+  },
+  {
+    id: "irpf", name: "IRPF", initials: "IR", color: "#0f766e", apenasTI: true,
+    desc: "Declarações de Imposto de Renda Pessoa Física.",
+    apps: [
+      { name: "Sistema IRPF", desc: "Controle das declarações, clientes, senhas, procurações, DARF e O.S. Substitui o Access.", href: "/m/irpf/sistema" },
+      { name: "Painel IRPF", desc: "Indicadores das declarações do ano: status, responsáveis e prazos." },
+      { name: "Portal do cliente", desc: "Pedidos de documentos e pendências enviados ao cliente." },
     ],
   },
   {

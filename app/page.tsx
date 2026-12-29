@@ -13,15 +13,16 @@ export default function Launcher() {
   const usuario = useUsuario();
   const [busca, setBusca] = useState("");
   const [bloqueados, setBloqueados] = useState<string[]>([]);
+  const [ocultosVisiveis, setOcultosVisiveis] = useState<string[]>([]);
 
   useEffect(() => {
     fetch("/api/acesso", { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => setBloqueados(j.bloqueados ?? []))
+      .then((j) => { setBloqueados(j.bloqueados ?? []); setOcultosVisiveis(j.ocultosVisiveis ?? []); })
       .catch(() => {});
   }, []);
   const q = busca.trim().toLowerCase();
-  const mods = MODULES.filter(
+  const mods = MODULES.filter((m) => !m.apenasTI || ocultosVisiveis.includes(m.id)).filter(
     (m) => !q || m.name.toLowerCase().includes(q) || m.apps.some((a) => a.name.toLowerCase().includes(q))
   );
 

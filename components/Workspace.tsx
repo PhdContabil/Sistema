@@ -7,6 +7,7 @@ import { MODULES } from "@/lib/modules";
 import ThemeToggle from "./ThemeToggle";
 import UsuarioAtual from "./UsuarioAtual";
 import ModuloIcon from "./ModuloIcon";
+import { useOcultosVisiveis } from "./useOcultosVisiveis";
 
 const CHAVE_MENU = "nc-menu-recolhido";
 
@@ -20,6 +21,7 @@ export default function Workspace({
   children: React.ReactNode;
 }) {
   const cur = MODULES.find((m) => m.id === moduleId);
+  const ocultosVisiveis = useOcultosVisiveis();
 
   // Começa expandido e só recolhe depois de ler a preferência, para o
   // servidor e o cliente renderizarem a mesma coisa na primeira passada.
@@ -71,7 +73,7 @@ export default function Workspace({
         </div>
         <nav className="sidebar-nav">
           <div className="nav-label mono">Módulos</div>
-          {MODULES.map((m) => {
+          {MODULES.filter((m) => !m.apenasTI || m.id === moduleId || ocultosVisiveis.includes(m.id)).map((m) => {
             const active = m.id === moduleId;
             return (
               <Link

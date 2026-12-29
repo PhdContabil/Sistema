@@ -124,6 +124,8 @@ function moduloLiberadoPeloSetor(nivel: NivelAcesso, moduloId: string): boolean 
  */
 export function podeAcessarModulo(nivel: NivelAcesso, moduloId: string): boolean {
   const override = nivel.overridesModulos[moduloId];
+  // Módulo oculto (apenasTI): só T.I. ou override individual "liberado".
+  if (getModule(moduloId)?.apenasTI) return override !== "bloqueado" && (nivel.ti || override === "liberado");
   if (override === "bloqueado") return false;
   if (override === "liberado") return true;
   if (moduloLiberadoPeloSetor(nivel, moduloId)) return true;
@@ -138,6 +140,7 @@ export function podeAcessarModulo(nivel: NivelAcesso, moduloId: string): boolean
  */
 export function podeVerTelaModulo(nivel: NivelAcesso, moduloId: string): boolean {
   if (podeAcessarModulo(nivel, moduloId)) return true;
+  if (getModule(moduloId)?.apenasTI) return false;
   return !!nivel.email && !!getModule(moduloId)?.apps.some((a) => a.livre)
     && nivel.overridesModulos[moduloId] !== "bloqueado";
 }
@@ -167,6 +170,7 @@ export function podeAcessarAppTecnologia(nivel: NivelAcesso, href: string | unde
 export function podeAcessarApp(nivel: NivelAcesso, moduloId: string, appNome: string): boolean {
   const overrideApp = nivel.overridesApps[moduloId]?.[appNome];
   if (overrideApp === "bloqueado") return false;
+  if (getModule(moduloId)?.apenasTI) return podeAcessarModulo(nivel, moduloId);
   if (overrideApp === "liberado") return true;
 
   // Submódulo aberto a todos (ex.: Solicitações Financeiras).
@@ -180,4 +184,9 @@ export function podeAcessarApp(nivel: NivelAcesso, moduloId: string, appNome: st
   if (overrideModulo === "liberado") return true;
 
   return moduloLiberadoPeloSetor(nivel, moduloId);
+}
+
+/** Módulo some da tela para quem não pode (módulos ocultos, só T.I.). */
+export function moduloVisivel(nivel: NivelAcesso, moduloId: string): boolean {
+  return !getModule(moduloId)?.apenasTI || podeAcessarModulo(nivel, moduloId);
 }
