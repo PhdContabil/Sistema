@@ -3,7 +3,8 @@ import Workspace from "@/components/Workspace";
 import AgendaSemanal from "@/components/pessoas/AgendaSemanal";
 import AtalhoOportunidades from "@/components/pessoas/AtalhoOportunidades";
 import { AREAS } from "@/lib/pessoas/conteudos";
-import { TOTAL_PESSOAS } from "@/lib/pessoas/equipe";
+import AtalhoColaboradores from "@/components/pessoas/AtalhoColaboradores";
+import { listarColaboradores } from "@/lib/pessoas/colaboradores";
 import AppIcon from "@/components/AppIcon";
 import ModuloIcon from "@/components/ModuloIcon";
 import { getModule } from "@/lib/modules";
@@ -11,15 +12,16 @@ import { getModule } from "@/lib/modules";
 // A Agenda semanal lê o banco e a data de hoje: não pode ser gerada uma vez só no build.
 export const dynamic = "force-dynamic";
 
-export default function PessoasHome() {
+export default async function PessoasHome() {
   const cor = getModule("pessoas")!.color;
+  const totalPessoas = (await listarColaboradores(false).catch(() => [])).length;
   return (
     <Workspace moduleId="pessoas">
       <div className="app-head">
         <div className="app-ic" style={{ background: cor }}><ModuloIcon id="pessoas" /></div>
         <div>
           <h1>Pessoas</h1>
-          <div className="desc">O espaço de quem faz a PHD — {TOTAL_PESSOAS} pessoas.</div>
+          <div className="desc">O espaço de quem faz a PHD — {totalPessoas} pessoas.</div>
         </div>
       </div>
 
@@ -44,6 +46,8 @@ export default function PessoasHome() {
       </Link>
 
       <AtalhoOportunidades cor={cor} />
+
+      <AtalhoColaboradores cor={cor} />
 
       <AgendaSemanal />
 
