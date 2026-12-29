@@ -303,7 +303,7 @@ function chaveIcone(nomeApp: string): keyof typeof APP_ICONS {
   if (n.includes("normas")) return "escudo";
   if (n.includes("avaliação")) return "premio";
   if (n.includes("digital")) return "relogio";
-  if (n.includes("dashboard")) return "grafico";
+  if (n.includes("dashboard") || n.startsWith("painel:")) return "grafico";
   if (n.includes("empresas")) return "predio";
   if (n.includes("tipos de processo")) return "grade";
   if (n.includes("usuários") || n.includes("usuarios")) return "usuarios";
