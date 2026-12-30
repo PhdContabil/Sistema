@@ -457,7 +457,8 @@ function Detalhe({ id, gestor, fechar, mudou }: { id: number; gestor: boolean; f
               </div>
             </div>
           )}
-          {gestor && <Recibo key={s.id} s={s} salvo={() => void carregar()} />}
+          {/* key com valor/edição: ao editar a solicitação, o formulário do recibo recarrega com o valor novo. */}
+          {gestor && <Recibo key={`${s.id}-${s.valor}-${s.atualizado_em}`} s={s} salvo={() => void carregar()} />}
           <div style={campo}>Anexos ({d!.anexos.length})
             {d!.anexos.length === 0 ? <span>Nenhum anexo.</span> : (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
