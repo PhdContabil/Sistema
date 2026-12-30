@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { listaMEI } from "@/lib/mei/questor-mei";
 
 // Fila de "Nome das pastas" do Sistema MEI — mesma ideia de /api/paralegal/pastas-fila,
-// mas disparada pelo cadastro de Cliente Mensal (MEI novo no Questor, faixa 2001–3999).
+// mas disparada pelo cadastro de Cliente Mensal (MEI novo no Questor, faixa 2001–6000).
 // O script scripts/phddc01/nome-pastas-mei.ps1 (phddc01) chama esta rota e grava em nome_pastas.xlsx.
 //
 // GET ?desde=<cód. empresa> -> MEIs com código maior. Sem "desde": só devolve o maior código atual.

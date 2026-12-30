@@ -218,13 +218,16 @@ interface CadastroEmpresaTabProps {
   // Vem do botão "Recadastrar" da aba Empresas.
   prefill?: { nome: string; empresa: string; cnpj: string } | null;
   onPrefillConsumido?: () => void;
-  // "mei" = tela "Cliente Mensal" do Sistema MEI: faixa 2001–3999, natureza 2135, enquadramento 4 (MEI),
+  // "mei" = tela "Cliente Mensal" do Sistema MEI: faixa 2001–6000 (2001–3999 esgotou em 30/12/2026), natureza 2135, enquadramento 4 (MEI),
   // salão (apelidoestab) e senha do Emissor Nacional, com a trava de gravação do Sistema MEI.
   modo?: "mei";
 }
 
 export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }: CadastroEmpresaTabProps = {}) {
   const ehMei = modo === "mei";
+  // Faixas de código: MEI 2001–6000 (a 2001–3999 esgotou; decisão de 30/12/2026), demais 1–1999.
+  const FAIXA_COD = ehMei ? { ini: 2001, fim: 6000 } : { ini: 1, fim: 1999 };
+  const [avisoCodigo, setAvisoCodigo] = useState("");
   const [dados, setDados] = useState(ehMei ? { ...DADOS_VAZIO, codigonaturjurid: "2135", tipoenquad: "4" } : { ...DADOS_VAZIO });
   const [meiExtra, setMeiExtra] = useState({ salao: "", usuarioNacional: "", senhaNacional: "", ativmunic: "" });
   const [ativOpcoes, setAtivOpcoes] = useState<{ codigo: string; descricao: string }[] | null>(null);
@@ -280,13 +283,16 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
   }
 
   async function sugerirProximoCodigo() {
+    setAvisoCodigo("");
     try {
-      const r = await fetch(ehMei ? "/api/paralegal/cadastro-empresa/proximo-codigo?inicio=2001&fim=3999" : "/api/paralegal/cadastro-empresa/proximo-codigo?inicio=1&fim=1999", { cache: "no-store" });
-      const j = await r.json();
+      const r = await fetch(`/api/paralegal/cadastro-empresa/proximo-codigo?inicio=${FAIXA_COD.ini}&fim=${FAIXA_COD.fim}`, { cache: "no-store" });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setAvisoCodigo(`Não consegui buscar o próximo código no Questor: ${j?.error ?? `erro ${r.status}`}. Digite um código livre.`); return; }
       const codigo = j?.dados?.[0]?.codigo;
       if (codigo) setDados((d) => (d.codigoempresa ? d : { ...d, codigoempresa: String(codigo) }));
+      else setAvisoCodigo(`Não há código livre na faixa ${FAIXA_COD.ini}–${FAIXA_COD.fim} no Questor. Avise a T.I. para ampliar a faixa.`);
     } catch {
-      /* sugestão é best-effort; o campo continua editável */
+      setAvisoCodigo("Não consegui buscar o próximo código no Questor. Digite um código livre.");
     }
   }
 
@@ -707,7 +713,8 @@ export default function CadastroEmpresaTab({ prefill, onPrefillConsumido, modo }
           <h2>Dados da Empresa</h2>
           <div className="pl-form-grid">
             <label>Código da empresa
-              <input type="number" min={ehMei ? 2001 : 1} max={ehMei ? 3999 : 1999} required value={dados.codigoempresa} onChange={(e) => campo("codigoempresa", e.target.value)} className={erro("codigoempresa")} />
+              <input type="number" min={FAIXA_COD.ini} max={FAIXA_COD.fim} required value={dados.codigoempresa} onChange={(e) => campo("codigoempresa", e.target.value)} className={erro("codigoempresa")} />
+              {avisoCodigo && !dados.codigoempresa && <small style={{ color: "#d97706", display: "block", marginTop: 4 }}>{avisoCodigo}</small>}
             </label>
             <label className="full">Nome (razão social)
               <input type="text" required value={dados.nomeempresa} onChange={(e) => campo("nomeempresa", e.target.value)} className={erro("nomeempresa")} />
